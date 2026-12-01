@@ -188,6 +188,7 @@ def test_letter_kinds_match_the_registered_issue_actions():
 
 # People, comments, site.
 LEGACY_PEOPLE = {
+    "access:reader:manage": {"owner"},  # new, owner only
     "people:user:read": OMS,
     "people:user:read_pay": OM,
     "people:user:create": {"owner"},

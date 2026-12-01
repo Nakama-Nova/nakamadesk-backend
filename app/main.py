@@ -12,6 +12,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api import (
+    access,
     account,
     app_updates,
     assets,
@@ -90,6 +91,7 @@ if settings.CORS_ORIGINS:
         allow_headers=["Content-Type"],
     )
 
+app.include_router(access.router)
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(items.router)
