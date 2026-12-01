@@ -1,0 +1,335 @@
+"""Timber depot: species and grades, lots in the yard, and what happens to them.
+Every lot route is place-aware: a depot manager sees and works only their own yard."""
+
+from datetime import date
+from decimal import Decimal
+from typing import List, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.db.deps import get_db
+from app.iam.service import Access, require_place
+from app.models.timber import TimberGrade, TimberLot, TimberMovement, TimberSpecies
+from app.schemas.timber import (
+    AdjustIn,
+    GradeIn,
+    GradeOut,
+    LotIn,
+    LotOut,
+    MeasureOut,
+    MoveIn,
+    MovementOut,
+    SeasoningIn,
+    SpeciesIn,
+    SpeciesOut,
+    SummaryRow,
+    TakeIn,
+)
+from app.services import timber_service as svc
+
+router = APIRouter(prefix="/timber", tags=["Timber depot"])
+
+READ, RECEIVE, MOVE, ISSUE, MASTER = (
+    "timber:lot:read",
+    "timber:lot:receive",
+    "timber:lot:move",
+    "timber:lot:issue",
+    "timber:master:write",
+)
+
+
+def _out(db: Session, lot: TimberLot, with_ledger: bool = False) -> LotOut:
+    out = LotOut.model_validate(lot)
+    out.m3 = svc.to_m3(lot.cft)
+    out.permit_expired = bool(
+        lot.permit_expiry
+        and lot.permit_expiry < date.today()
+        and lot.status == "in_stock"
+    )
+    if with_ledger:
+        rows = (
+            db.query(TimberMovement)
+            .filter(TimberMovement.lot_id == lot.id)
+            .order_by(TimberMovement.created_at)
+            .all()
+        )
+        out.movements = [MovementOut.model_validate(m) for m in rows]
+    return out
+
+
+def _save(db: Session, row):
+    try:
+        db.add(row)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="That name is already used"
+        ) from None
+    db.refresh(row)
+    return row
+
+
+# ---------------------------------------------------------------- masters
+@router.get("/species", response_model=List[SpeciesOut])
+def list_species(
+    acc: Access = Depends(require_place(READ)), db: Session = Depends(get_db)
+):
+    return db.query(TimberSpecies).order_by(TimberSpecies.name).all()
+
+
+@router.post("/species", response_model=SpeciesOut, status_code=201)
+def add_species(
+    body: SpeciesIn,
+    acc: Access = Depends(require_place(MASTER)),
+    db: Session = Depends(get_db),
+):
+    acc.check(
+        None
+    )  # masters are the business's, not one yard's: needs the right everywhere
+    return _save(db, TimberSpecies(**body.model_dump()))
+
+
+@router.put("/species/{species_id}", response_model=SpeciesOut)
+def edit_species(
+    species_id: UUID,
+    body: SpeciesIn,
+    acc: Access = Depends(require_place(MASTER)),
+    db: Session = Depends(get_db),
+):
+    acc.check(None)
+    row = db.get(TimberSpecies, species_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Species not found")
+    for k, v in body.model_dump().items():
+        setattr(row, k, v)
+    return _save(db, row)
+
+
+@router.get("/grades", response_model=List[GradeOut])
+def list_grades(
+    acc: Access = Depends(require_place(READ)), db: Session = Depends(get_db)
+):
+    return (
+        db.query(TimberGrade).order_by(TimberGrade.sort_order, TimberGrade.name).all()
+    )
+
+
+@router.post("/grades", response_model=GradeOut, status_code=201)
+def add_grade(
+    body: GradeIn,
+    acc: Access = Depends(require_place(MASTER)),
+    db: Session = Depends(get_db),
+):
+    acc.check(None)
+    return _save(db, TimberGrade(**body.model_dump()))
+
+
+@router.put("/grades/{grade_id}", response_model=GradeOut)
+def edit_grade(
+    grade_id: UUID,
+    body: GradeIn,
+    acc: Access = Depends(require_place(MASTER)),
+    db: Session = Depends(get_db),
+):
+    acc.check(None)
+    row = db.get(TimberGrade, grade_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Grade not found")
+    for k, v in body.model_dump().items():
+        setattr(row, k, v)
+    return _save(db, row)
+
+
+# ---------------------------------------------------------------- lots
+@router.get("/measure", response_model=MeasureOut)
+def measure(
+    pieces: int = Query(1, gt=0, le=100000),
+    form: str = Query(pattern="^(log|sawn)$"),
+    length_ft: Decimal = Query(gt=0, le=100),
+    width_in: Optional[Decimal] = Query(None, gt=0),
+    thickness_in: Optional[Decimal] = Query(None, gt=0),
+    girth_in: Optional[Decimal] = Query(None, gt=0),
+    acc: Access = Depends(require_place(READ)),
+):
+    """What a lot of these measurements comes to, before it is received (for the entry form)."""
+    try:
+        one = svc.piece_cft(form, length_ft, width_in, thickness_in, girth_in)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    total = svc.q3(one * pieces)
+    return MeasureOut(piece_cft=svc.q3(one), lot_cft=total, lot_m3=svc.to_m3(total))
+
+
+@router.post("/lots", response_model=LotOut, status_code=201)
+def receive_lot(
+    body: LotIn,
+    acc: Access = Depends(require_place(RECEIVE)),
+    db: Session = Depends(get_db),
+):
+    """Book a lot into the yard: its measurements give the cft; the ledger starts with 'receive'."""
+    acc.check(body.place_id)
+    data = body.model_dump(exclude_none=True)
+    data.setdefault("received_on", date.today())
+    return _out(db, svc.receive(db, data, acc.user.id), True)
+
+
+@router.get("/lots", response_model=List[LotOut])
+def list_lots(
+    place_id: Optional[UUID] = None,
+    species_id: Optional[UUID] = None,
+    status: Optional[str] = Query(
+        "in_stock", pattern="^(in_stock|used_up|written_off|all)$"
+    ),
+    seasoning: Optional[str] = Query(None, pattern="^(green|air_dried|kiln_dried)$"),
+    q: Optional[str] = Query(None, max_length=40),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+):
+    """Lots at the yards you may see. Oldest first, so what has waited longest is used first."""
+    query = acc.narrow(db.query(TimberLot), TimberLot.place_id)
+    if place_id:
+        query = query.filter(TimberLot.place_id == place_id)
+    if species_id:
+        query = query.filter(TimberLot.species_id == species_id)
+    if status and status != "all":
+        query = query.filter(TimberLot.status == status)
+    if seasoning:
+        query = query.filter(TimberLot.seasoning == seasoning)
+    if q:
+        query = query.filter(TimberLot.lot_code.ilike(f"%{q.strip()}%"))
+    rows = (
+        query.order_by(TimberLot.received_on, TimberLot.lot_code)
+        .limit(limit)
+        .offset(offset)
+        .all()
+    )
+    return [_out(db, r) for r in rows]
+
+
+@router.get("/summary", response_model=List[SummaryRow])
+def summary(acc: Access = Depends(require_place(READ)), db: Session = Depends(get_db)):
+    """What is in the yards now, by species and place."""
+    rows = (
+        acc.narrow(
+            db.query(
+                TimberSpecies.id,
+                TimberSpecies.name,
+                TimberLot.place_id,
+                func.count(TimberLot.id),
+                func.sum(TimberLot.pieces),
+                func.sum(TimberLot.cft),
+            )
+            .join(TimberSpecies, TimberSpecies.id == TimberLot.species_id)
+            .filter(TimberLot.status == "in_stock"),
+            TimberLot.place_id,
+        )
+        .group_by(TimberSpecies.id, TimberSpecies.name, TimberLot.place_id)
+        .order_by(TimberSpecies.name)
+        .all()
+    )
+    return [
+        SummaryRow(
+            species_id=i,
+            species=n,
+            place_id=p,
+            lots=c,
+            pieces=int(pc or 0),
+            cft=svc.q3(cft or 0),
+            m3=svc.to_m3(cft or 0),
+        )
+        for i, n, p, c, pc, cft in rows
+    ]
+
+
+def _lot(db: Session, acc: Access, lot_id: UUID, lock: bool = False) -> TimberLot:
+    lot = svc.get_lot(db, lot_id, lock)
+    acc.check(lot.place_id)
+    return lot
+
+
+@router.get("/lots/{lot_id}", response_model=LotOut)
+def get_lot(
+    lot_id: UUID,
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+):
+    return _out(db, _lot(db, acc, lot_id), True)
+
+
+@router.post("/lots/{lot_id}/move", response_model=LotOut)
+def move_lot(
+    lot_id: UUID,
+    body: MoveIn,
+    acc: Access = Depends(require_place(MOVE)),
+    db: Session = Depends(get_db),
+):
+    """Move a lot to another bay or yard. Needs the right at both ends."""
+    lot = _lot(db, acc, lot_id, True)
+    acc.check(body.place_id)
+    return _out(
+        db, svc.move(db, lot, body.place_id, body.bay, acc.user.id, body.note), True
+    )
+
+
+@router.post("/lots/{lot_id}/issue", response_model=LotOut)
+def issue_pieces(
+    lot_id: UUID,
+    body: TakeIn,
+    acc: Access = Depends(require_place(ISSUE)),
+    db: Session = Depends(get_db),
+):
+    """Send pieces to production (say which job in the note)."""
+    lot = _lot(db, acc, lot_id, True)
+    return _out(
+        db, svc.take(db, lot, body.pieces, acc.user.id, "issue", body.note), True
+    )
+
+
+@router.post("/lots/{lot_id}/write-off", response_model=LotOut)
+def write_off(
+    lot_id: UUID,
+    body: TakeIn,
+    acc: Access = Depends(require_place(ISSUE)),
+    db: Session = Depends(get_db),
+):
+    """Pieces lost, rotted or cut to waste."""
+    lot = _lot(db, acc, lot_id, True)
+    return _out(
+        db, svc.take(db, lot, body.pieces, acc.user.id, "write_off", body.note), True
+    )
+
+
+@router.post("/lots/{lot_id}/adjust", response_model=LotOut)
+def count_lot(
+    lot_id: UUID,
+    body: AdjustIn,
+    acc: Access = Depends(require_place(ISSUE)),
+    db: Session = Depends(get_db),
+):
+    """A stock count found a different number of pieces: set it, with the reason."""
+    lot = _lot(db, acc, lot_id, True)
+    return _out(
+        db, svc.adjust(db, lot, body.counted_pieces, acc.user.id, body.note), True
+    )
+
+
+@router.post("/lots/{lot_id}/seasoning", response_model=LotOut)
+def seasoning(
+    lot_id: UUID,
+    body: SeasoningIn,
+    acc: Access = Depends(require_place(MOVE)),
+    db: Session = Depends(get_db),
+):
+    lot = _lot(db, acc, lot_id, True)
+    return _out(
+        db,
+        svc.set_seasoning(db, lot, body.state, body.on or date.today(), acc.user.id),
+        True,
+    )

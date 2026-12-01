@@ -1,0 +1,199 @@
+"""Timber depot: volume rules and the things you do to a lot.
+
+Volume is in cubic feet (cft), the trade unit. Sawn pieces: length (ft) x width (in) x
+thickness (in), divided by 144. Logs use the quarter-girth rule: (girth / 4) squared x length
+/ 144, with girth in inches and length in feet. That is the common trade convention; it reads
+low against the true cylinder, which is why the rule is stated on every lot, not hidden.
+Every change writes a movement, so a lot's pieces and cft can always be rebuilt from its ledger.
+"""
+
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Optional
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.models.timber import TimberLot, TimberMovement
+
+CFT_PER_M3 = Decimal("35.3147")
+MOVEMENT_KINDS = ("receive", "move", "issue", "adjust", "write_off", "seasoning")
+
+
+def _d(v) -> Decimal:
+    return Decimal(str(v))
+
+
+def q3(v) -> Decimal:
+    return _d(v).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+
+
+def piece_cft(
+    form: str, length_ft, width_in=None, thickness_in=None, girth_in=None
+) -> Decimal:
+    """Volume of ONE piece in cubic feet; ValueError (a sentence) when a measure is missing."""
+    length = _d(length_ft)
+    if length <= 0:
+        raise ValueError("length must be more than zero")
+    if form == "sawn":
+        if (
+            not width_in
+            or not thickness_in
+            or _d(width_in) <= 0
+            or _d(thickness_in) <= 0
+        ):
+            raise ValueError("sawn timber needs width and thickness in inches")
+        return _d(width_in) * _d(thickness_in) * length / 144
+    if form == "log":
+        if not girth_in or _d(girth_in) <= 0:
+            raise ValueError("a log needs its girth in inches")
+        return (_d(girth_in) / 4) ** 2 * length / 144
+    raise ValueError("form must be log or sawn")
+
+
+def lot_cft(pieces: int, **measures) -> Decimal:
+    return q3(piece_cft(**measures) * pieces)
+
+
+def to_m3(cft) -> Decimal:
+    return (_d(cft) / CFT_PER_M3).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+
+
+def next_code(db: Session) -> str:
+    n = db.execute(text("select nextval('timber_lot_seq')")).scalar_one()
+    return f"TL-{n:06d}"
+
+
+def get_lot(db: Session, lot_id: UUID, lock: bool = False) -> TimberLot:
+    q = db.query(TimberLot).filter(TimberLot.id == lot_id)
+    lot = (q.with_for_update() if lock else q).first()
+    if not lot:
+        raise HTTPException(status_code=404, detail="Lot not found")
+    return lot
+
+
+def _move(
+    db, lot, kind, user_id, pieces=0, cft=Decimal("0"), frm=None, to=None, note=None
+):
+    db.add(
+        TimberMovement(
+            lot_id=lot.id,
+            kind=kind,
+            pieces_delta=pieces,
+            cft_delta=cft,
+            from_place_id=frm,
+            to_place_id=to,
+            note=note,
+            created_by=user_id,
+        )
+    )
+
+
+def receive(db: Session, data: dict, user_id) -> TimberLot:
+    try:
+        cft = lot_cft(
+            data["pieces"],
+            form=data["form"],
+            length_ft=data["length_ft"],
+            width_in=data.get("width_in"),
+            thickness_in=data.get("thickness_in"),
+            girth_in=data.get("girth_in"),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    lot = TimberLot(
+        lot_code=next_code(db),
+        received_pieces=data["pieces"],
+        pieces=data["pieces"],
+        received_cft=cft,
+        cft=cft,
+        created_by=user_id,
+        **{k: v for k, v in data.items() if k != "pieces"},
+    )
+    db.add(lot)
+    db.flush()
+    _move(
+        db,
+        lot,
+        "receive",
+        user_id,
+        data["pieces"],
+        cft,
+        to=lot.place_id,
+        note="received",
+    )
+    db.commit()
+    db.refresh(lot)
+    return lot
+
+
+def _guard_open(lot: TimberLot) -> None:
+    if lot.status != "in_stock":
+        raise HTTPException(
+            status_code=409, detail=f"{lot.lot_code} is {lot.status.replace('_', ' ')}"
+        )
+
+
+def move(
+    db: Session, lot: TimberLot, place_id, bay: Optional[str], user_id, note=None
+) -> TimberLot:
+    _guard_open(lot)
+    frm = lot.place_id
+    lot.place_id, lot.bay = place_id, bay
+    _move(db, lot, "move", user_id, frm=frm, to=place_id, note=note)
+    db.commit()
+    db.refresh(lot)
+    return lot
+
+
+def take(
+    db: Session, lot: TimberLot, pieces: int, user_id, kind: str, note: str
+) -> TimberLot:
+    """Take pieces out of a lot (issued to production, written off). The cft leaving is the
+    pieces' share of what is left; the last piece takes whatever remains, so rounding never
+    leaves a sliver behind."""
+    _guard_open(lot)
+    if pieces <= 0 or pieces > lot.pieces:
+        raise HTTPException(
+            status_code=422, detail=f"{lot.lot_code} has {lot.pieces} piece(s) left"
+        )
+    share = lot.cft if pieces == lot.pieces else q3(_d(lot.cft) * pieces / lot.pieces)
+    lot.pieces -= pieces
+    lot.cft = _d(lot.cft) - share
+    if lot.pieces == 0:
+        lot.status = "written_off" if kind == "write_off" else "used_up"
+    _move(db, lot, kind, user_id, -pieces, -share, frm=lot.place_id, note=note)
+    db.commit()
+    db.refresh(lot)
+    return lot
+
+
+def adjust(
+    db: Session, lot: TimberLot, counted_pieces: int, user_id, note: str
+) -> TimberLot:
+    """A stock count found a different number of pieces: set it, with the reason."""
+    _guard_open(lot)
+    if counted_pieces < 0:
+        raise HTTPException(status_code=422, detail="a count cannot be negative")
+    if counted_pieces == lot.pieces:
+        return lot
+    per = _d(lot.received_cft) / lot.received_pieces
+    new_cft = q3(per * counted_pieces)
+    d_pieces, d_cft = counted_pieces - lot.pieces, new_cft - _d(lot.cft)
+    lot.pieces, lot.cft = counted_pieces, new_cft
+    if counted_pieces == 0:
+        lot.status = "written_off"
+    _move(db, lot, "adjust", user_id, d_pieces, d_cft, frm=lot.place_id, note=note)
+    db.commit()
+    db.refresh(lot)
+    return lot
+
+
+def set_seasoning(db: Session, lot: TimberLot, state: str, on, user_id) -> TimberLot:
+    _guard_open(lot)
+    lot.seasoning, lot.seasoning_changed_on = state, on
+    _move(db, lot, "seasoning", user_id, note=state)
+    db.commit()
+    db.refresh(lot)
+    return lot
