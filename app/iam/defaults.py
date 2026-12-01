@@ -135,6 +135,14 @@ HR_BOSS = LEAVE_SELF + (
     "people:user:read_documents",
 )
 
+TIMBER_VIEW = ("timber:lot:read",)
+TIMBER_BOSS = TIMBER_VIEW + (
+    "timber:lot:receive",
+    "timber:lot:move",
+    "timber:lot:issue",
+    "timber:master:write",
+)
+
 SYSTEM_ROLES = {
     "owner": ("Owner", ALLOW_ALL),
     "manager": (
@@ -152,6 +160,7 @@ SYSTEM_ROLES = {
             *DOCS_BOSS,
             *PEOPLE_BOSS,
             *HR_BOSS,
+            *TIMBER_BOSS,
         ),
     ),
     "accountant": (
@@ -170,7 +179,7 @@ SYSTEM_ROLES = {
             *LEAVE_SELF,
         ),
     ),
-    "achari": ("Achari", _allow(*ACHARI, *LEAVE_SELF)),
+    "achari": ("Achari", _allow(*ACHARI, *TIMBER_VIEW, *LEAVE_SELF)),
     "worker": ("Worker", _allow(*FLOOR_VIEW, "lab:part:read", *LEAVE_SELF)),
     "artisan": ("Artisan", _allow(*FLOOR_VIEW, *ARTISAN, *LEAVE_SELF)),
 }
