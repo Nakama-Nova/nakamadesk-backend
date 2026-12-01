@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.db.deps import get_current_user, get_db
 from app.iam import service as iam
 from app.iam.service import Access, require, require_place
+from app.models.access import StaffCredential
 from app.models.hr import Holiday, LeaveType, Shift, UserWage
 from app.models.user import User
 from app.schemas.hr import (
@@ -25,7 +26,7 @@ from app.schemas.hr import (
     WageCreate,
     WageResponse,
 )
-from app.schemas.plant_unit import CardIssued
+from app.schemas.plant_unit import CardIssued, CredentialOut, RfidIn
 from app.schemas.user import (
     Employment,
     IdProofType,
@@ -157,6 +158,59 @@ def revoke_card(
     user = _exists(db, user_id)
     acc.check(user.plant_unit_id)
     staff_card_service.revoke(db, user)
+
+
+@router.get("/{user_id}/credentials", response_model=List[CredentialOut])
+def list_credentials(
+    user_id: UUID,
+    acc: Access = Depends(require_place("people:user:update")),
+    db: Session = Depends(get_db),
+):
+    """This person's card QR and chips, live and revoked (never the secrets)."""
+    user = _exists(db, user_id)
+    acc.check(user.plant_unit_id)
+    return (
+        db.query(StaffCredential)
+        .filter(StaffCredential.user_id == user.id)
+        .order_by(StaffCredential.created_at.desc())
+        .all()
+    )
+
+
+@router.post(
+    "/{user_id}/credentials/rfid", response_model=CredentialOut, status_code=201
+)
+def add_rfid(
+    user_id: UUID,
+    body: RfidIn,
+    acc: Access = Depends(require_place("people:user:update")),
+    db: Session = Depends(get_db),
+):
+    """Link the chip in a card to this person (tap it on a reader or type the number)."""
+    user = _exists(db, user_id)
+    acc.check(user.plant_unit_id)
+    try:
+        return staff_card_service.register_rfid(db, user, body.uid, body.label)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=409 if "already" in str(e) else 422, detail=str(e)
+        ) from None
+
+
+@router.delete("/{user_id}/credentials/{credential_id}", status_code=204)
+def revoke_credential(
+    user_id: UUID,
+    credential_id: UUID,
+    acc: Access = Depends(require_place("people:user:update")),
+    db: Session = Depends(get_db),
+):
+    """Cancel one lost card or chip."""
+    user = _exists(db, user_id)
+    acc.check(user.plant_unit_id)
+    cred = db.get(StaffCredential, credential_id)
+    if not cred or cred.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    staff_card_service.revoke_credential(db, cred)
 
 
 @router.get("/{user_id}/wages", response_model=List[WageResponse])

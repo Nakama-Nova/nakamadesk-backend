@@ -80,6 +80,20 @@ class CardScanIn(BaseModel):
     client_id: Optional[UUID] = None
 
 
+class RfidIn(BaseModel):
+    uid: str = Field(min_length=6, max_length=60)  # as printed by the reader
+    label: Optional[str] = Field(default=None, max_length=60)
+
+
+class CredentialOut(BaseModel):
+    id: UUID
+    kind: str
+    label: Optional[str] = None
+    created_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+    model_config = ConfigDict(from_attributes=True)
+
+
 class CardIssued(BaseModel):
     card: str  # what the QR carries; shown once, only its hash is kept
 
