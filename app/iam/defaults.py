@@ -25,6 +25,7 @@ ATTENDANCE_BOSS = ATTENDANCE_DESK + (
 )
 
 SALES_DESK = (
+    "pos:till:open",
     "sales:sale:create",
     "sales:sale:read",
     "sales:order:create",
@@ -39,6 +40,8 @@ SALES_DESK = (
     "purchases:purchase:read",
 )
 SALES_BOSS = SALES_DESK + (
+    "pos:till:cash_move",
+    "pos:till:manage",
     "sales:sale:edit",
     "sales:sale:return",
     "sales:payment:void",

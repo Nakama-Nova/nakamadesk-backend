@@ -89,5 +89,6 @@ from app.models.stock_level import StockLevel  # noqa: F401
 from app.models.stock_reservation import StockReservation  # noqa: F401
 from app.models.supplier import Supplier  # noqa: F401
 from app.models.sync import SyncLog  # noqa: F401
+from app.models.till import CashMovement, TillSession  # noqa: F401
 from app.models.tool import Tool, ToolIssue  # noqa: F401
 from app.models.user import User  # noqa: F401

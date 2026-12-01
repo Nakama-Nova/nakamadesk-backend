@@ -454,8 +454,23 @@ def test_sales_and_purchases_endpoints_follow_role(client, db):
     assert client.get("/invoices/").status_code == 403
 
 
+# New with the till: the sales desk opens and closes its own; the manager runs the rest.
+POS_TABLE = {
+    "pos:till:open": {"owner", "manager", "sales"},
+    "pos:till:cash_move": {"owner", "manager"},
+    "pos:till:manage": {"owner", "manager"},
+}
+
+
+@pytest.mark.parametrize("action", POS_TABLE)
+@pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
+def test_till_actions_follow_the_role(role, action):
+    assert evaluator.decide(stmts(role), action) == (role in POS_TABLE[action])
+
+
 def test_every_registered_action_is_covered_by_a_parity_table():
     tables = {
+        **POS_TABLE,
         **LEGACY_FINANCE,
         **LEGACY_WORK,
         **LEGACY_SALES,

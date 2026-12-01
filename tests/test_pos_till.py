@@ -1,0 +1,238 @@
+"""POS till sessions: open, cash in and out, the X-report, close with a count, the frozen
+Z-report, and who may do what and where."""
+
+from decimal import Decimal
+
+from tests.test_iam import act_as, make_user, seeded  # noqa: F401
+from tests.test_iam_place_scope import place_manager
+from tests.test_locations_stock import (  # noqa: F401
+    make_item,
+    make_location,
+    only_my_locations,
+)
+
+
+def D(v):
+    return Decimal(str(v))
+
+
+def sell(client, item, place, qty=1, method="cash", **extra):
+    r = client.post(
+        "/sales/",
+        json={
+            "items": [{"item_id": str(item.id), "quantity": qty}],
+            "location_id": str(place.id),
+            "payment_status": "paid",
+            "payment_method": method,
+            **extra,
+        },
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def open_till(client, place, float_=500):
+    r = client.post(
+        "/pos/sessions", json={"plant_unit_id": str(place.id), "opening_float": float_}
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_a_day_at_the_counter_from_open_to_z_report(client_as, db):
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    item = make_item(db, stock=50)  # selling price 100.00, no GST
+    till = open_till(c, shop, 500)
+    assert till["status"] == "open" and D(till["opening_float"]) == 500
+
+    sell(c, item, shop, qty=2, method="cash")  # 200 cash
+    sell(c, item, shop, qty=1, method="upi")  # 100 upi
+    sell(c, item, shop, qty=3, method="cash")  # 300 cash
+    assert (
+        c.post(
+            f"/pos/sessions/{till['id']}/cash",
+            json={"kind": "pay_in", "amount": 50, "reason": "float top-up"},
+        ).status_code
+        == 200
+    )
+    r = c.post(
+        f"/pos/sessions/{till['id']}/cash",
+        json={"kind": "pay_out", "amount": 20, "reason": "tea and sugar"},
+    )
+    assert r.status_code == 200
+    x = r.json()["report"]  # the live X-report
+    assert x["sales_count"] == 3 and D(x["sales_total"]) == 600
+    assert (
+        D(x["cash_received"]) == 500 and D(x["pay_in"]) == 50 and D(x["pay_out"]) == 20
+    )
+    assert D(x["expected_cash"]) == 500 + 500 + 50 - 20  # float + cash + in - out
+    methods = {m["method"]: m for m in x["by_method"]}
+    assert (
+        D(methods["cash"]["received"]) == 500 and D(methods["upi"]["received"]) == 100
+    )
+
+    # the drawer is short by 10: a note is required
+    short = {"counted_cash": "1020.00"}
+    miss = c.post(f"/pos/sessions/{till['id']}/close", json=short)
+    assert miss.status_code == 422 and "short by 10" in miss.json()["detail"]
+    assert (
+        c.get(f"/pos/sessions/{till['id']}").json()["status"] == "open"
+    )  # nothing half-closed
+    z = c.post(
+        f"/pos/sessions/{till['id']}/close",
+        json={**short, "note": "wrong change given"},
+    )
+    assert z.status_code == 200, z.text
+    z = z.json()
+    assert (
+        z["status"] == "closed"
+        and D(z["variance"]) == -10
+        and D(z["expected_cash"]) == 1030
+    )
+    assert D(z["report"]["sales_total"]) == 600
+
+    # frozen: a sale after closing does not change it, and a closed till takes no cash
+    sell(c, item, shop, qty=1)
+    again = c.get(f"/pos/sessions/{till['id']}").json()
+    assert (
+        D(again["report"]["sales_total"]) == 600 and again["report"]["sales_count"] == 3
+    )
+    assert (
+        c.post(
+            f"/pos/sessions/{till['id']}/cash",
+            json={"kind": "pay_in", "amount": 5, "reason": "late"},
+        ).status_code
+        == 409
+    )
+    assert (
+        c.post(
+            f"/pos/sessions/{till['id']}/close", json={"counted_cash": "0"}
+        ).status_code
+        == 409
+    )
+    # a new shift can start
+    assert open_till(c, shop, 100)["status"] == "open"
+
+
+def test_a_cash_refund_comes_out_of_the_drawer(client_as, db):
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    item = make_item(db, stock=50)
+    till = open_till(c, shop, 0)
+    sale = sell(c, item, shop, qty=3, method="cash")  # 300 in
+    line = c.get(f"/sales/{sale['id']}/items").json()[0]
+    ret = c.post(
+        f"/sales/{sale['id']}/returns",
+        json={
+            "items": [{"sale_item_id": line["id"], "quantity": 1}],
+            "reason": "scratched",
+            "refund_method": "cash",
+        },
+    )
+    assert ret.status_code == 200, ret.text
+    x = c.get(f"/pos/sessions/{till['id']}").json()["report"]
+    assert D(x["cash_refunded"]) == 100 and D(x["expected_cash"]) == 200
+
+
+def test_one_open_till_per_place_and_the_place_needs_a_till(client_as, db):
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    plant = make_location(db, "Yard")  # a plant has no till
+    open_till(c, shop)
+    again = c.post(
+        "/pos/sessions", json={"plant_unit_id": str(shop.id), "opening_float": 0}
+    )
+    assert again.status_code == 409 and "already open" in again.json()["detail"]
+    assert (
+        c.post(
+            "/pos/sessions", json={"plant_unit_id": str(plant.id), "opening_float": 0}
+        ).status_code
+        == 422
+    )
+    cur = c.get("/pos/sessions/current", params={"plant_unit_id": str(shop.id)})
+    assert cur.json()["status"] == "open"
+    assert (
+        c.get("/pos/sessions/current", params={"plant_unit_id": str(plant.id)}).json()
+        is None
+    )
+
+
+def test_the_count_by_notes_must_add_up(client_as, db):
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    till = open_till(c, shop, 500)
+    bad = c.post(
+        f"/pos/sessions/{till['id']}/close",
+        json={"counted_cash": "500", "count_breakdown": {"500": 2}},
+    )
+    assert bad.status_code == 422
+    ok = c.post(
+        f"/pos/sessions/{till['id']}/close",
+        json={"counted_cash": "500", "count_breakdown": {"500": 1}},
+    )
+    assert (
+        ok.status_code == 200
+        and D(ok.json()["variance"]) == 0
+        and ok.json()["count_breakdown"] == {"500": 1}
+    )
+
+
+def test_who_may_do_what(client_as, db):
+    shop = make_location(db, "Shop", kind="shop")
+    c, cashier = client_as("sales")
+    till = open_till(c, shop, 100)  # the sales desk can open and see its own
+    assert c.get(f"/pos/sessions/{till['id']}").status_code == 200
+    cash = {"kind": "pay_out", "amount": 10, "reason": "petty cash"}
+    assert (
+        c.post(f"/pos/sessions/{till['id']}/cash", json=cash).status_code == 403
+    )  # not a desk job
+    assert c.get("/pos/sessions").status_code == 403  # the list is for managers
+    other, _ = client_as("sales")  # another cashier cannot see or close it
+    assert other.get(f"/pos/sessions/{till['id']}").status_code == 403
+    assert (
+        other.post(
+            f"/pos/sessions/{till['id']}/close", json={"counted_cash": "100"}
+        ).status_code
+        == 403
+    )
+    boss, _ = client_as("manager")  # a manager can do all of it
+    assert boss.post(f"/pos/sessions/{till['id']}/cash", json=cash).status_code == 200
+    assert any(s["id"] == till["id"] for s in boss.get("/pos/sessions").json())
+    assert (
+        boss.post(
+            f"/pos/sessions/{till['id']}/close", json={"counted_cash": "90"}
+        ).status_code
+        == 200
+    )
+    worker, _ = client_as("worker")
+    assert (
+        worker.post(
+            "/pos/sessions", json={"plant_unit_id": str(shop.id), "opening_float": 0}
+        ).status_code
+        == 403
+    )
+
+
+def test_a_place_manager_works_only_at_their_own_till(client, db):
+    mine = make_location(db, "Shop", kind="shop")
+    theirs = make_location(db, "Shop", kind="shop")
+    act_as(place_manager(db, client, mine))
+    assert (
+        client.post(
+            "/pos/sessions", json={"plant_unit_id": str(theirs.id), "opening_float": 0}
+        ).status_code
+        == 403
+    )
+    till = open_till(client, mine, 0)
+    assert (
+        client.get("/pos/sessions", params={"plant_unit_id": str(theirs.id)}).json()
+        == []
+    )
+    act_as(make_user(db, "manager"))
+    open_till(client, theirs, 0)
+    ids = {s["id"] for s in client.get("/pos/sessions").json()}
+    assert till["id"] in ids
+    act_as(place_manager(db, client, mine))
+    ids = {s["plant_unit_id"] for s in client.get("/pos/sessions").json()}
+    assert str(theirs.id) not in ids and str(mine.id) in ids
