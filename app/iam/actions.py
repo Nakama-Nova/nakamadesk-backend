@@ -116,6 +116,7 @@ ACTIONS = {
     "comments:comment:review": "See customer comments and approve or reject them",
     "site:content:manage": "Edit the website: announcement, ribbons, banner",
     "site:stats:read": "See website visitor counts",
+    "access:reader:manage": "Add and switch off card readers and see the scan log",
     "iam:role:read": "See roles, policies and who holds what",
     "iam:role:write": "Create and change roles and policies (only up to your own rights)",
     "iam:user_role:assign": "Give people roles (only up to your own rights)",
