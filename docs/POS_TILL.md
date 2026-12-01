@@ -22,8 +22,11 @@ time window, so there is no second set of numbers to drift. Closing freezes it
 (`till_sessions.report`), with the counted cash and the variance, so a later edit cannot rewrite the day.
 
 **Not done / known limits**
-- Selling is not blocked when no till is open (that would change every existing counter; add it
-  as a per-place switch when the desktop POS screen is live).
+- **Requiring a till** is a per-place switch (`plant_units.require_till`, off by default, needs
+  `has_till`). When on, `POST /sales/` for an in-store bill there is refused with 409 until a shift
+  is open. Online orders, a resent bill (same `client_id`) and offline-synced sales are never
+  blocked: offline counters cannot ask the server, and their takings fall into whichever shift
+  covers the time they were rung.
 - A payment taken in an earlier session and voided now is not netted against this one; a bill
   cancelled after its cash was taken is only flagged (`cancelled_with_payments`). The manager
   enters the refund as a cash pay-out.

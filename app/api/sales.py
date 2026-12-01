@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.db.deps import get_uow
 from app.iam.service import Access, require_place
 from app.models.sale import Sale
+from app.models.sale import Sale as SaleRow
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.sale import (
     ReturnCreate,
@@ -17,7 +18,7 @@ from app.schemas.sale import (
     SaleResponse,
     SaleUpdate,
 )
-from app.services import sale_returns_service, stock_location_service
+from app.services import pos_service, sale_returns_service, stock_location_service
 from app.services.sales_service import (
     add_payment,
     cancel_sale,
@@ -63,9 +64,18 @@ def create_sale(
         HTTPException: If stock is insufficient or validation fails.
     """
     # the place it is sold from: the one named, else the Shop (as the service picks it)
-    acc.check(
-        sale_data.location_id or stock_location_service.default_shop_id(uow.session)
+    place = sale_data.location_id or stock_location_service.default_shop_id(uow.session)
+    acc.check(place)
+    retry = (
+        sale_data.client_id
+        and uow.session.query(SaleRow.id)
+        .filter(SaleRow.client_id == sale_data.client_id)
+        .first()
     )
+    if (
+        sale_data.order_type == "in-store" and not retry
+    ):  # a resent bill is not a new sale
+        pos_service.require_open_till(uow.session, place)
     return create_sale_transaction(uow, sale_data, acc.user.id)
 
 
