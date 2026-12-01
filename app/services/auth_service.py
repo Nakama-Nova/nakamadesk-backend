@@ -182,7 +182,7 @@ def bootstrap_owner(db: Session, username: str, email: str, password: str) -> Us
     )
 
 
-def list_users(db: Session) -> List[User]:
+def list_users(db: Session, scope=None) -> List[User]:
     """
     Retrieve a list of all registered users.
 
@@ -192,7 +192,8 @@ def list_users(db: Session) -> List[User]:
     Returns:
         List[User]: List of User model instances.
     """
-    return db.query(User).all()
+    q = db.query(User)
+    return (scope(q) if scope else q).all()
 
 
 def _other_active_owner(db: Session, user_id) -> bool:

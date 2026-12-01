@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db.deps import get_current_user, get_db
-from app.iam.service import require
+from app.iam.service import Access, require, require_place
 from app.models.hr import Holiday, LeaveType, Shift, UserWage
 from app.models.user import User
 from app.schemas.hr import (
@@ -24,13 +24,14 @@ from app.schemas.hr import (
     WageCreate,
     WageResponse,
 )
+from app.schemas.plant_unit import CardIssued
 from app.schemas.user import (
     Employment,
     IdProofType,
     PayType,
     UserResponse,
 )
-from app.services import hr_service, wage_service
+from app.services import hr_service, staff_card_service, wage_service
 from app.services.object_store import S3Store, get_store, get_store_or_none
 
 router = APIRouter(prefix="/people/users", tags=["People"])
@@ -125,6 +126,31 @@ def _exists(db: Session, user_id: UUID) -> User:
     if not user:
         raise HTTPException(status_code=404, detail="Staff member not found")
     return user
+
+
+@router.post("/{user_id}/card", response_model=CardIssued, status_code=201)
+def issue_card(
+    user_id: UUID,
+    acc: Access = Depends(require_place("people:user:update")),
+    db: Session = Depends(get_db),
+):
+    """Make (or replace) the code for this person's ID card QR. Shown once; the old
+    card stops working. A place manager can do it for people who work at their place."""
+    user = _exists(db, user_id)
+    acc.check(user.plant_unit_id)
+    return CardIssued(card=staff_card_service.issue(db, user))
+
+
+@router.delete("/{user_id}/card", status_code=204)
+def revoke_card(
+    user_id: UUID,
+    acc: Access = Depends(require_place("people:user:update")),
+    db: Session = Depends(get_db),
+):
+    """Cancel a lost card without issuing a new one."""
+    user = _exists(db, user_id)
+    acc.check(user.plant_unit_id)
+    staff_card_service.revoke(db, user)
 
 
 @router.get("/{user_id}/wages", response_model=List[WageResponse])

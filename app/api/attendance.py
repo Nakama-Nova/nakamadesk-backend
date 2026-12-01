@@ -14,8 +14,8 @@ from app.schemas.attendance import (
     AttendanceResponse,
     AttendanceUpdate,
 )
-from app.schemas.plant_unit import GeoAttendanceIn, GeoPointIn
-from app.services import hr_service, workforce_service
+from app.schemas.plant_unit import CardScanIn, GeoAttendanceIn, GeoPointIn
+from app.services import hr_service, staff_card_service, workforce_service
 
 router = APIRouter(prefix="/attendance", tags=["Workforce"])
 
@@ -81,6 +81,29 @@ def mark_present_at_location(
     """
     return workforce_service.mark_present_at_location(
         uow, body, acc.user, place_check=acc.check
+    )
+
+
+@router.post("/scan", response_model=AttendanceResponse)
+def scan_id_card(
+    body: CardScanIn,
+    acc: Access = Depends(require_place("attendance:presence:mark")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """
+    Mark a person present by scanning the QR on their ID card, from the manager's phone.
+
+    Same rules as /mark-present (the server picks the plant from the GPS fix, the wage
+    comes from the person's own record, one record a day, a place manager can only mark
+    at a place they cover); the card replaces typing who it is. An unknown, revoked or
+    switched-off card is 404, and says nothing about which.
+    """
+    person = staff_card_service.find(uow.session, body.card)
+    if not person:
+        raise HTTPException(status_code=404, detail="Card not recognised")
+    data = GeoAttendanceIn(user_id=person.id, **body.model_dump(exclude={"card"}))
+    return workforce_service.mark_present_at_location(
+        uow, data, acc.user, place_check=acc.check
     )
 
 

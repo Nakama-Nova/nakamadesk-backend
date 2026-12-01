@@ -10,7 +10,7 @@ from app.core.ratelimit import public_rate_limit
 from app.core.security import create_access_token
 from app.db.deps import get_current_user, get_db
 from app.iam import service as iam
-from app.iam.service import require
+from app.iam.service import Access, require, require_place
 from app.models.user import User
 from app.schemas.user import (
     ForgotPassword,
@@ -131,7 +131,7 @@ def get_me(current_user: User = Depends(get_current_user)):
 @router.get("/", response_model=List[UserResponse])
 def list_users(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require("people:user:read")),
+    acc: Access = Depends(require_place("people:user:read")),
 ):
     """
     List all users in the system.
@@ -145,7 +145,10 @@ def list_users(
     Returns:
         List[UserResponse]: A list of all registered users.
     """
-    users = auth_service.list_users(db)
+    current_user = acc.user
+    users = auth_service.list_users(
+        db, scope=lambda q: acc.narrow(q, User.plant_unit_id)
+    )
     if iam.allowed(db, current_user, "people:user:read_pay"):
         return users
     # people without people:user:read_pay (sales, say) pick people for attendance but do not see pay

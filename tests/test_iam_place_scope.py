@@ -17,13 +17,13 @@ from tests.test_locations_stock import (  # noqa: F401
 )
 
 
-def place_manager(db, client, *places):
-    """A worker who also holds the manager role, but only at `places`."""
+def place_manager(db, client, *places, role="manager"):
+    """A worker who also holds `role`, but only at `places`."""
     person = make_user(db, "worker")
     act_as(make_user(db, "owner"))
     r = client.put(
         f"/iam/users/{person.id}/roles",
-        json=[{"role_key": "manager", "plant_unit_id": str(p.id)} for p in places],
+        json=[{"role_key": role, "plant_unit_id": str(p.id)} for p in places],
     )
     assert r.status_code == 200, r.text
     db.refresh(person)
@@ -211,3 +211,80 @@ def test_tools_follow_the_place(client, db):
     act_as(make_user(db, "manager"))
     ids = {t["id"] for t in client.get("/tools/").json()}
     assert {ta["id"], tb["id"]} <= ids
+
+
+# ---- staff home place and the ID card QR ----
+
+
+def put_at(db, place, lat, lon):
+    place.latitude, place.longitude = lat, lon
+    db.commit()
+
+
+def scan(client, card, lat, lon, **extra):
+    return client.post(
+        "/attendance/scan",
+        json={
+            "card": card,
+            "latitude": lat,
+            "longitude": lon,
+            "accuracy_m": 5,
+            **extra,
+        },
+    )
+
+
+def test_staff_list_shows_people_who_work_at_my_places(client, db):
+    a, b = make_location(db, "Alpha"), make_location(db, "Beta")
+    wa, wb, wn = (make_user(db, "worker") for _ in range(3))
+    wa.plant_unit_id, wb.plant_unit_id = a.id, b.id
+    db.commit()
+    act_as(place_manager(db, client, a))
+    ids = {u["id"] for u in client.get("/auth/").json()}
+    assert str(wa.id) in ids and str(wb.id) not in ids and str(wn.id) not in ids
+    act_as(make_user(db, "manager"))
+    ids = {u["id"] for u in client.get("/auth/").json()}
+    assert {str(wa.id), str(wb.id), str(wn.id)} <= ids
+
+
+def test_card_scan_marks_present_at_the_scanned_place(client, db):
+    a, b = make_location(db, "Alpha"), make_location(db, "Beta")
+    put_at(db, a, 12.9000, 77.5000)
+    put_at(db, b, 12.9500, 77.6000)
+    w1, w2, w3 = (make_user(db, "worker") for _ in range(3))
+    act_as(make_user(db, "owner"))
+    c1 = client.post(f"/people/users/{w1.id}/card").json()["card"]
+    c2 = client.post(f"/people/users/{w2.id}/card").json()["card"]
+    c3 = client.post(f"/people/users/{w3.id}/card").json()["card"]
+    # an owner (global) scans anywhere
+    ok = scan(client, c1, 12.9000, 77.5000)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["plant_unit_id"] == str(a.id)
+    assert ok.json()["user_id"] == str(w1.id)
+    # a place manager only where they cover
+    act_as(place_manager(db, client, a))
+    assert scan(client, c2, 12.9500, 77.6000).status_code == 403
+    assert scan(client, c2, 12.9000, 77.5000).status_code == 200
+    # unknown card
+    assert scan(client, "nkm1.nope-nope-nope-nope", 12.9, 77.5).status_code == 404
+    assert scan(client, "garbage-garbage", 12.9, 77.5).status_code == 404
+    # re-issuing kills the old card; revoking kills the new one
+    act_as(make_user(db, "owner"))
+    new = client.post(f"/people/users/{w3.id}/card").json()["card"]
+    assert scan(client, c3, 12.9, 77.5).status_code == 404
+    assert client.delete(f"/people/users/{w3.id}/card").status_code == 204
+    assert scan(client, new, 12.9, 77.5).status_code == 404
+
+
+def test_cards_for_other_places_staff_cannot_be_issued_by_a_place_manager(client, db):
+    a, b = make_location(db, "Alpha"), make_location(db, "Beta")
+    wa, wb = make_user(db, "worker"), make_user(db, "worker")
+    wa.plant_unit_id, wb.plant_unit_id = a.id, b.id
+    db.commit()
+    # card issuing is people:user:update, which only the owner role holds by default
+    act_as(place_manager(db, client, a, role="owner"))
+    assert client.post(f"/people/users/{wa.id}/card").status_code == 201
+    assert client.post(f"/people/users/{wb.id}/card").status_code == 403
+    act_as(make_user(db, "worker"))  # no right at all
+    assert client.post(f"/people/users/{wa.id}/card").status_code == 403
+    assert scan(client, "nkm1.whatever-whatever", 12.9, 77.5).status_code == 403

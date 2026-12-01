@@ -49,6 +49,21 @@ class GeoPointIn(BaseModel):
     accuracy_m: float = Field(ge=0, allow_inf_nan=False)
 
 
+class CardScanIn(BaseModel):
+    """A manager scanning a staff ID card QR, with the manager's phone position."""
+
+    card: str = Field(min_length=10, max_length=120)
+    status: str = "present"  # present or half-day
+    latitude: Latitude
+    longitude: Longitude
+    accuracy_m: float = Field(ge=0, allow_inf_nan=False)
+    client_id: Optional[UUID] = None
+
+
+class CardIssued(BaseModel):
+    card: str  # what the QR carries; shown once, only its hash is kept
+
+
 class GeoAttendanceIn(BaseModel):
     """A manager marking one person present, with the manager's phone position."""
 

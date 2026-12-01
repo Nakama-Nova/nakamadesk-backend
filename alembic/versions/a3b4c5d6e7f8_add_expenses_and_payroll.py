@@ -133,7 +133,9 @@ def upgrade() -> None:
         _created(),
     )
     op.create_index("ix_worker_advances_user_id", "worker_advances", ["user_id"])
-    op.create_index("ix_worker_advances_user", "worker_advances", ["user_id", "given_on"])
+    op.create_index(
+        "ix_worker_advances_user", "worker_advances", ["user_id", "given_on"]
+    )
 
     op.add_column(
         "users",
