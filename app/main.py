@@ -40,6 +40,7 @@ from app.api import (
     payroll,
     people,
     plant_units,
+    pos,
     production,
     public,
     purchases,
@@ -105,6 +106,7 @@ app.include_router(raw_materials.router)
 app.include_router(bom.router)
 app.include_router(attendance.router)
 app.include_router(plant_units.router)
+app.include_router(pos.router)
 app.include_router(team.router)
 app.include_router(leave.router)
 app.include_router(shifts.shifts)
