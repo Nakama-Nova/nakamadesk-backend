@@ -93,11 +93,16 @@ def test_the_list_can_be_filtered_by_type(client, people):
     a = make(client, h, "Filter chair").json()
     b = make(client, h, "Filter carving", item_type="sculpture").json()
 
-    def ids(kind):
-        return {
-            i["id"]
-            for i in client.get(f"/items/?limit=100&item_type={kind}", headers=h).json()
-        }
+    def ids(kind):  # every page: the shared test database keeps items from other tests
+        found, offset = set(), 0
+        while True:
+            page = client.get(
+                f"/items/?limit=100&offset={offset}&item_type={kind}", headers=h
+            ).json()
+            found |= {i["id"] for i in page}
+            if len(page) < 100:
+                return found
+            offset += 100
 
     assert a["id"] in ids("furniture") and b["id"] not in ids("furniture")
     assert b["id"] in ids("sculpture") and a["id"] not in ids("sculpture")
