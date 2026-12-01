@@ -8,14 +8,19 @@ proxy run uvicorn with --proxy-headers so request.client is the real caller.
 """
 
 import os
+import threading
 import time
-from collections import defaultdict, deque
+from collections import deque
 
 from fastapi import HTTPException, Request
 
 from app.core.config import settings
 
-_hits: dict = defaultdict(deque)
+_WINDOW_SECONDS = 60
+_MAX_KEYS = 10_000
+_hits: dict[tuple[str, str], deque[float]] = {}
+_lock = threading.Lock()
+_last_sweep = 0.0
 
 
 def client_ip(request: Request) -> str:
@@ -37,23 +42,49 @@ def client_ip(request: Request) -> str:
 
 def reset() -> None:
     """Forget all counts (used by tests)."""
-    _hits.clear()
+    global _last_sweep
+    with _lock:
+        _hits.clear()
+        _last_sweep = 0.0
+
+
+def _prune_stale_locked(now: float) -> None:
+    stale = [k for k, q in _hits.items() if not q or now - q[-1] > _WINDOW_SECONDS]
+    for k in stale:
+        del _hits[k]
 
 
 def public_rate_limit(scope: str, per_minute: int | None = None):
     """FastAPI dependency: at most settings.PUBLIC_RATE_LIMIT (or `per_minute`) calls/minute per IP."""
 
     def dep(request: Request) -> None:
+        global _last_sweep
         key = (scope, client_ip(request))
+        limit = per_minute or settings.PUBLIC_RATE_LIMIT
         now = time.monotonic()
-        q = _hits[key]
-        while q and now - q[0] > 60:
-            q.popleft()
-        if len(q) >= (per_minute or settings.PUBLIC_RATE_LIMIT):
-            raise HTTPException(
-                status_code=429,
-                detail="Too many requests. Please try again in a minute.",
-            )
-        q.append(now)
+        with _lock:
+            if now < _last_sweep or now - _last_sweep >= _WINDOW_SECONDS:
+                _prune_stale_locked(now)
+                _last_sweep = now
+            q = _hits.get(key)
+            if q is not None:
+                while q and now - q[0] > _WINDOW_SECONDS:
+                    q.popleft()
+                if not q:
+                    del _hits[key]
+                    q = None
+            if (q is not None and len(q) >= limit) or limit <= 0:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many requests. Please try again in a minute.",
+                )
+            if q is None:
+                if len(_hits) >= _MAX_KEYS:
+                    _prune_stale_locked(now)
+                    while len(_hits) >= _MAX_KEYS:
+                        _hits.pop(next(iter(_hits)))
+                _hits[key] = deque([now])
+            else:
+                q.append(now)
 
     return dep
