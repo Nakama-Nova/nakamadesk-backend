@@ -236,3 +236,98 @@ def test_a_place_manager_works_only_at_their_own_till(client, db):
     act_as(place_manager(db, client, mine))
     ids = {s["plant_unit_id"] for s in client.get("/pos/sessions").json()}
     assert str(theirs.id) not in ids and str(mine.id) in ids
+
+
+def _post_sale(client, item, place, **extra):
+    return client.post(
+        "/sales/",
+        json={
+            "items": [{"item_id": str(item.id), "quantity": 1}],
+            "location_id": str(place.id),
+            "payment_status": "paid",
+            "payment_method": "cash",
+            **extra,
+        },
+    )
+
+
+def test_a_place_that_requires_a_till_refuses_bills_until_a_shift_is_open(
+    client_as, db
+):
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    other = make_location(db, "Shop", kind="shop")  # no switch: never blocked
+    item = make_item(db, stock=50)
+    shop.require_till = True
+    db.commit()
+    blocked = _post_sale(c, item, shop)
+    assert (
+        blocked.status_code == 409
+        and "Open it before selling" in blocked.json()["detail"]
+    )
+    assert _post_sale(c, item, other).status_code == 200
+    till = open_till(c, shop, 0)
+    assert _post_sale(c, item, shop).status_code == 200
+    # an online order is not a counter sale
+    c.post(
+        f"/pos/sessions/{till['id']}/close", json={"counted_cash": "100", "note": "x"}
+    )
+    assert _post_sale(c, item, shop).status_code == 409
+    assert _post_sale(c, item, shop, order_type="online").status_code == 200
+    shop.require_till = False
+    db.commit()
+    assert _post_sale(c, item, shop).status_code == 200
+
+
+def test_a_resent_bill_is_not_blocked_by_a_till_that_closed_since(client_as, db):
+    import uuid
+
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    item = make_item(db, stock=50)
+    shop.require_till = True
+    db.commit()
+    till = open_till(c, shop, 0)
+    key = str(uuid.uuid4())
+    first = _post_sale(c, item, shop, client_id=key)
+    assert first.status_code == 200
+    c.post(
+        f"/pos/sessions/{till['id']}/close", json={"counted_cash": "100", "note": "x"}
+    )
+    again = _post_sale(
+        c, item, shop, client_id=key
+    )  # the phone retried after a timeout
+    assert again.status_code == 200 and again.json()["id"] == first.json()["id"]
+
+
+def test_the_switch_is_set_through_the_place_and_needs_a_till(client_as):
+    c, _ = client_as("owner")
+    base = {
+        "name": f"Counter {uuid_hex()}",
+        "code": uuid_hex()[:8],
+        "latitude": 12.9,
+        "longitude": 77.5,
+        "radius_m": 30,
+        "kind": "shop",
+    }
+    no_till = c.post(
+        "/plant-units/", json={**base, "has_till": False, "require_till": True}
+    )
+    assert no_till.status_code == 422
+    made = c.post(
+        "/plant-units/", json={**base, "has_till": True, "require_till": True}
+    )
+    assert made.status_code == 201 and made.json()["require_till"] is True
+    # an update that leaves it out keeps it; false turns it off
+    keep = c.put(f"/plant-units/{made.json()['id']}", json=base)
+    assert keep.json()["require_till"] is True
+    off = c.put(
+        f"/plant-units/{made.json()['id']}", json={**base, "require_till": False}
+    )
+    assert off.json()["require_till"] is False
+
+
+def uuid_hex():
+    import uuid
+
+    return uuid.uuid4().hex

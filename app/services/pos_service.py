@@ -57,6 +57,19 @@ def current(db: Session, place_id: UUID) -> Optional[TillSession]:
     )
 
 
+def require_open_till(db: Session, place_id) -> None:
+    """409 when this place insists on an open till (require_till) and none is open.
+    A place with no till or no switch is never blocked."""
+    if place_id is None:
+        return
+    place = db.get(PlantUnit, place_id)
+    if place and place.has_till and place.require_till and not current(db, place_id):
+        raise HTTPException(
+            status_code=409,
+            detail=f"No till is open at {place.name}. Open it before selling.",
+        )
+
+
 def open_till(
     db: Session, place_id: UUID, opening_float: Decimal, user_id
 ) -> TillSession:

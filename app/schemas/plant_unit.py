@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.services import geo_polygon
 
@@ -35,9 +35,17 @@ class PlantUnitIn(BaseModel):
     # plant (default) or shop. Left out on an update, the stored value is kept.
     kind: Optional[Literal["plant", "shop"]] = None
     has_till: Optional[bool] = None
+    # Refuse in-store bills here while no till shift is open. Needs has_till.
+    require_till: Optional[bool] = None
     # The outline on the map. Left out on an update the stored one is kept; null removes it
     # (the circle is used again).
     boundary: Optional[Boundary] = None
+
+    @model_validator(mode="after")
+    def till_needed(self):
+        if self.require_till and self.has_till is False:
+            raise ValueError("require_till needs has_till")
+        return self
 
     @field_validator("name", "code")
     @classmethod
@@ -57,6 +65,7 @@ class PlantUnitOut(PlantUnitIn):
     id: UUID
     kind: Literal["plant", "shop"] = "plant"
     has_till: bool = False
+    require_till: bool = False
     created_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
 

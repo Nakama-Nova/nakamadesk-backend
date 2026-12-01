@@ -61,5 +61,9 @@ class PlantUnit(Base):
     has_till = Column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # When on, an in-store bill here is refused unless a till shift is open (pos_service).
+    require_till = Column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
