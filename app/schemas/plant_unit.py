@@ -4,8 +4,25 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.services import geo_polygon
+
 Latitude = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
 Longitude = Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+
+
+class Boundary(BaseModel):
+    """A closed loop drawn on the map (GeoJSON Polygon, [longitude, latitude] corners)."""
+
+    type: Literal["Polygon"]
+    coordinates: list[list[list[float]]]
+
+    @field_validator("coordinates")
+    @classmethod
+    def one_closed_simple_ring(cls, v):
+        if len(v) != 1:
+            raise ValueError("give one outline (no holes)")
+        geo_polygon.validate(v[0])
+        return v
 
 
 class PlantUnitIn(BaseModel):
@@ -18,6 +35,9 @@ class PlantUnitIn(BaseModel):
     # plant (default) or shop. Left out on an update, the stored value is kept.
     kind: Optional[Literal["plant", "shop"]] = None
     has_till: Optional[bool] = None
+    # The outline on the map. Left out on an update the stored one is kept; null removes it
+    # (the circle is used again).
+    boundary: Optional[Boundary] = None
 
     @field_validator("name", "code")
     @classmethod

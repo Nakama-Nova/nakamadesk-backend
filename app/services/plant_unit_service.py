@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.plant_unit import PlantUnit
+from app.services import geo_polygon
 
 ON_SITE = "on_site"
 OFF_SITE = "off_site"
@@ -81,12 +82,24 @@ def check_fix(latitude, longitude, accuracy_m) -> tuple:
 
 def find_unit(session: Session, lat: float, lon: float) -> Optional[PlantUnit]:
     """
-    The active unit whose circle contains the point. Where circles overlap, the
-    unit whose centre is nearest wins (ties go to the lower code), so the same
-    point always gives the same unit.
+    The active unit whose area contains the point: its drawn outline when it has one,
+    else its circle. Outlines may not overlap each other; where circles overlap, the
+    unit whose centre is nearest wins (ties go to the lower code), so the same point
+    always gives the same unit. A point inside a drawn outline wins over any circle.
     """
     best, best_key = None, None
     for unit in session.query(PlantUnit).filter(PlantUnit.is_active.is_(True)):
+        if (
+            unit.boundary
+        ):  # drawn on the map: that outline is its area, the circle is not used
+            if geo_polygon.contains(unit.boundary["coordinates"][0], lat, lon):
+                key = (
+                    -1.0,
+                    unit.code,
+                )  # outlines cannot overlap, so this is the only one
+                if best_key is None or key < best_key:
+                    best, best_key = unit, key
+            continue
         d = distance_m(lat, lon, unit.latitude, unit.longitude)
         if d <= unit.radius_m and (best_key is None or (d, unit.code) < best_key):
             best, best_key = unit, (d, unit.code)
