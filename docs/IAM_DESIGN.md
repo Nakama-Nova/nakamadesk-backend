@@ -1,6 +1,6 @@
 # Dynamic roles & permissions ("Nakama IAM") — design
 
-Status: built. Every route now asks for a permission with `require(...)`; the old `check_role` is gone. Sections 1-3 describe the starting point and the plan. Still open: roles screens in the desktop app, plant-scoped checks on individual routes, and section 4.
+Status: built. Every route now asks for a permission with `require(...)`; the old `check_role` is gone. Sections 1-3 describe the starting point and the plan. Place-limited roles are enforced on stock, sales and attendance (section 8); the rest of the routes are still global-only. Still open: the routes listed in section 8 and section 4.
 
 Status before: proposal. Scope: `nakamadesk-backend` (source of truth) + clients
 (`nakama-desktop*`, `vriksha-mobile*`, `vriksha-storefront*`). Other repos are
@@ -167,3 +167,58 @@ Ranked by pain-per-effort:
 
 Tables + registry + `iam.allowed` + seeded roles + parity test + finance module converted
 (it is already the cleanest: 3 role lists). No client changes, no behaviour change.
+
+## 8. Place-limited roles (one global Manager + a manager per place)
+
+An extra role can be given for one place (`PUT /iam/users/{id}/roles` with `plant_unit_id`).
+Its statements only count when the request is about that place. A role with no place
+(the main role, or an extra role with `plant_unit_id` null) counts everywhere.
+
+**Two guards, closed by default**
+
+- `require(action)` is unchanged and **global-only**: it asks with no place, so a
+  place-limited holder never passes. A route that has not been converted therefore stays
+  closed to place managers (fails safe).
+- `require_place(action)` (`app/iam/service.py`) also lets in anyone who holds the action
+  for *some* place, and hands the route an `Access` object instead of the user
+  (`acc.user`). The route **must** then say which place it is about, or it is open to
+  every place:
+  - `acc.check(place)` -> 403 unless the caller's rights cover `place`. `None` (a request
+    about no place, e.g. "not placed yet") needs a global right.
+  - `acc.narrow(query, column)` -> list filter: global holders are not filtered;
+    place holders get only rows in their places; rows with no place need a global right.
+
+Deny wins as before: a global Deny blocks everywhere, a place-scoped Deny blocks only
+there (`check` and `narrow` both honour it).
+
+**Converted** (place = where it is read from)
+
+| Route | Place |
+|---|---|
+| `GET /stock/levels` | stock level's location (list filtered) |
+| `GET /stock/unassigned` | no place: global holders only, others get `[]` |
+| `POST /stock/transfers` | from **and** to location must both be covered; a null end needs a global right |
+| `GET /stock/transfers` | shows transfers touching a covered location |
+| `POST /sales/` | `location_id` in the body, else the one Shop (as the service picks it) |
+| `GET /sales/` (list) | `sale.location_id` (filtered) |
+| `GET/PATCH/DELETE /sales/{id}`, `/items`, `/payments`, `/payments/{pid}/void`, `/returns` (GET, POST) | the bill's `location_id` |
+| `GET /attendance/all` | `attendance.plant_unit_id` (filtered; holiday filler rows are left out for place holders) |
+| `PATCH /attendance/{id}` | the record's `plant_unit_id` |
+| `POST /attendance/mark-present` | the plant the GPS fix lands in (checked after locating, before saving); off-site needs a global right |
+
+A sale or record with **no place** (old rows, off-site marks) is visible and editable to
+global holders only.
+
+**Not converted (still global-only; a place manager gets 403)**
+
+- Everything else under `require(...)`: orders, invoices, customers, letters, purchases,
+  production, BOM, items and raw materials (their *totals*), machines, tools, expenses,
+  budgets, reports/dashboard, finance, payroll/wages, leave, shifts, holidays, site.
+  Machines, tools and finance journals do carry a plant column, so they are easy next
+  candidates.
+- **Staff / people**: users have no home place today (only attendance rows do), so there
+  is nothing to scope the staff list by. It needs a `users.plant_unit_id` first.
+- Manual attendance (`POST /attendance/`, `/check-in`, `/check-out`): the payload names no
+  place and the row is created without one, so these stay global-only.
+- Reports and the dashboard still add up every place for global holders only.
+- `can_grant` still compares global holdings only: a place manager cannot hand out roles.

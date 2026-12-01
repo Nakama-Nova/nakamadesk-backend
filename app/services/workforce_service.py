@@ -371,7 +371,10 @@ def mark_attendance(
 
 
 def mark_present_at_location(
-    uow: AbstractUnitOfWork, data: GeoAttendanceIn, recorder: User
+    uow: AbstractUnitOfWork,
+    data: GeoAttendanceIn,
+    recorder: User,
+    place_check=None,
 ) -> Attendance:
     """
     A manager marks one person present from the phone, with the phone's GPS position.
@@ -399,6 +402,9 @@ def mark_present_at_location(
         )
     except plant_unit_service.GeoError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
+
+    if place_check:  # a place manager may only mark people present at their own place
+        place_check(location.plant_unit_id)
 
     today = datetime.now(timezone.utc).date()
     wage_service.refresh_current(uow.session, staff, today)
