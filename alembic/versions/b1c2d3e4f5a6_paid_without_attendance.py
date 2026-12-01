@@ -1,7 +1,7 @@
 """users.paid_without_attendance: weekly/monthly pay in full with no attendance marked
 
 Revision ID: b1c2d3e4f5a6
-Revises: a9c0d1e2f3b5
+Revises: b0d1e2f3a4c6
 Create Date: 2026-12-02 10:00:00.000000
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "b1c2d3e4f5a6"
-down_revision: Union[str, Sequence[str], None] = "a9c0d1e2f3b5"
+down_revision: Union[str, Sequence[str], None] = "b0d1e2f3a4c6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
