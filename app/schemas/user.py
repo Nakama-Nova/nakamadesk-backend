@@ -130,6 +130,7 @@ class UserResponse(UserBase):
     employment: Optional[str] = None
     shift_id: Optional[UUID] = None
     plant_unit_id: Optional[UUID] = None
+    staff_code: Optional[str] = None
     joining_date: Optional[date] = None
     last_working_date: Optional[date] = None
     address: Optional[str] = None

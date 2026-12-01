@@ -1,7 +1,7 @@
 """Staff home place and ID card code
 
-Revision ID: b4d5e6f7a8c0
-Revises: a3c4d5e6f7b9
+Revision ID: d6f7a8b9c0e2
+Revises: b4d5e6f7a8c0
 Create Date: 2026-12-01 12:00:00.000000
 
 users.plant_unit_id: where a person works (place-limited roles use it to see staff).
@@ -15,8 +15,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "b4d5e6f7a8c0"
-down_revision: Union[str, Sequence[str], None] = "a3c4d5e6f7b9"
+revision: str = "d6f7a8b9c0e2"
+down_revision: Union[str, Sequence[str], None] = "b4d5e6f7a8c0"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

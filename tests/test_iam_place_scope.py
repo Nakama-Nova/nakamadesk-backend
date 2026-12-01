@@ -122,7 +122,10 @@ def test_attendance_list_and_edit_follow_the_place(client, db):
     mine = {str(r.id) for r in rows}
     ra, rb = str(rows[0].id), str(rows[1].id)
     act_as(place_manager(db, client, a))
-    got = {r["id"] for r in client.get("/attendance/all").json()} & mine
+    got = {
+        r["id"]
+        for r in client.get("/attendance/all", params={"user_id": str(who.id)}).json()
+    } & mine
     assert got == {ra}
     assert (
         client.patch(f"/attendance/{rb}", json={"status": "absent"}).status_code == 403
@@ -131,7 +134,10 @@ def test_attendance_list_and_edit_follow_the_place(client, db):
         client.patch(f"/attendance/{ra}", json={"status": "absent"}).status_code == 200
     )
     act_as(make_user(db, "manager"))
-    got = {r["id"] for r in client.get("/attendance/all").json()} & mine
+    got = {
+        r["id"]
+        for r in client.get("/attendance/all", params={"user_id": str(who.id)}).json()
+    } & mine
     assert got == mine
 
 
