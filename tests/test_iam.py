@@ -463,6 +463,22 @@ POS_TABLE = {
 }
 
 
+# Timber depot: the manager runs it, the achari (carpenter) can look.
+TIMBER_TABLE = {
+    "timber:lot:read": {"owner", "manager", "achari"},
+    "timber:lot:receive": {"owner", "manager"},
+    "timber:lot:move": {"owner", "manager"},
+    "timber:lot:issue": {"owner", "manager"},
+    "timber:master:write": {"owner", "manager"},
+}
+
+
+@pytest.mark.parametrize("action", TIMBER_TABLE)
+@pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
+def test_timber_actions_follow_the_role(role, action):
+    assert evaluator.decide(stmts(role), action) == (role in TIMBER_TABLE[action])
+
+
 @pytest.mark.parametrize("action", POS_TABLE)
 @pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
 def test_till_actions_follow_the_role(role, action):
@@ -472,6 +488,7 @@ def test_till_actions_follow_the_role(role, action):
 def test_every_registered_action_is_covered_by_a_parity_table():
     tables = {
         **POS_TABLE,
+        **TIMBER_TABLE,
         **LEGACY_FINANCE,
         **LEGACY_WORK,
         **LEGACY_SALES,
