@@ -293,3 +293,47 @@ def test_only_owner_and_manager_can_ask_for_an_upload_url(client_as, role):
         "size": 100,
     }
     assert client.post("/uploads/presign", json=body).status_code == 403
+
+
+def test_deleting_s3_asset_keeps_db_row_when_store_delete_fails(
+    auth_client: TestClient, store, monkeypatch
+):
+    item = make_item(auth_client)
+    key = put_object(store, item["id"], "stl", ".stl", b"x" * 10)
+    asset = register(auth_client, item["id"], key, "stl").json()
+
+    real_delete = store.delete
+
+    def boom(_k):
+        raise RuntimeError("s3 unavailable")
+
+    monkeypatch.setattr(store, "delete", boom)
+    failed = auth_client.delete(f"/items/{item['id']}/assets/{asset['id']}")
+    assert failed.status_code == 502
+    assert key in store.objects
+    assert [a["id"] for a in auth_client.get(f"/items/{item['id']}/assets").json()] == [
+        asset["id"]
+    ]
+
+    # Retry succeeds once storage recovers, leaving no orphan
+    monkeypatch.setattr(store, "delete", real_delete)
+    retried = auth_client.delete(f"/items/{item['id']}/assets/{asset['id']}")
+    assert retried.status_code == 204
+    assert key not in store.objects
+
+
+def test_deleting_s3_asset_without_configured_store_returns_503(
+    auth_client: TestClient, store
+):
+    from app.services.object_store import get_store_or_none
+
+    item = make_item(auth_client)
+    key = put_object(store, item["id"], "stl", ".stl", b"x" * 10)
+    asset = register(auth_client, item["id"], key, "stl").json()
+
+    app.dependency_overrides.pop(get_store_or_none, None)
+    r = auth_client.delete(f"/items/{item['id']}/assets/{asset['id']}")
+    assert r.status_code == 503
+    assert [a["id"] for a in auth_client.get(f"/items/{item['id']}/assets").json()] == [
+        asset["id"]
+    ]

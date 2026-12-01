@@ -102,11 +102,23 @@ def delete_asset(
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
     key, storage = asset.storage_key, asset.storage
-    with uow:
-        uow.session.delete(asset)
-        uow.commit()
     if storage == "s3":
-        if store is not None:
-            store.delete(key)
+        if store is None:
+            raise HTTPException(
+                status_code=503, detail="File storage is not set up yet"
+            )
+        with uow:
+            uow.session.delete(asset)
+            uow.flush()
+            try:
+                store.delete(key)
+            except Exception:
+                raise HTTPException(
+                    status_code=502, detail="Could not delete file from storage"
+                ) from None
+            uow.commit()
     else:
+        with uow:
+            uow.session.delete(asset)
+            uow.commit()
         media_service.delete(key, storage, store)
