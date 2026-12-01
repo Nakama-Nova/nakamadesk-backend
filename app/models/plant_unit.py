@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Column,
@@ -54,6 +55,9 @@ class PlantUnit(Base):
     )
     # plant: where things are made. shop: where finished goods are sold.
     kind = Column(String, nullable=False, default="plant", server_default="plant")
+    # Drawn on the map: a GeoJSON Polygon (see services/geo_polygon). When set, this is
+    # the unit's area and the circle above is only its centre point for lists and maps.
+    boundary = Column(JSON, nullable=True)
     has_till = Column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
