@@ -366,7 +366,12 @@ def salaried_period(
                 7 if rate.pay_type == "weekly" else days_in_month(day)
             )
             row = rows.get(day)
-            rest = False  # a holiday or weekly off nobody worked: not "unpaid"
+            rest = False
+            if user.paid_without_attendance:  # an owner nobody marks present: every day counts
+                amount += per_day
+                payable += 1
+                day += timedelta(days=1)
+                continue  # a holiday or weekly off nobody worked: not "unpaid"
             if row is not None and row.status == "present":
                 factor = Decimal(1)
             elif row is not None and row.status == "half-day":

@@ -65,6 +65,10 @@ class User(Base):
         String, nullable=False, default="full_time", server_default="full_time"
     )
     pay_amount = Column(Numeric(12, 2), nullable=True)
+    # weekly/monthly pay in full for every day, whether or not attendance is marked (an owner)
+    paid_without_attendance = Column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     shift_id = Column(
         UUID(as_uuid=True),
         ForeignKey("shifts.id", ondelete="SET NULL"),

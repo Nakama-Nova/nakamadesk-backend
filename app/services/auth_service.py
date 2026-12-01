@@ -113,6 +113,7 @@ def register_user(db: Session, user: UserCreate, actor_id=None) -> User:
         overtime_rate_per_hour=user.overtime_rate_per_hour,
         reports_to_id=user.reports_to_id,
         employment=user.employment or "full_time",
+        paid_without_attendance=bool(user.paid_without_attendance),
         joining_date=user.joining_date,
         last_working_date=user.last_working_date,
         address=user.address,
@@ -248,7 +249,7 @@ def update_user(db: Session, actor: User, user_id, data: UserUpdate) -> User:
         team_service.check_manager(db, user.id, new_role, changes["reports_to_id"])
     elif new_role == UserRole.OWNER and user.reports_to_id:
         changes["reports_to_id"] = None  # promoted to owner: now at the top
-    for key in ("pay_type", "employment"):  # never null
+    for key in ("pay_type", "employment", "paid_without_attendance"):  # never null
         if key in changes and changes[key] is None:
             del changes[key]
     old = {k: getattr(user, k) for k in changes}
