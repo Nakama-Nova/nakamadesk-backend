@@ -515,3 +515,39 @@ def test_an_offline_sale_keeps_the_place_it_was_sold_from(auth_client, db):
     sale_id = resp.json()["success"][0]["record_id"]
     assert auth_client.get(f"/sales/{sale_id}").json()["location_id"] == str(stall.id)
     assert str(shop.id) != str(stall.id)
+
+
+def test_a_purchase_of_a_finished_item_adds_its_stock_and_places_it(client_as, db):
+    mfg = make_location(db, "Manufacturing")
+    item = make_item(db, stock=2)
+    owner, _ = client_as("owner")
+    sup = owner.post("/suppliers/", json={"name": "Chair Traders"}).json()
+
+    def buy(qty):
+        made = owner.post(
+            "/purchases/",
+            json={
+                "supplier_id": sup["id"],
+                "items": [{"item_id": str(item.id), "quantity": qty, "unit_price": 50}],
+            },
+        )
+        assert made.status_code == 201, made.text
+        return made.json()["id"]
+
+    ok = owner.patch(f"/purchases/{buy(4)}/confirm?location_id={mfg.id}")
+    assert ok.status_code == 200, ok.text
+    db.expire_all()
+    assert db.get(Item, item.id).current_stock == 6 and level(db, mfg, item=item) == 4
+    moved = (
+        db.query(InventoryMovement)
+        .filter(
+            InventoryMovement.item_id == item.id,
+            InventoryMovement.reference_type == "purchase",
+        )
+        .all()
+    )
+    assert [(m.movement_type, int(m.quantity)) for m in moved] == [("finished_in", 4)]
+    pending = buy("1.5")  # half a chair: refused, nothing moves, still pending
+    assert owner.patch(f"/purchases/{pending}/confirm").status_code == 400
+    db.expire_all()
+    assert db.get(Item, item.id).current_stock == 6
