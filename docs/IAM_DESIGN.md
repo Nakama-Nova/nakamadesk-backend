@@ -202,6 +202,8 @@ there (`check` and `narrow` both honour it).
 | `POST /sales/` | `location_id` in the body, else the one Shop (as the service picks it) |
 | `GET /sales/` (list) | `sale.location_id` (filtered) |
 | `GET/PATCH/DELETE /sales/{id}`, `/items`, `/payments`, `/payments/{pid}/void`, `/returns` (GET, POST) | the bill's `location_id` |
+| `GET/POST /machines/`, `/machines/due`, `/machines/{id}` (get, PUT, maintenance, downtime) | the machine's `location_id` (lists filtered; create/PUT must target a covered place; clearing it is global-only) |
+| `GET/POST /tools/`, `/tools/{id}` (get, PUT, issue, return, history) | the tool's `location_id` (list filtered; create / move must target a covered place). `/tools/mine` is any signed-in staff, unchanged |
 | `GET /attendance/all` | `attendance.plant_unit_id` (filtered; holiday filler rows are left out for place holders) |
 | `PATCH /attendance/{id}` | the record's `plant_unit_id` |
 | `POST /attendance/mark-present` | the plant the GPS fix lands in (checked after locating, before saving); off-site needs a global right |
@@ -212,10 +214,9 @@ global holders only.
 **Not converted (still global-only; a place manager gets 403)**
 
 - Everything else under `require(...)`: orders, invoices, customers, letters, purchases,
-  production, BOM, items and raw materials (their *totals*), machines, tools, expenses,
+  production, BOM, items and raw materials (their *totals*), expenses,
   budgets, reports/dashboard, finance, payroll/wages, leave, shifts, holidays, site.
-  Machines, tools and finance journals do carry a plant column, so they are easy next
-  candidates.
+  Finance journals carry a plant column, so they are the easy next candidate.
 - **Staff / people**: users have no home place today (only attendance rows do), so there
   is nothing to scope the staff list by. It needs a `users.plant_unit_id` first.
 - Manual attendance (`POST /attendance/`, `/check-in`, `/check-out`): the payload names no

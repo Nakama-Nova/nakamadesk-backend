@@ -124,8 +124,11 @@ def list_tools(
     location_id: Optional[UUID],
     limit: int,
     offset: int,
+    scope=None,
 ) -> List[ToolOut]:
     q = session.query(Tool)
+    if scope:  # narrows to the places the caller may see
+        q = scope(q)
     if status:
         q = q.filter(Tool.status == status)
     if location_id:

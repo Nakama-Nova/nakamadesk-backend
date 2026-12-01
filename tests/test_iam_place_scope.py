@@ -146,3 +146,68 @@ def test_routes_not_converted_stay_closed_to_a_place_manager(client, db):
 def test_built_in_roles_unchanged(client, db, role, status):
     act_as(make_user(db, role))
     assert client.get("/sales/").status_code == status
+
+
+def test_machines_follow_the_place(client, db):
+    from tests.test_machines_tools import machine_body
+
+    a, b = make_location(db, "Alpha"), make_location(db, "Beta")
+    act_as(make_user(db, "manager"))
+    ma = client.post("/machines/", json=machine_body(location_id=str(a.id))).json()
+    mb = client.post("/machines/", json=machine_body(location_id=str(b.id))).json()
+    act_as(place_manager(db, client, a))
+    ids = {m["id"] for m in client.get("/machines/").json()}
+    assert ma["id"] in ids and mb["id"] not in ids
+    assert mb["id"] not in {m["id"] for m in client.get("/machines/due").json()}
+    assert client.get(f"/machines/{ma['id']}").status_code == 200
+    assert client.get(f"/machines/{mb['id']}").status_code == 403
+    assert (
+        client.post(f"/machines/{mb['id']}/downtime", json={"reason": "x"}).status_code
+        == 403
+    )
+    assert client.get(f"/machines/{mb['id']}/maintenance").status_code == 403
+    assert (
+        client.post("/machines/", json=machine_body(location_id=str(b.id))).status_code
+        == 403
+    )
+    assert (
+        client.post("/machines/", json=machine_body(location_id=str(a.id))).status_code
+        == 201
+    )
+    # cannot move one of mine to another place
+    body = machine_body(location_id=str(b.id))
+    assert client.put(f"/machines/{ma['id']}", json=body).status_code == 403
+    act_as(make_user(db, "manager"))
+    ids = {m["id"] for m in client.get("/machines/").json()}
+    assert {ma["id"], mb["id"]} <= ids
+
+
+def test_tools_follow_the_place(client, db):
+    from tests.test_machines_tools import tool_body
+
+    a, b = make_location(db, "Alpha"), make_location(db, "Beta")
+    act_as(make_user(db, "manager"))
+    ta = client.post("/tools/", json=tool_body(location_id=str(a.id))).json()
+    tb = client.post("/tools/", json=tool_body(location_id=str(b.id))).json()
+    pm = place_manager(db, client, a)
+    act_as(pm)
+    ids = {t["id"] for t in client.get("/tools/").json()}
+    assert ta["id"] in ids and tb["id"] not in ids
+    assert client.get(f"/tools/{tb['id']}").status_code == 403
+    assert client.get(f"/tools/{tb['id']}/history").status_code == 403
+    assert (
+        client.post(
+            f"/tools/{tb['id']}/issue", json={"user_id": str(pm.id)}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/tools/{ta['id']}/issue", json={"user_id": str(pm.id)}
+        ).status_code
+        == 201
+    )
+    assert client.get("/tools/mine").status_code == 200
+    act_as(make_user(db, "manager"))
+    ids = {t["id"] for t in client.get("/tools/").json()}
+    assert {ta["id"], tb["id"]} <= ids

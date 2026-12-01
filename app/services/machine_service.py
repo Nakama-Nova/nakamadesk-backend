@@ -150,8 +150,11 @@ def list_machines(
     status: Optional[str],
     limit: int,
     offset: int,
+    scope=None,
 ) -> List[MachineOut]:
     q = session.query(Machine)
+    if scope:  # narrows to the places the caller may see
+        q = scope(q)
     if location_id:
         q = q.filter(Machine.location_id == location_id)
     if status:
@@ -160,11 +163,12 @@ def list_machines(
     return [to_out(session, m) for m in rows]
 
 
-def due_for_service(session: Session, within_days: int) -> List[MachineOut]:
+def due_for_service(session: Session, within_days: int, scope=None) -> List[MachineOut]:
     """Machines whose next service falls within `within_days` (overdue ones included)."""
     horizon = date.today() + timedelta(days=within_days)
     out = []
-    for machine in session.query(Machine).filter(Machine.status != "retired"):
+    q = session.query(Machine).filter(Machine.status != "retired")
+    for machine in scope(q) if scope else q:
         due = service_due(session, machine)
         if due is not None and due <= horizon:
             out.append(to_out(session, machine))
