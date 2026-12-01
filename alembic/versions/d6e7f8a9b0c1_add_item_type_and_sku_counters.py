@@ -23,9 +23,7 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     op.add_column(
         "items",
-        sa.Column(
-            "item_type", sa.String(), nullable=False, server_default="furniture"
-        ),
+        sa.Column("item_type", sa.String(), nullable=False, server_default="furniture"),
     )
     op.create_index("ix_items_item_type", "items", ["item_type"])
     op.create_table(

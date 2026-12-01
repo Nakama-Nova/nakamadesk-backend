@@ -307,6 +307,7 @@ def get_all_sales(
     offset: int = 0,
     customer_id: Optional[UUID] = None,
     date: Optional[str] = None,
+    scope=None,
 ) -> List[Sale]:
     """
     Retrieve a list of sales with optional filtering and pagination.
@@ -326,6 +327,9 @@ def get_all_sales(
     query = uow.sales.session.query(Sale).options(
         joinedload(Sale.items).joinedload(SaleItem.item), *MONEY_LOAD
     )
+
+    if scope:  # narrows to the places the caller may see
+        query = scope(query)
 
     if customer_id:
         query = query.filter(Sale.customer_id == customer_id)

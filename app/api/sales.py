@@ -4,8 +4,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.db.deps import get_uow
-from app.iam.service import require
-from app.models.user import User
+from app.iam.service import Access, require_place
+from app.models.sale import Sale
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.sale import (
     ReturnCreate,
@@ -17,7 +17,7 @@ from app.schemas.sale import (
     SaleResponse,
     SaleUpdate,
 )
-from app.services import sale_returns_service
+from app.services import sale_returns_service, stock_location_service
 from app.services.sales_service import (
     add_payment,
     cancel_sale,
@@ -32,10 +32,18 @@ from app.services.sales_service import (
 router = APIRouter(prefix="/sales", tags=["Sales"])
 
 
+def _in_place(acc: Access, uow, sale_id: UUID) -> None:
+    """403 unless the caller's right covers where this bill was sold (a missing bill
+    falls through to the 404 the route already gives)."""
+    row = uow.session.query(Sale.location_id).filter(Sale.id == sale_id).first()
+    if row:
+        acc.check(row[0])
+
+
 @router.post("/", response_model=SaleResponse)
 def create_sale(
     sale_data: SaleCreate,
-    current_user: User = Depends(require("sales:sale:create")),
+    acc: Access = Depends(require_place("sales:sale:create")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
@@ -54,7 +62,11 @@ def create_sale(
     Raises:
         HTTPException: If stock is insufficient or validation fails.
     """
-    return create_sale_transaction(uow, sale_data, current_user.id)
+    # the place it is sold from: the one named, else the Shop (as the service picks it)
+    acc.check(
+        sale_data.location_id or stock_location_service.default_shop_id(uow.session)
+    )
+    return create_sale_transaction(uow, sale_data, acc.user.id)
 
 
 @router.get("/", response_model=List[SaleResponse])
@@ -63,7 +75,7 @@ def get_sales(
     offset: int = Query(0, ge=0),
     customer_id: Optional[UUID] = None,
     date: str = None,
-    current_user: User = Depends(require("sales:sale:read")),
+    acc: Access = Depends(require_place("sales:sale:read")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
@@ -83,14 +95,19 @@ def get_sales(
         List[SaleResponse]: List of sales matching the criteria.
     """
     return get_all_sales(
-        uow, limit=limit, offset=offset, customer_id=customer_id, date=date
+        uow,
+        limit=limit,
+        offset=offset,
+        customer_id=customer_id,
+        date=date,
+        scope=lambda q: acc.narrow(q, Sale.location_id),
     )
 
 
 @router.get("/{sale_id}", response_model=SaleResponse)
 def get_sale(
     sale_id: UUID,
-    current_user: User = Depends(require("sales:sale:read")),
+    acc: Access = Depends(require_place("sales:sale:read")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
@@ -112,13 +129,14 @@ def get_sale(
     sale = get_sale_by_id(uow, sale_id)
     if not sale:
         raise HTTPException(status_code=404, detail="Sale not found")
+    acc.check(sale.location_id)
     return sale
 
 
 @router.get("/{sale_id}/items", response_model=List[SaleItemResponse])
 def get_sale_items(
     sale_id: UUID,
-    current_user: User = Depends(require("sales:sale:read")),
+    acc: Access = Depends(require_place("sales:sale:read")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
@@ -134,6 +152,7 @@ def get_sale_items(
     Returns:
         List[SaleItemResponse]: List of items in the sale.
     """
+    _in_place(acc, uow, sale_id)
     return get_sale_items_by_id(uow, sale_id)
 
 
@@ -141,21 +160,22 @@ def get_sale_items(
 def edit_sale(
     sale_id: UUID,
     data: SaleUpdate,
-    current_user: User = Depends(require("sales:sale:edit")),
+    acc: Access = Depends(require_place("sales:sale:edit")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
     Correct a bill's customer or payment details. What was sold and at what price is
     fixed: to change that, cancel the bill and make a new one. RBAC: OWNER, MANAGER.
     """
-    return update_sale(uow, sale_id, data, current_user.id)
+    _in_place(acc, uow, sale_id)
+    return update_sale(uow, sale_id, data, acc.user.id)
 
 
 @router.delete("/{sale_id}", response_model=SaleResponse)
 def delete_sale(
     sale_id: UUID,
     reason: str = Query(min_length=3, max_length=300),
-    current_user: User = Depends(require("sales:sale:delete")),
+    acc: Access = Depends(require_place("sales:sale:delete")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
@@ -165,18 +185,20 @@ def delete_sale(
     next sync. A bill made from an order frees the order to be billed again.
     RBAC: OWNER only.
     """
-    return cancel_sale(uow, sale_id, reason, current_user.id)
+    _in_place(acc, uow, sale_id)
+    return cancel_sale(uow, sale_id, reason, acc.user.id)
 
 
 @router.post("/{sale_id}/payments", response_model=SaleResponse)
 def add_sale_payment(
     sale_id: UUID,
     data: SalePaymentCreate,
-    current_user: User = Depends(require("sales:payment:add")),
+    acc: Access = Depends(require_place("sales:payment:add")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """Take a payment on a bill (part or all of what is left). Status and method follow."""
-    return add_payment(uow, sale_id, data, current_user.id)
+    _in_place(acc, uow, sale_id)
+    return add_payment(uow, sale_id, data, acc.user.id)
 
 
 @router.post("/{sale_id}/payments/{payment_id}/void", response_model=SaleResponse)
@@ -184,29 +206,32 @@ def void_sale_payment(
     sale_id: UUID,
     payment_id: UUID,
     data: SalePaymentVoid,
-    current_user: User = Depends(require("sales:payment:void")),
+    acc: Access = Depends(require_place("sales:payment:void")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """Take a wrong payment off the bill; it stays on record with the reason."""
-    return void_payment(uow, sale_id, payment_id, data.reason, current_user.id)
+    _in_place(acc, uow, sale_id)
+    return void_payment(uow, sale_id, payment_id, data.reason, acc.user.id)
 
 
 @router.post("/{sale_id}/returns", response_model=ReturnResponse)
 def create_sale_return(
     sale_id: UUID,
     data: ReturnCreate,
-    current_user: User = Depends(require("sales:sale:return")),
+    acc: Access = Depends(require_place("sales:sale:return")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """Take goods back from a bill: a credit note, the refund and (optionally) stock."""
-    return sale_returns_service.create_return(uow, sale_id, data, current_user.id)
+    _in_place(acc, uow, sale_id)
+    return sale_returns_service.create_return(uow, sale_id, data, acc.user.id)
 
 
 @router.get("/{sale_id}/returns", response_model=List[ReturnResponse])
 def get_sale_returns(
     sale_id: UUID,
-    current_user: User = Depends(require("sales:sale:read")),
+    acc: Access = Depends(require_place("sales:sale:read")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """The credit notes on a bill, newest first."""
+    _in_place(acc, uow, sale_id)
     return sale_returns_service.list_returns(uow, sale_id)

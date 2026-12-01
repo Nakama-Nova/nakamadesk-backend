@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.db.deps import get_current_user, get_uow
-from app.iam.service import require
+from app.iam.service import Access, require, require_place
 from app.models.attendance import Attendance
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
@@ -14,8 +14,8 @@ from app.schemas.attendance import (
     AttendanceResponse,
     AttendanceUpdate,
 )
-from app.schemas.plant_unit import GeoAttendanceIn, GeoPointIn
-from app.services import hr_service, workforce_service
+from app.schemas.plant_unit import CardScanIn, GeoAttendanceIn, GeoPointIn
+from app.services import hr_service, staff_card_service, workforce_service
 
 router = APIRouter(prefix="/attendance", tags=["Workforce"])
 
@@ -65,7 +65,7 @@ def mark_attendance(
 @router.post("/mark-present", response_model=AttendanceResponse)
 def mark_present_at_location(
     body: GeoAttendanceIn,
-    current_user: User = Depends(require("attendance:presence:mark")),
+    acc: Access = Depends(require_place("attendance:presence:mark")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
@@ -79,7 +79,32 @@ def mark_present_at_location(
     A position that is out of range or reported with accuracy_m above
     GPS_MAX_ACCURACY_M (100 m by default) is rejected with 422.
     """
-    return workforce_service.mark_present_at_location(uow, body, current_user)
+    return workforce_service.mark_present_at_location(
+        uow, body, acc.user, place_check=acc.check
+    )
+
+
+@router.post("/scan", response_model=AttendanceResponse)
+def scan_id_card(
+    body: CardScanIn,
+    acc: Access = Depends(require_place("attendance:presence:mark")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """
+    Mark a person present by scanning the QR on their ID card, from the manager's phone.
+
+    Same rules as /mark-present (the server picks the plant from the GPS fix, the wage
+    comes from the person's own record, one record a day, a place manager can only mark
+    at a place they cover); the card replaces typing who it is. An unknown, revoked or
+    switched-off card is 404, and says nothing about which.
+    """
+    person = staff_card_service.find(uow.session, body.card)
+    if not person:
+        raise HTTPException(status_code=404, detail="Card not recognised")
+    data = GeoAttendanceIn(user_id=person.id, **body.model_dump(exclude={"card"}))
+    return workforce_service.mark_present_at_location(
+        uow, data, acc.user, place_check=acc.check
+    )
 
 
 @router.post("/me/check-in", response_model=AttendanceResponse)
@@ -201,7 +226,7 @@ def get_all_attendance(
     location_status: Optional[str] = Query(None, pattern="^(on_site|off_site)$"),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    current_user: User = Depends(require("attendance:record:read_all")),
+    acc: Access = Depends(require_place("attendance:record:read_all")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
@@ -223,7 +248,9 @@ def get_all_attendance(
     Returns:
         List[AttendanceResponse]: List of attendance records matching the filters.
     """
-    query = uow.attendance.session.query(Attendance)
+    query = acc.narrow(
+        uow.attendance.session.query(Attendance), Attendance.plant_unit_id
+    )
     if user_id:
         query = query.filter(Attendance.user_id == user_id)
     if start_date:
@@ -233,6 +260,8 @@ def get_all_attendance(
     if location_status:
         query = query.filter(Attendance.location_status == location_status)
     rows = query.limit(limit).offset(offset).all()
+    if acc.limited:  # holiday filler rows belong to no place
+        return rows
     return _with_holidays(
         uow, rows, start_date, end_date, [user_id] if user_id else None
     )
@@ -242,7 +271,7 @@ def get_all_attendance(
 def update_attendance_record(
     attendance_id: UUID,
     update_data: AttendanceUpdate,
-    current_user: User = Depends(require("attendance:record:edit")),
+    acc: Access = Depends(require_place("attendance:record:edit")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
@@ -262,6 +291,13 @@ def update_attendance_record(
     Raises:
         HTTPException: If attendance record is not found.
     """
+    row = (
+        uow.session.query(Attendance.plant_unit_id)
+        .filter(Attendance.id == attendance_id)
+        .first()
+    )
+    if row:  # a missing record falls through to the 404 below
+        acc.check(row[0])
     db_attendance = workforce_service.update_attendance(uow, attendance_id, update_data)
     if not db_attendance:
         raise HTTPException(status_code=404, detail="Attendance record not found")

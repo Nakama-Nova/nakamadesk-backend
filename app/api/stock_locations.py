@@ -13,13 +13,12 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func
 
 from app.db.deps import get_uow
-from app.iam.service import require
+from app.iam.service import Access, require_place
 from app.models.inventory_movement import InventoryMovement
 from app.models.item import Item
 from app.models.plant_unit import PlantUnit
 from app.models.raw_material import RawMaterial
 from app.models.stock_level import StockLevel
-from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.services import stock_location_service
 
@@ -66,13 +65,15 @@ def levels(
     raw_material_id: Optional[UUID] = None,
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-    _: User = Depends(require("inventory:stock_location:view")),
+    acc: Access = Depends(require_place("inventory:stock_location:view")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
-    """What is at each location. Add `/stock/unassigned` for what has no location yet."""
+    """What is at each location. Add `/stock/unassigned` for what has no location yet.
+    A place manager sees only the locations they cover."""
     q = uow.session.query(StockLevel, PlantUnit.name).join(
         PlantUnit, PlantUnit.id == StockLevel.location_id
     )
+    q = acc.narrow(q, StockLevel.location_id)
     if location_id:
         q = q.filter(StockLevel.location_id == location_id)
     if item_id:
@@ -111,10 +112,13 @@ def levels(
 def unassigned(
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-    _: User = Depends(require("inventory:stock_location:view")),
+    acc: Access = Depends(require_place("inventory:stock_location:view")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
-    """Stock that exists but is not at any location yet (total minus the levels)."""
+    """Stock that exists but is not at any location yet (total minus the levels).
+    It belongs to no place, so only a global holder sees it."""
+    if not acc.everywhere:
+        return []
     s = uow.session
     placed_items = (
         s.query(StockLevel.item_id, func.sum(StockLevel.quantity).label("q"))
@@ -170,14 +174,19 @@ def unassigned(
 @router.post("/transfers", response_model=TransferOut, status_code=201)
 def create_transfer(
     body: TransferIn,
-    current_user: User = Depends(require("inventory:stock_location:transfer")),
+    acc: Access = Depends(require_place("inventory:stock_location:transfer")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """
     Move stock from one location to another (null = not placed at a location yet).
     Moving it out of "unassigned" into a location is how existing stock gets placed.
     The total on the item or material does not change.
+    A place manager needs the right at both ends; "not placed" is no place, so it
+    needs a global right.
     """
+    current_user = acc.user
+    acc.check(body.from_location_id)
+    acc.check(body.to_location_id)
     with uow:
         transfer_id = stock_location_service.transfer(
             uow.session,
@@ -217,14 +226,28 @@ class TransferRow(BaseModel):
 def list_transfers(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    _: User = Depends(require("inventory:stock_location:view")),
+    acc: Access = Depends(require_place("inventory:stock_location:view")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
-    """Recent transfers, newest first."""
+    """Recent transfers, newest first. A place manager sees those touching their places."""
+    out_q = uow.session.query(InventoryMovement).filter(
+        InventoryMovement.movement_type == "transfer_out"
+    )
+    if acc.limited:
+        into = (
+            uow.session.query(InventoryMovement.transfer_id)
+            .filter(
+                InventoryMovement.movement_type == "transfer_in",
+                acc.cond(InventoryMovement.location_id),
+            )
+            .scalar_subquery()
+        )
+        out_q = out_q.filter(
+            acc.cond(InventoryMovement.location_id)
+            | InventoryMovement.transfer_id.in_(into)
+        )
     out_rows = (
-        uow.session.query(InventoryMovement)
-        .filter(InventoryMovement.movement_type == "transfer_out")
-        .order_by(InventoryMovement.created_at.desc())
+        out_q.order_by(InventoryMovement.created_at.desc())
         .limit(limit)
         .offset(offset)
         .all()

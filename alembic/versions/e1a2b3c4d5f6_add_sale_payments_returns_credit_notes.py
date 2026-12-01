@@ -54,9 +54,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["voided_by"], ["users.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(
-        "ix_sale_payments_sale", "sale_payments", ["sale_id", "paid_on"]
-    )
+    op.create_index("ix_sale_payments_sale", "sale_payments", ["sale_id", "paid_on"])
     op.create_table(
         "sale_returns",
         sa.Column("id", UUID, server_default=NEW_ID, nullable=False),
@@ -97,7 +95,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["item_id"], ["items.id"]),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_sale_return_items_return_id", "sale_return_items", ["return_id"])
+    op.create_index(
+        "ix_sale_return_items_return_id", "sale_return_items", ["return_id"]
+    )
     op.create_index(
         "ix_sale_return_items_sale_item_id", "sale_return_items", ["sale_item_id"]
     )

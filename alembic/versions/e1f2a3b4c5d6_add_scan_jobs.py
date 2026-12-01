@@ -90,6 +90,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint("fk_product_assets_scan_id", "product_assets", type_="foreignkey")
+    op.drop_constraint(
+        "fk_product_assets_scan_id", "product_assets", type_="foreignkey"
+    )
     op.drop_index("ix_scan_jobs_status_created", table_name="scan_jobs")
     op.drop_table("scan_jobs")

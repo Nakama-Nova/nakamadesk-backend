@@ -94,6 +94,8 @@ class UserUpdate(ProfileFields):
     overtime_rate_per_hour: Optional[Decimal] = Field(default=None, ge=0)
     # Send a manager's id to set it, null to clear it, leave it out to keep it.
     reports_to_id: Optional[UUID] = None
+    # Where they work; send null to clear. Changes who may see them.
+    plant_unit_id: Optional[UUID] = None
 
 
 class PasswordReset(BaseModel):
@@ -127,6 +129,7 @@ class UserResponse(UserBase):
     pay_amount: Optional[Decimal] = None
     employment: Optional[str] = None
     shift_id: Optional[UUID] = None
+    plant_unit_id: Optional[UUID] = None
     staff_code: Optional[str] = None
     joining_date: Optional[date] = None
     last_working_date: Optional[date] = None

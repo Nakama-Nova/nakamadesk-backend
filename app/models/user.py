@@ -72,6 +72,16 @@ class User(Base):
         index=True,
     )
     joining_date = Column(Date, nullable=True)
+    # Where this person works (empty = no home place: only everywhere-rights see them).
+    plant_unit_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("plant_units.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # sha256 of the code printed as a QR on their ID card (staff_card_service); the code
+    # itself is never stored. Empty = no card issued.
+    card_hash = Column(String, unique=True, nullable=True)
     last_working_date = Column(Date, nullable=True)
     address = Column(String, nullable=True)
     emergency_contact_name = Column(String, nullable=True)

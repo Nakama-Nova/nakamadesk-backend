@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Optional, Set
 
 from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -7,6 +7,7 @@ from app.db.deps import get_current_user, get_db
 from app.iam import defaults, evaluator
 from app.iam.actions import ACTIONS
 from app.models.iam import IamPolicy, IamRole, IamRolePolicy, IamUserRole
+from app.models.plant_unit import PlantUnit
 from app.models.user import User
 
 
@@ -70,6 +71,83 @@ def require(action: str):
                 detail=f"Operation not permitted. Missing permission: {action}",
             )
         return user
+
+    return dep
+
+
+class Access:
+    """What one caller may do with one action, and where (see docs/IAM_DESIGN.md s.8).
+
+    A global role covers every place; a place-limited extra role covers only its place.
+    The route says which place a request is about with check(); a list narrows itself
+    with narrow().
+    """
+
+    def __init__(self, db: Session, user: User, action: str):
+        self.db, self.user, self.action = db, user, action
+        self.stmts = statements_for(db, user)
+        self._ctx = {"user_id": user.id}
+        self.everywhere = evaluator.decide(self.stmts, action, "*", self._ctx)
+        self._scoped = {sc for _, sc in self.stmts if sc}
+        self._places: Optional[Set[str]] = None
+
+    def covers(self, place) -> bool:
+        """May the caller do this in `place`? A request about no place (None) is global-only."""
+        if place is None:
+            return self.everywhere
+        ctx = {**self._ctx, "plant_unit_id": str(place)}
+        return evaluator.decide(self.stmts, self.action, "*", ctx)
+
+    def check(self, place) -> None:
+        if not self.covers(place):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Operation not permitted here. Missing permission: {self.action}",
+            )
+
+    def places(self) -> Set[str]:
+        """Ids of every place the caller may do this in (all of them for a global holder)."""
+        if self._places is None:
+            ids = (str(i) for (i,) in self.db.query(PlantUnit.id).all())
+            self._places = {i for i in ids if self.covers(i)}
+        return self._places
+
+    @property
+    def limited(self) -> bool:
+        """True when lists must be filtered (a place-limited holder, or any place-limited role)."""
+        return not (self.everywhere and not self._scoped)
+
+    def narrow(self, query, column):
+        """Keep only rows in the caller's places. Rows with no place need a global right.
+        A pure global holder is not filtered at all (same SQL as before)."""
+        if not self.limited:
+            return query
+        return query.filter(self.cond(column))
+
+    def cond(self, column):
+        c = column.in_(list(self.places()))
+        return (c | column.is_(None)) if self.everywhere else c
+
+
+def require_place(action: str):
+    """Like require(), but also lets people who hold `action` only for some places in.
+
+    The route MUST then call .check(place) for the place the request is about, or
+    .narrow(query, column) on a list; without that it would be open to every place.
+    Plain require() stays global-only, so a route not converted yet is closed to
+    place managers rather than open.
+    """
+    if action not in ACTIONS:
+        raise RuntimeError(f"unregistered action: {action}")
+
+    def dep(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+        acc = Access(db, user, action)
+        if not (acc.everywhere or acc.places()):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Operation not permitted. Missing permission: {action}",
+            )
+        return acc
 
     return dep
 
