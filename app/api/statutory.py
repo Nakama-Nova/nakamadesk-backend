@@ -1,0 +1,182 @@
+"""Statutory pay: each person's salary structure and a month's PF, ESI and professional tax.
+Salary is paymaster territory (owner, manager); nothing here moves money, it only works out
+what the law says the month's pay is."""
+
+import calendar
+from datetime import date
+from decimal import Decimal
+from typing import Dict, List, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+
+from app.db.deps import get_db
+from app.iam.service import require
+from app.models.statutory import SalaryStructure
+from app.models.user import User
+from app.services import statutory_service as svc
+
+router = APIRouter(prefix="/statutory", tags=["Statutory pay"])
+
+
+class StructureIn(BaseModel):
+    effective_from: Optional[date] = None  # leave out: today
+    basic: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    da: Decimal = Field(default=Decimal(0), ge=0, max_digits=12, decimal_places=2)
+    hra: Decimal = Field(default=Decimal(0), ge=0, max_digits=12, decimal_places=2)
+    other_allowance: Decimal = Field(
+        default=Decimal(0), ge=0, max_digits=12, decimal_places=2
+    )
+    pf_applicable: bool = True
+    pf_on_full_wage: bool = False
+    esi_applicable: bool = True
+    pt_state: Optional[str] = Field(default=None, max_length=40)
+
+
+class StructureOut(StructureIn):
+    id: UUID
+    user_id: UUID
+    effective_from: date
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PfOut(BaseModel):
+    wage: Decimal
+    employee: Decimal
+    employer_eps: Decimal
+    employer_epf: Decimal
+    edli: Decimal
+    admin: Decimal
+
+
+class EsiOut(BaseModel):
+    applies: bool
+    wage: Decimal
+    employee: Decimal
+    employer: Decimal
+
+
+class PreviewOut(BaseModel):
+    user_id: UUID
+    month: str
+    paid_days: Decimal
+    basis_days: int
+    earned: Dict[str, Decimal]
+    gross: Decimal
+    pf: PfOut
+    esi: EsiOut
+    professional_tax: Decimal
+    tds: Optional[Decimal] = None  # income tax is not worked out yet
+    total_deductions: Decimal
+    net_pay: Decimal
+    employer_cost: Decimal
+
+
+class RateOut(BaseModel):
+    key: str
+    value: Decimal
+
+
+def _user(db: Session, user_id: UUID) -> User:
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="Staff member not found")
+    return u
+
+
+@router.get("/rates", response_model=List[RateOut])
+def rates(
+    _: User = Depends(require("statutory:payroll:read")),
+    db: Session = Depends(get_db),
+):
+    """The statutory rates in force today (PF, ESI): what the month's figures are built from."""
+    return [
+        RateOut(key=k, value=v)
+        for k, v in sorted(svc.rates_on(db, date.today()).items())
+    ]
+
+
+@router.get("/structure/{user_id}", response_model=List[StructureOut])
+def structure_history(
+    user_id: UUID,
+    _: User = Depends(require("statutory:payroll:read")),
+    db: Session = Depends(get_db),
+):
+    """Every salary structure this person has had, newest first."""
+    _user(db, user_id)
+    return (
+        db.query(SalaryStructure)
+        .filter(SalaryStructure.user_id == user_id)
+        .order_by(
+            SalaryStructure.effective_from.desc(), SalaryStructure.created_at.desc()
+        )
+        .all()
+    )
+
+
+@router.put("/structure/{user_id}", response_model=StructureOut)
+def set_structure(
+    user_id: UUID,
+    body: StructureIn,
+    me: User = Depends(require("statutory:structure:write")),
+    db: Session = Depends(get_db),
+):
+    """Give someone a salary structure from a date. It applies to that month on; earlier
+    months keep the one they had (a new row, never an edit)."""
+    _user(db, user_id)
+    row = SalaryStructure(
+        user_id=user_id,
+        created_by=me.id,
+        **body.model_dump(exclude={"effective_from"}),
+        effective_from=body.effective_from or date.today(),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.get("/preview", response_model=PreviewOut)
+def preview(
+    user_id: UUID,
+    month: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    paid_days: Optional[Decimal] = Query(None, ge=0),
+    _: User = Depends(require("statutory:payroll:read")),
+    db: Session = Depends(get_db),
+):
+    """A month's pay with PF, ESI and professional tax. Days paid come from the attendance
+    book unless you give them; the month's calendar days are the basis."""
+    _user(db, user_id)
+    year, mon = int(month[:4]), int(month[5:])
+    first = date(year, mon, 1)
+    basis = calendar.monthrange(year, mon)[1]
+    st = svc.structure_on(
+        db, user_id, date(year, mon, basis)
+    )  # the one in force by month end
+    if not st:
+        raise HTTPException(
+            status_code=404,
+            detail="This person has no salary structure yet. Set one first.",
+        )
+    paid = paid_days if paid_days is not None else svc.days_paid(db, user_id, year, mon)
+    try:
+        out = svc.compute(
+            {c.name: getattr(st, c.name) for c in SalaryStructure.__table__.columns},
+            paid,
+            basis,
+            mon,
+            svc.rates_on(db, first),
+            svc.slabs_on(db, st.pt_state, first),
+        )
+    except (ValueError, KeyError) as e:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                str(e)
+                if isinstance(e, ValueError)
+                else f"No statutory rate set for {e}"
+            ),
+        ) from None
+    return PreviewOut(user_id=user_id, month=month, **out)
