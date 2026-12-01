@@ -367,7 +367,9 @@ def salaried_period(
             )
             row = rows.get(day)
             rest = False
-            if user.paid_without_attendance:  # an owner nobody marks present: every day counts
+            if (
+                user.paid_without_attendance
+            ):  # an owner nobody marks present: every day counts
                 amount += per_day
                 payable += 1
                 day += timedelta(days=1)
