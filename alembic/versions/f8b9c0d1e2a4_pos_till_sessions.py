@@ -1,7 +1,7 @@
 """POS till sessions and cash movements, and their actions for the built-in roles
 
-Revision ID: e7a8b9c0d1f3
-Revises: c5e6f7a8b9d1
+Revision ID: f8b9c0d1e2a4
+Revises: e7a8b9c0d1f3
 Create Date: 2026-12-01 18:00:00.000000
 
 pos:till:open goes to manager and sales; pos:till:cash_move and pos:till:manage to the
@@ -16,8 +16,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "e7a8b9c0d1f3"
-down_revision: Union[str, Sequence[str], None] = "c5e6f7a8b9d1"
+revision: str = "f8b9c0d1e2a4"
+down_revision: Union[str, Sequence[str], None] = "e7a8b9c0d1f3"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
