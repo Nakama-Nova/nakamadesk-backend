@@ -118,6 +118,16 @@ class Settings:
     S3_ACCESS_KEY_ID: str = os.getenv("S3_ACCESS_KEY_ID", "")
     S3_SECRET_ACCESS_KEY: str = os.getenv("S3_SECRET_ACCESS_KEY", "")
 
+    # --- AI assistant (the chat box in the apps) ------------------------------
+    # Answers staff questions by reading the same API the apps use, with the asker's own
+    # login, so it can show nothing their role could not already open. Empty
+    # ANTHROPIC_API_KEY = not set up: /assistant/chat answers 503.
+    ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    ASSISTANT_MODEL: str = os.getenv("ASSISTANT_MODEL") or "claude-haiku-5-5"
+    ASSISTANT_MAX_TOKENS: int = int(os.getenv("ASSISTANT_MAX_TOKENS") or "1024")
+    # Chat messages per person per minute (each one can cost several model calls).
+    ASSISTANT_RATE_LIMIT: int = int(os.getenv("ASSISTANT_RATE_LIMIT") or "10")
+
     # --- Desktop app updates ------------------------------------------------
     # The installers are GitHub Releases. While the repos are public no token is needed
     # (GitHub is asked anonymously, 60 questions an hour). A fine-grained token with
