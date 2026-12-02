@@ -37,14 +37,29 @@ def rupee_up(v) -> Decimal:
 
 def pt_for(slabs: List[dict], gross, month: int) -> Decimal:
     """Professional tax for this gross: the slab it falls in (February may differ)."""
+    return pt_detail(slabs, gross, month)[0]
+
+
+def pt_detail(slabs: List[dict], gross, month: int):
+    """(tax, estimated). A half-yearly state (Tamil Nadu) taxes the half year's pay once, in its
+    collection months; the other months' pay is not in the picture, so this month's pay times the
+    months in the period stands in for it, and estimated says so."""
     g = _d(gross)
     for s in slabs:
+        months = int(s.get("period_months") or 1)
+        if months > 1:
+            collect = [m.strip() for m in (s.get("collect_months") or "").split(",")]
+            if str(month) not in collect:
+                continue  # not a collection month: nothing to take now
+            basis = g * months
+        else:
+            basis = g
         top = s.get("max_amount")
-        if _d(s["min_amount"]) <= g and (top is None or g <= _d(top)):
+        if _d(s["min_amount"]) <= basis and (top is None or basis <= _d(top)):
             if month == 2 and s.get("feb_amount") is not None:
-                return _d(s["feb_amount"])
-            return _d(s["amount"])
-    return Decimal(0)
+                return _d(s["feb_amount"]), False
+            return _d(s["amount"]), months > 1
+    return Decimal(0), False
 
 
 def compute(
@@ -117,7 +132,11 @@ def compute(
             "applies": True,
         }
 
-    pt = pt_for(pt_slabs, gross, month) if structure.get("pt_state") else Decimal(0)
+    pt, pt_estimated = (
+        pt_detail(pt_slabs, gross, month)
+        if structure.get("pt_state")
+        else (Decimal(0), False)
+    )
     deductions = pf["employee"] + esi["employee"] + pt
     employer_cost = (
         gross
@@ -135,6 +154,7 @@ def compute(
         "pf": pf,
         "esi": esi,
         "professional_tax": pt,
+        "pt_estimated": pt_estimated,
         "tds": None,
         "total_deductions": deductions,
         "net_pay": gross - deductions,
@@ -169,6 +189,8 @@ def slabs_on(db: Session, state: Optional[str], day: date) -> List[dict]:
             "max_amount": r.max_amount,
             "amount": r.amount,
             "feb_amount": r.feb_amount,
+            "period_months": r.period_months,
+            "collect_months": r.collect_months,
         }
         for r in sorted(rows, key=lambda r: r.min_amount)
     ]

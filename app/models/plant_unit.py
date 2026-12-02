@@ -55,6 +55,9 @@ class PlantUnit(Base):
     )
     # plant: where things are made. shop: where finished goods are sold.
     kind = Column(String, nullable=False, default="plant", server_default="plant")
+    # The state the place is in (Andhra Pradesh, Tamil Nadu, Karnataka...): staff who work
+    # here default to that state's professional tax. Free text so a new state needs no code.
+    state = Column(String, nullable=True)
     # Drawn on the map: a GeoJSON Polygon (see services/geo_polygon). When set, this is
     # the unit's area and the circle above is only its centre point for lists and maps.
     boundary = Column(JSON, nullable=True)

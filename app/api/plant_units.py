@@ -104,7 +104,9 @@ def update_plant_unit(
     row = uow.session.get(PlantUnit, unit_id)
     if not row:
         raise HTTPException(status_code=404, detail="Plant unit not found")
-    values = body.model_dump(exclude={"kind", "has_till", "require_till", "boundary"})
+    values = body.model_dump(
+        exclude={"kind", "has_till", "require_till", "boundary", "state"}
+    )
     if (
         "boundary" in body.model_fields_set
     ):  # sent: set it, or null to go back to the circle
@@ -120,6 +122,8 @@ def update_plant_unit(
     _no_overlap(uow, boundary if body.is_active else None, row.id)
     for k, v in values.items():
         setattr(row, k, v)
+    if body.state is not None:  # left out keeps it; "" clears it
+        row.state = body.state.strip() or None
     for k in ("kind", "has_till", "require_till"):
         if getattr(body, k) is not None:
             setattr(row, k, getattr(body, k))

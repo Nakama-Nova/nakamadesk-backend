@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     String,
     text,
@@ -56,6 +57,10 @@ class PtSlab(Base):
         Numeric(12, 2), nullable=True
     )  # to and including; empty = no top
     amount = Column(Numeric(10, 2), nullable=False)
+    # 1 = taken every month. 6 = half-yearly (Tamil Nadu): the slab is on the half-year's pay
+    # and the tax is taken only in the months listed in collect_months ("3,9").
+    period_months = Column(Integer, nullable=False, default=1, server_default="1")
+    collect_months = Column(String, nullable=False, default="", server_default="")
     feb_amount = Column(Numeric(10, 2), nullable=True)
     from_date = Column(Date, nullable=False)
     to_date = Column(Date, nullable=True)

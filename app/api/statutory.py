@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.db.deps import get_db
 from app.iam.service import require
-from app.models.statutory import SalaryStructure
+from app.models.statutory import PtSlab, SalaryStructure
 from app.models.user import User
 from app.services import statutory_service as svc
 
@@ -68,6 +68,9 @@ class PreviewOut(BaseModel):
     pf: PfOut
     esi: EsiOut
     professional_tax: Decimal
+    pt_estimated: bool = (
+        False  # a half-yearly tax matched on this month's pay x the months
+    )
     tds: Optional[Decimal] = None  # income tax is not worked out yet
     total_deductions: Decimal
     net_pay: Decimal
@@ -96,6 +99,23 @@ def rates(
         RateOut(key=k, value=v)
         for k, v in sorted(svc.rates_on(db, date.today()).items())
     ]
+
+
+class PtStateOut(BaseModel):
+    state: str
+    half_yearly: bool
+
+
+@router.get("/pt-states", response_model=List[PtStateOut])
+def pt_states(
+    _: User = Depends(require("statutory:payroll:read")),
+    db: Session = Depends(get_db),
+):
+    """The states with professional tax slabs on the server: the ones a salary structure can name."""
+    rows: dict = {}
+    for s in db.query(PtSlab).filter(PtSlab.to_date.is_(None)):
+        rows[s.state] = rows.get(s.state, False) or (s.period_months or 1) > 1
+    return [PtStateOut(state=k, half_yearly=v) for k, v in sorted(rows.items())]
 
 
 @router.get("/structure/{user_id}", response_model=List[StructureOut])

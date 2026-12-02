@@ -34,6 +34,9 @@ class PlantUnitIn(BaseModel):
     is_active: bool = True
     # plant (default) or shop. Left out on an update, the stored value is kept.
     kind: Optional[Literal["plant", "shop"]] = None
+    state: Optional[str] = Field(
+        default=None, max_length=40
+    )  # blank on an update clears it
     has_till: Optional[bool] = None
     # Refuse in-store bills here while no till shift is open. Needs has_till.
     require_till: Optional[bool] = None
