@@ -11,7 +11,7 @@ import os
 import re
 import uuid
 from pathlib import Path
-from typing import Tuple
+from typing import Optional, Tuple
 
 from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -70,8 +70,11 @@ def optimise_image(ext: str, data: bytes) -> Tuple[str, bytes, str]:
     return "webp", result, "image/webp"
 
 
-def max_read_size() -> int:
+def max_read_size(content_type: Optional[str] = None) -> int:
     """Most bytes worth reading from an upload before it is surely too big."""
+    if content_type and content_type in ALLOWED:
+        kind, _ = ALLOWED[content_type]
+        return MAX_BYTES[kind] + 1
     return max(MAX_BYTES.values()) + 1
 
 

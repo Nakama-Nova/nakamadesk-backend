@@ -44,7 +44,7 @@ def list_assets(
 
 
 @router.post("/{item_id}/assets", response_model=AssetResponse, status_code=201)
-async def upload_asset(
+def upload_asset(
     item_id: UUID,
     file: UploadFile = File(...),
     alt: Optional[str] = Form(None, max_length=200),
@@ -56,9 +56,11 @@ async def upload_asset(
     """Upload a JPG/PNG/WebP photo (10 MB max) or a .glb model (25 MB max)."""
     if not uow.items.get_by_id(item_id):
         raise HTTPException(status_code=404, detail="Item not found")
-    data = await file.read(media_service.max_read_size())
-    kind, ext = media_service.validate(file.content_type or "", data)
-    content_type = file.content_type
+    content_type = file.content_type or ""
+    if content_type not in media_service.ALLOWED:
+        media_service.validate(content_type, b"")
+    data = file.file.read(media_service.max_read_size(content_type))
+    kind, ext = media_service.validate(content_type, data)
     if (
         kind == "image"
     ):  # big photos are shrunk to web size; 3D models are kept as they are

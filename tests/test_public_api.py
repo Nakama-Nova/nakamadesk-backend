@@ -434,3 +434,26 @@ def test_media_route_function_rejects_escapes_directly(tmp_path):
         with pytest.raises(HTTPException) as e:
             get_media(bad)
         assert e.value.status_code == 404
+
+
+def test_upload_asset_is_sync_and_caps_reads_by_content_type(
+    auth_client: TestClient, monkeypatch
+):
+    import inspect
+
+    from app.api.assets import upload_asset
+
+    assert not inspect.iscoroutinefunction(upload_asset)
+    assert (
+        media_service.max_read_size("image/png") == media_service.MAX_BYTES["image"] + 1
+    )
+    assert (
+        media_service.max_read_size("model/gltf-binary")
+        == media_service.MAX_BYTES["glb"] + 1
+    )
+    assert media_service.max_read_size() == max(media_service.MAX_BYTES.values()) + 1
+
+    item = make_item(auth_client)
+    monkeypatch.setitem(media_service.MAX_BYTES, "image", 10)
+    assert upload(auth_client, item["id"], b"x" * 100, "image/png").status_code == 413
+    assert upload(auth_client, item["id"], b"x" * 100, "text/plain").status_code == 415
