@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.models.attendance import Attendance
 from app.models.statutory import PtSlab, SalaryStructure, StatutoryRate
-from app.services import audit
+from app.services import audit, owner_alerts
 
 HUNDRED = Decimal(100)
 
@@ -240,6 +240,13 @@ def set_rates(db: Session, from_date: date, rates: Dict[str, Decimal], user_id) 
             old=old,
             new={"key": key, "value": str(value), "from_date": str(from_date)},
         )
+    owner_alerts.queue(
+        db,
+        "rates_changed",
+        "Statutory rates changed",
+        f"{owner_alerts.person(db, user_id)} set new figures from {from_date}:\n"
+        + "\n".join(f"{k}: {v}" for k, v in rates.items()),
+    )
     db.commit()
 
 
@@ -299,6 +306,12 @@ def set_slabs(
                 {k: None if v is None else str(v) for k, v in s.items()} for s in slabs
             ],
         },
+    )
+    owner_alerts.queue(
+        db,
+        "rates_changed",
+        f"Professional tax table changed: {state}",
+        f"{owner_alerts.person(db, user_id)} saved a new table for {state} from {from_date}.",
     )
     db.commit()
 

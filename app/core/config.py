@@ -118,6 +118,11 @@ class Settings:
     S3_ACCESS_KEY_ID: str = os.getenv("S3_ACCESS_KEY_ID", "")
     S3_SECRET_ACCESS_KEY: str = os.getenv("S3_SECRET_ACCESS_KEY", "")
 
+    # --- Mail to the owner -----------------------------------------------------
+    # Instant alerts and the evening digest go here (notifications@ forwards to the owner).
+    ALERT_EMAIL: str = os.getenv("ALERT_EMAIL") or "notifications@vrikshastudios.com"
+    ALERTS_ENABLED: bool = os.getenv("ALERTS_ENABLED", "true").lower() == "true"
+
     # --- AI assistant (the chat box in the apps) ------------------------------
     # Answers staff questions by reading the same API the apps use, with the asker's own
     # login, so it can show nothing their role could not already open. Empty

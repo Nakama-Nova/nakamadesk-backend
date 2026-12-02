@@ -5,7 +5,6 @@ from decimal import Decimal
 from app.models.expense import Expense
 from app.services.labour_service import today
 from tests.test_iam import act_as, make_user, seeded  # noqa: F401
-from tests.test_iam_place_scope import place_manager
 from tests.test_labour import mark, worker
 from tests.test_locations_stock import make_location, only_my_locations  # noqa: F401
 
@@ -194,15 +193,31 @@ def test_a_sale_needs_its_bill_number_and_unsold_items_carry_no_sale(client_as, 
     assert item["sold_amount"] is None
 
 
-def test_a_manager_sees_only_their_own_buildings(client, db):
-    mine, other = make_location(db, "Mine"), make_location(db, "Other")
-    act_as(make_user(db, "owner"))
-    theirs = building(client, other, name="Their school")
-    act_as(place_manager(db, client, mine))
-    b = building(client, mine)
-    assert [x["id"] for x in client.get("/demolition/buildings").json()] == [b["id"]]
-    assert (
-        client.get(f"/demolition/buildings/{theirs['id']}/statement").status_code == 403
+def test_only_the_owner_works_with_buildings(client, db):
+    for role in ("manager", "worker"):
+        act_as(make_user(db, role))
+        assert client.get("/demolition/buildings").status_code == 403
+
+
+def test_a_sale_by_weight_needs_the_weighbridge_figure(client_as, db):
+    c, _ = client_as("owner")
+    b = building(c, make_location(db, "Yard"))
+    sale = dict(
+        kind="iron",
+        quantity="1",
+        unit="ton",
+        state="sold",
+        sold_on=str(today()),
+        sold_amount="100",
+        sale_reference="R-1",
+        sale_basis="weight",
     )
-    act_as(make_user(db, "worker"))
-    assert client.get("/demolition/buildings").status_code == 403
+    assert post(c, b, "recovered", **sale).status_code == 422
+    r = post(c, b, "recovered", weight_kg="1012.5", weigh_slip="WB-88", **sale)
+    assert r.status_code == 201 and r.json()["weigh_slip"] == "WB-88"
+    assert (
+        post(c, b, "recovered", kind="door", quantity="1", weight_kg="5").json()[
+            "weight_kg"
+        ]
+        is None
+    )

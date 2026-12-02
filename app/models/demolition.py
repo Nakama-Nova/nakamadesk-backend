@@ -173,5 +173,8 @@ class DemoRecovered(Base):
     sold_tax = Column(Numeric(14, 2), nullable=True)
     buyer = Column(String, nullable=True)
     sale_reference = Column(String, nullable=True)  # the bill or receipt number
+    sale_basis = Column(String, nullable=True)  # weight, load or piece
+    weight_kg = Column(Numeric(12, 3), nullable=True)  # from the weighbridge
+    weigh_slip = Column(String, nullable=True)
     created_by = _by()
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)

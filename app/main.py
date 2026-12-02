@@ -4,7 +4,10 @@ NakamaDesk FastAPI Application Entry Point.
 Initializes the FastAPI app, registers middleware, and includes all API routers.
 """
 
+import asyncio
 import logging
+import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -40,6 +43,7 @@ from app.api import (
     masters,
     media,
     notifications,
+    office,
     orders,
     payroll,
     people,
@@ -65,6 +69,7 @@ from app.api import (
     uploads,
     wages,
 )
+from app.core import alerts_loop
 from app.core.activity import ActivityMiddleware
 from app.core.config import settings
 from app.core.middleware import (
@@ -74,8 +79,21 @@ from app.core.middleware import (
 )
 from app.finance import api as finance_api
 
+
+@asynccontextmanager
+async def lifespan(_app):
+    """While the server runs, send the owner's alert mail (not under tests)."""
+    task = None
+    if settings.ALERTS_ENABLED and os.getenv("ENV") != "test":
+        task = asyncio.create_task(alerts_loop.run())
+    yield
+    if task:
+        task.cancel()
+
+
 # The API docs and schema list every route: keep them for development only.
 app = FastAPI(
+    lifespan=lifespan,
     title="NakamaDesk API",
     version="0.1.0",
     docs_url=None if settings.IS_PROD else "/docs",
@@ -104,6 +122,8 @@ app.include_router(access.router)
 app.include_router(activity.router)
 app.include_router(labour.router)
 app.include_router(demolition.router)
+app.include_router(office.notice)
+app.include_router(office.details)
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(items.router)
