@@ -483,6 +483,7 @@ def test_timber_actions_follow_the_role(role, action):
 STATUTORY_TABLE = {
     "statutory:payroll:read": {"owner", "manager"},
     "statutory:structure:write": {"owner", "manager"},
+    "statutory:rates:write": {"owner"},
 }
 
 
