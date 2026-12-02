@@ -218,6 +218,21 @@ def confirm_purchase(
                     ),
                 )
 
+        for line in purchase.items:  # bought-in goods for resale
+            if line.item_id and not line.raw_material_id:
+                inventory_service.receive_item_stock(
+                    uow=uow,
+                    item_id=line.item_id,
+                    quantity=Decimal(str(line.quantity)),
+                    unit_cost=(
+                        Decimal(str(line.unit_price)) if line.unit_price else None
+                    ),
+                    reference_id=purchase_id,
+                    created_by=confirmed_by,
+                    location_id=location_id,
+                    notes=f"Purchase confirmation: {purchase.invoice_number or purchase_id}",
+                )
+
         # ITC placeholder — log to logger for now; full ITC table is a future sprint
         if purchase.purchase_type == "tax_invoice" and purchase.is_itc_eligible:
             logger.info(
@@ -235,7 +250,7 @@ def confirm_purchase(
         "Purchase %s confirmed by user %s. Stock updated for %d items.",
         purchase_id,
         confirmed_by,
-        sum(1 for li in purchase.items if li.raw_material_id),
+        sum(1 for li in purchase.items if li.raw_material_id or li.item_id),
     )
 
     return get_purchase(uow, purchase_id)

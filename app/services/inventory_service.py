@@ -268,6 +268,43 @@ def add_finished_goods(
     return item
 
 
+def receive_item_stock(
+    uow: AbstractUnitOfWork,
+    item_id: UUID,
+    quantity: Decimal,
+    unit_cost: Optional[Decimal],
+    reference_id: UUID,
+    created_by: Optional[UUID] = None,
+    notes: Optional[str] = None,
+    location_id: Optional[UUID] = None,
+) -> Item:
+    """Stock of a bought-in catalogue item (resale goods) arriving by a purchase."""
+    if quantity <= 0 or quantity != quantity.to_integral_value():
+        raise HTTPException(
+            status_code=400, detail="A bought item must come in whole units"
+        )
+    item = uow.items.get_by_id(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail=f"Item {item_id} not found")
+    qty = int(quantity)
+    item.current_stock = (item.current_stock or 0) + qty
+    uow.session.add(
+        InventoryMovement(
+            movement_type="finished_in",
+            reference_type="purchase",
+            reference_id=reference_id,
+            item_id=item_id,
+            quantity=qty,
+            unit_cost=unit_cost,
+            notes=notes or "Stock receipt via purchase",
+            created_by=created_by,
+            location_id=location_id,
+        )
+    )
+    stock_location_service.apply(uow.session, location_id, qty, item_id=item_id)
+    return item
+
+
 def remove_finished_goods(
     uow: AbstractUnitOfWork,
     item_id: UUID,
