@@ -32,6 +32,7 @@ from app.api import (
     invoices,
     items,
     lab,
+    labour,
     leave,
     letters,
     machines,
@@ -100,6 +101,7 @@ if settings.CORS_ORIGINS:
 
 app.include_router(access.router)
 app.include_router(activity.router)
+app.include_router(labour.router)
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(items.router)

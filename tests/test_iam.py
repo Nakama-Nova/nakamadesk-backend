@@ -479,6 +479,24 @@ def test_timber_actions_follow_the_role(role, action):
     assert evaluator.decide(stmts(role), action) == (role in TIMBER_TABLE[action])
 
 
+# Casual labour: whoever runs the day's work.
+LABOUR_TABLE = {
+    a: {"owner", "manager"}
+    for a in (
+        "labour:casual:read",
+        "labour:casual:mark",
+        "labour:casual:write",
+        "labour:casual:pay",
+    )
+}
+
+
+@pytest.mark.parametrize("action", LABOUR_TABLE)
+@pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
+def test_labour_actions_follow_the_role(role, action):
+    assert evaluator.decide(stmts(role), action) == (role in LABOUR_TABLE[action])
+
+
 # The activity log is the owner's alone.
 ACTIVITY_TABLE = {
     "activity:log:read": {"owner"},
@@ -517,6 +535,7 @@ def test_every_registered_action_is_covered_by_a_parity_table():
         **POS_TABLE,
         **STATUTORY_TABLE,
         **ACTIVITY_TABLE,
+        **LABOUR_TABLE,
         **TIMBER_TABLE,
         **LEGACY_FINANCE,
         **LEGACY_WORK,
