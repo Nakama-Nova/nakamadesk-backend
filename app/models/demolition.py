@@ -11,6 +11,7 @@ from sqlalchemy import (
     Numeric,
     Sequence,
     String,
+    Text,
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -77,6 +78,9 @@ class DemoBuilding(Base):
         UUID(as_uuid=True), ForeignKey("plant_units.id"), nullable=False, index=True
     )  # who manages it
     tax_note = Column(String, nullable=True)  # what the accountant said
+    about = Column(Text, nullable=True)  # a short account of the building
+    latitude = Column(Numeric(9, 6), nullable=True)  # where it stands
+    longitude = Column(Numeric(9, 6), nullable=True)
     notes = Column(String, nullable=True)
     created_by = _by()
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
@@ -176,5 +180,31 @@ class DemoRecovered(Base):
     sale_basis = Column(String, nullable=True)  # weight, load or piece
     weight_kg = Column(Numeric(12, 3), nullable=True)  # from the weighbridge
     weigh_slip = Column(String, nullable=True)
+    created_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class DemoPhoto(Base):
+    """A picture of a building, or of something that came out of it. The bytes are private."""
+
+    __tablename__ = "demo_photos"
+    __table_args__ = (
+        CheckConstraint(
+            "stage IN ('before', 'during', 'after', 'item', 'paper')",
+            name="ck_demo_photo_stage",
+        ),
+    )
+    id = _id()
+    building_id = _building()
+    stage = Column(String, nullable=False)
+    caption = Column(String, nullable=True)
+    storage_key = Column(String, nullable=False)
+    content_type = Column(String, nullable=False)
+    size = Column(Integer, nullable=False)
+    digest = Column(String(64), nullable=False)  # the same picture is kept once
+    taken_at = Column(DateTime, nullable=True)  # the phone's own clock
+    place_from = Column(String, nullable=True)  # file, stamp (read off it) or typed
+    latitude = Column(Numeric(9, 6), nullable=True)
+    longitude = Column(Numeric(9, 6), nullable=True)
     created_by = _by()
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)

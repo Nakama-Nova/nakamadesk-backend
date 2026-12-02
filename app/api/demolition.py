@@ -1,12 +1,12 @@
 """Demolition and salvage: one old building is one contract. Place-aware: a manager sees only
 the buildings their place manages."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Dict, List, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
@@ -17,10 +17,14 @@ from app.models.demolition import (
     DemoCost,
     DemoDue,
     DemoPayment,
+    DemoPhoto,
     DemoRecovered,
 )
 from app.models.plant_unit import PlantUnit
+from app.services import demo_photo_service as photos_svc
 from app.services import demolition_service as svc
+from app.services import media_service
+from app.services.object_store import S3Store, get_store_or_none
 
 router = APIRouter(prefix="/demolition", tags=["Demolition"])
 
@@ -69,6 +73,13 @@ class BuildingIn(BaseModel):
     status: Literal["quoting", "won", "working", "cleared", "closed"] = "won"
     place_id: UUID
     tax_note: Optional[str] = Field(default=None, max_length=200)
+    about: Optional[str] = Field(default=None, max_length=2000)
+    latitude: Optional[Decimal] = Field(
+        default=None, ge=-90, le=90, max_digits=9, decimal_places=6
+    )
+    longitude: Optional[Decimal] = Field(
+        default=None, ge=-180, le=180, max_digits=9, decimal_places=6
+    )
     notes: Optional[str] = Field(default=None, max_length=500)
 
 
@@ -184,6 +195,18 @@ class GotOut(BaseModel):
     quantity: Decimal
 
 
+class PhotoOut(Out):
+    id: UUID
+    building_id: UUID
+    stage: str
+    caption: Optional[str] = None
+    taken_at: Optional[datetime] = None
+    latitude: Optional[Decimal] = None
+    longitude: Optional[Decimal] = None
+    place_from: Optional[str] = None
+    created_at: datetime
+
+
 class StatementOut(BaseModel):
     building: BuildingOut
     money: MoneyOut
@@ -198,6 +221,7 @@ class StatementOut(BaseModel):
     payments: List[PaymentOut]
     costs: List[CostOut]
     recovered: List[RecoveredOut]
+    photos: List[PhotoOut] = []
 
 
 def _mine(db: Session, acc: Access, building_id, lock: bool = False) -> DemoBuilding:
@@ -255,7 +279,11 @@ def edit_building(
             status_code=409,
             detail="Who pays cannot change once payments are recorded",
         )
-    for k, v in body.model_dump().items():
+    data = body.model_dump()
+    for key in ("about", "latitude", "longitude"):  # an older app leaves them alone
+        if key not in body.model_fields_set:
+            data.pop(key)
+    for k, v in data.items():
         setattr(row, k, v)
     return _save(db, row)
 
@@ -273,6 +301,7 @@ def statement(
         "payments": PaymentOut,
         "costs": CostOut,
         "recovered": RecoveredOut,
+        "photos": PhotoOut,
     }
     for key, model in rows.items():
         out[key] = [model.model_validate(r) for r in out[key]]
@@ -383,3 +412,75 @@ def edit_recovered(
     for k, v in body.model_dump().items():
         setattr(row, k, v)
     return _save(db, row)
+
+
+@router.post(
+    "/buildings/{building_id}/photos", response_model=PhotoOut, status_code=201
+)
+def add_photo(  # not async: reading the stamp takes a moment
+    building_id: UUID,
+    file: UploadFile = File(...),
+    stage: str = Form("during"),
+    caption: Optional[str] = Form(None),
+    acc: Access = Depends(require_place(WRITE)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """A picture of the site (JPG, PNG or WebP, 10 MB). Its place and time are read from
+    the file when it has them."""
+    b = _mine(db, acc, building_id)
+    data = file.file.read(media_service.max_read_size())
+    return photos_svc.add(
+        db, b, data, file.content_type or "", stage, caption, acc.user.id, store
+    )
+
+
+def _photo(db: Session, acc: Access, photo_id: UUID) -> DemoPhoto:
+    row = db.get(DemoPhoto, photo_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Picture not found")
+    _mine(db, acc, row.building_id)
+    return row
+
+
+@router.get("/photos/{photo_id}/image")
+def photo_image(
+    photo_id: UUID,
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    row = _photo(db, acc, photo_id)
+    return Response(
+        content=photos_svc.read(row, store),
+        media_type=row.content_type,
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+class PlaceIn(BaseModel):
+    text: str = Field(min_length=5, max_length=200)
+
+
+@router.put("/photos/{photo_id}/place", response_model=PhotoOut)
+def set_photo_place(
+    photo_id: UUID,
+    body: PlaceIn,
+    acc: Access = Depends(require_place(WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Type or paste the place printed on the picture, or correct what was read."""
+    return photos_svc.set_place(db, _photo(db, acc, photo_id), body.text)
+
+
+@router.delete("/photos/{photo_id}", status_code=204)
+def delete_photo(
+    photo_id: UUID,
+    acc: Access = Depends(require_place(WRITE)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    photos_svc.remove(db, _photo(db, acc, photo_id), store)
