@@ -479,6 +479,23 @@ def test_timber_actions_follow_the_role(role, action):
     assert evaluator.decide(stmts(role), action) == (role in TIMBER_TABLE[action])
 
 
+# Demolition contracts: owner and manager.
+DEMOLITION_TABLE = {
+    a: {"owner", "manager"}
+    for a in (
+        "demolition:building:read",
+        "demolition:building:write",
+        "demolition:money:write",
+    )
+}
+
+
+@pytest.mark.parametrize("action", DEMOLITION_TABLE)
+@pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
+def test_demolition_actions_follow_the_role(role, action):
+    assert evaluator.decide(stmts(role), action) == (role in DEMOLITION_TABLE[action])
+
+
 # Casual labour: whoever runs the day's work.
 LABOUR_TABLE = {
     a: {"owner", "manager"}
@@ -536,6 +553,7 @@ def test_every_registered_action_is_covered_by_a_parity_table():
         **STATUTORY_TABLE,
         **ACTIVITY_TABLE,
         **LABOUR_TABLE,
+        **DEMOLITION_TABLE,
         **TIMBER_TABLE,
         **LEGACY_FINANCE,
         **LEGACY_WORK,

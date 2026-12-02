@@ -117,3 +117,59 @@ def test_only_the_owner_may_read_it(client, db):
     act_as(make_user(db, "manager"))
     assert client.get("/activity/").status_code == 403
     assert client.put("/activity/devices/x", json={}).status_code == 403
+
+
+def test_what_was_sent_is_kept_with_secrets_blanked(client, db):
+    u = real_user(db)
+    h = bearer(client, u)
+    name = f"Sal {u.username}"
+    r = client.post(
+        "/timber/species",
+        json={"name": name, "password": "hunter2", "remark": "x" * 500},
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    kept = mine(db, u)[-1].details
+    assert (
+        kept["name"] == name and kept["password"] == "***" and len(kept["remark"]) < 210
+    )
+    assert [r.details for r in mine(db, u) if r.action == "Login"] == [None]
+
+
+def test_long_values_and_lists_are_cut():
+    from app.core.activity import scrub
+
+    out = scrub(
+        {
+            "items": list(range(50)),
+            "api_token": "abc",
+            "card_code": "1",
+            "lot_code": "TL-1",
+        }
+    )
+    assert (
+        len(out["items"]) == 21
+        and out["api_token"] == "***"
+        and out["card_code"] == "***"
+    )
+    assert out["lot_code"] == "TL-1"
+
+
+def test_the_app_reports_screens_and_signing_out(client, db):
+    u = real_user(db, "worker")
+    h = bearer(client, u)
+    assert (
+        client.post(
+            "/activity/seen", json={"event": "screen", "screen": "New Bill"}, headers=h
+        ).status_code
+        == 204
+    )
+    assert (
+        client.post("/activity/seen", json={"event": "sign_out"}, headers=h).status_code
+        == 204
+    )
+    assert [r.action for r in mine(db, u)][-2:] == ["Opened New Bill", "Signed out"]
+    assert (
+        client.post("/activity/seen", json={"event": "other"}, headers=h).status_code
+        == 422
+    )
