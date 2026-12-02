@@ -22,8 +22,8 @@ from app.models.demolition import (
 )
 from app.models.plant_unit import PlantUnit
 from app.services import demo_photo_service as photos_svc
+from app.services import demo_sale_service, media_service
 from app.services import demolition_service as svc
-from app.services import media_service
 from app.services.object_store import S3Store, get_store_or_none
 
 router = APIRouter(prefix="/demolition", tags=["Demolition"])
@@ -136,7 +136,9 @@ class RecoveredIn(BaseModel):
     quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
     unit: UNITS = "pc"
     estimated_value: Decimal = _amount(default=Decimal(0), ge=0)
-    state: Literal["at_site", "in_yard", "sold", "used", "written_off"] = "at_site"
+    state: Literal["at_site", "in_yard", "in_depot", "sold", "used", "written_off"] = (
+        "at_site"
+    )
     sold_on: Optional[date] = None
     sold_amount: Optional[Decimal] = _amount(default=None, ge=0)
     sold_tax: Optional[Decimal] = _amount(default=None, ge=0)
@@ -166,6 +168,7 @@ class RecoveredIn(BaseModel):
 
 class RecoveredOut(RecoveredIn, Out):
     id: UUID
+    timber_lot_id: Optional[UUID] = None
 
 
 class VoidIn(BaseModel):
@@ -392,6 +395,10 @@ def add_recovered(
     db: Session = Depends(get_db),
 ):
     b = _mine(db, acc, building_id)
+    if body.state == "in_depot":
+        raise HTTPException(
+            status_code=409, detail="Add it first, then move it to the timber depot"
+        )
     return _save(
         db,
         DemoRecovered(building_id=b.id, created_by=acc.user.id, **body.model_dump()),
@@ -409,6 +416,15 @@ def edit_recovered(
     if not row:
         raise HTTPException(status_code=404, detail="Item not found")
     _mine(db, acc, row.building_id)
+    if row.state_before is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This was sold on bill {row.sale_reference}: delete that bill to change it",
+        )
+    if (body.state == "in_depot") != (row.state == "in_depot"):
+        raise HTTPException(
+            status_code=409, detail="Use Move to timber depot to put something there"
+        )
     for k, v in body.model_dump().items():
         setattr(row, k, v)
     return _save(db, row)
@@ -484,3 +500,56 @@ def delete_photo(
     store: Optional[S3Store] = Depends(get_store_or_none),
 ):
     photos_svc.remove(db, _photo(db, acc, photo_id), store)
+
+
+class ToTimberIn(BaseModel):
+    species_id: UUID
+    grade_id: Optional[UUID] = None
+    form: Literal["log", "sawn"]
+    length_ft: Decimal = Field(gt=0, max_digits=8, decimal_places=2)
+    width_in: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=8, decimal_places=2
+    )
+    thickness_in: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=8, decimal_places=2
+    )
+    girth_in: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=8, decimal_places=2
+    )
+    pieces: int = Field(gt=0, le=100000)
+    place_id: UUID
+    bay: Optional[str] = Field(default=None, max_length=60)
+
+
+class LotMadeOut(Out):
+    id: UUID
+    lot_code: str
+    pieces: int
+    cft: Decimal
+
+
+@router.post(
+    "/recovered/{item_id}/to-timber", response_model=LotMadeOut, status_code=201
+)
+def move_to_timber(
+    item_id: UUID,
+    body: ToTimberIn,
+    acc: Access = Depends(require_place(WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Receive a recovered log or timber into the depot, to be sold like any timber."""
+    item = demo_sale_service.get_item(db, item_id, lock=True)
+    _mine(db, acc, item.building_id)
+    acc.check(body.place_id)
+    _place(db, body.place_id)
+    return demo_sale_service.to_timber(db, item, body, acc.user.id)
+
+
+@router.get("/for-sale")
+def recovered_for_sale(
+    q: Optional[str] = None,
+    _: Access = Depends(require_place(WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Unsold recovered items, for putting on a counter bill."""
+    return demo_sale_service.for_sale(db, q)

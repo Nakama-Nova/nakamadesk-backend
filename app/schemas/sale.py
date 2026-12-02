@@ -45,6 +45,18 @@ class SaleItemCreate(BaseModel):
     charge_note: Optional[str] = Field(default=None, max_length=80)
     gst_percent: Decimal = Field(default=Decimal("18"), ge=0, le=100)
     offcut: Optional[OffcutIn] = None  # cut to size: what is left goes back into stock
+    # something recovered from a demolished building: `rate` is the price for `demo_qty`
+    # (left out: all of it). Its GST is demo_gst, nothing unless the accountant says so.
+    demo_item_id: Optional[UUID] = None
+    demo_qty: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=12, decimal_places=3
+    )
+    demo_gst: Decimal = Field(default=Decimal("0"), ge=0, le=100)
+    sale_basis: Optional[Literal["weight", "load", "piece"]] = None
+    weight_kg: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=12, decimal_places=3
+    )
+    weigh_slip: Optional[str] = Field(default=None, max_length=40)
 
     @field_validator("quantity")
     @classmethod
@@ -55,8 +67,16 @@ class SaleItemCreate(BaseModel):
 
     @model_validator(mode="after")
     def one_kind_of_line(self):
-        if (self.item_id is None) == (self.timber_lot_id is None):
-            raise ValueError("a line is either a product or timber from a lot")
+        kinds = [self.item_id, self.timber_lot_id, self.demo_item_id]
+        if sum(k is not None for k in kinds) != 1:
+            raise ValueError(
+                "a line is a product, timber from a lot, or a recovered item"
+            )
+        if self.demo_item_id is not None:
+            if self.rate is None or self.rate <= 0 or self.quantity != 1:
+                raise ValueError("a recovered item needs its price, one line each")
+            if self.sale_basis == "weight" and not self.weight_kg:
+                raise ValueError("a sale by weight needs the weighbridge weight")
         if self.offcut is not None and self.timber_lot_id is None:
             raise ValueError("only timber has an offcut")
         if self.timber_lot_id is not None:
@@ -150,6 +170,8 @@ class SaleItemResponse(BaseModel):
     timber_qty: Optional[Decimal] = None
     timber_charge: Optional[Decimal] = None
     timber_offcut_lot_id: Optional[UUID] = None
+    demo_item_id: Optional[UUID] = None
+    demo_qty: Optional[Decimal] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

@@ -67,6 +67,12 @@ def create_return(
                 raise HTTPException(
                     status_code=422, detail="That line is not on this bill"
                 )
+            if line.demo_item_id:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Something recovered from a building cannot be returned yet: "
+                    "delete the bill and make it again",
+                )
             if line_id in cuts and not (line.timber_lot_id and data.restock):
                 raise HTTPException(
                     status_code=422,

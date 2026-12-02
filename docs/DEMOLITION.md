@@ -29,3 +29,13 @@ picture sets the building's map point. Pictures are private and resized to at mo
 app (Tesseract, installed in the image), including the address with its PIN code, which fills
 an empty building address. Reading print off a photo can be wrong: `place_from`
 says `stamp`, and `PUT /demolition/photos/{id}/place` takes the printed text to set or correct it.
+
+## Selling and the timber depot
+
+- `POST /demolition/recovered/{id}/to-timber`: a recovered log or timber becomes a depot lot
+  (state `in_depot`); what its lot fetches counts on the building.
+- A bill line `{"demo_item_id", "quantity": 1, "rate", "demo_qty", "demo_gst"...}` sells all or
+  part of a recovered item (part splits it). `demo_gst` is 0 unless given. Needs
+  `demolition:building:write`. Deleting the bill unsells it; returns are not supported.
+- `GET /demolition/for-sale` lists what is unsold.
+- The owner is mailed when an instalment is within three days, and again when overdue.

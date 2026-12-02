@@ -53,6 +53,11 @@ class SaleItem(Base):
     timber_offcut_lot_id = Column(
         UUID(as_uuid=True), ForeignKey("timber_lots.id"), nullable=True
     )
+    # something recovered from a demolished building, sold on this bill
+    demo_item_id = Column(
+        UUID(as_uuid=True), ForeignKey("demo_recovered.id"), nullable=True, index=True
+    )
+    demo_qty = Column(Numeric(12, 3), nullable=True)
     # the words for a line with no catalogue product (a custom piece, other charges)
     description = Column(String, nullable=True)
 

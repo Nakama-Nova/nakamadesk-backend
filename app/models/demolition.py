@@ -159,7 +159,7 @@ class DemoRecovered(Base):
     __table_args__ = (
         CheckConstraint("quantity > 0", name="ck_demo_rec_quantity"),
         CheckConstraint(
-            "state IN ('at_site', 'in_yard', 'sold', 'used', 'written_off')",
+            "state IN ('at_site', 'in_yard', 'in_depot', 'sold', 'used', 'written_off')",
             name="ck_demo_rec_state",
         ),
     )
@@ -180,6 +180,11 @@ class DemoRecovered(Base):
     sale_basis = Column(String, nullable=True)  # weight, load or piece
     weight_kg = Column(Numeric(12, 3), nullable=True)  # from the weighbridge
     weigh_slip = Column(String, nullable=True)
+    # the lot it became in the timber depot, and what it was before a counter bill sold it
+    timber_lot_id = Column(
+        UUID(as_uuid=True), ForeignKey("timber_lots.id", use_alter=True), nullable=True
+    )
+    state_before = Column(String, nullable=True)
     created_by = _by()
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
 

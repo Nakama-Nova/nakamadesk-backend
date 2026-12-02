@@ -23,7 +23,7 @@ from app.models.demolition import (
 )
 from app.models.expense import Expense
 from app.models.labour import CasualDay
-from app.services import audit
+from app.services import audit, demo_sale_service
 from app.services.labour_service import today
 
 ZERO = Decimal("0.00")
@@ -198,6 +198,9 @@ def statement(db: Session, building: DemoBuilding) -> dict:
     yard = sum(
         (r.estimated_value for r in found if r.state in ("at_site", "in_yard")), ZERO
     )
+    from_depot, depot_unsold = demo_sale_service.sold_from_depot(db, found)
+    sold += from_depot
+    yard += depot_unsold
     got: dict = {}
     for r in found:
         if r.state != "written_off":

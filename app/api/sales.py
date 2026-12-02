@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.db.deps import get_uow
+from app.iam import service as iam
 from app.iam.service import Access, require_place
 from app.models.sale import Sale
 from app.models.sale import Sale as SaleRow
@@ -71,6 +72,13 @@ def create_sale(
     # the place it is sold from: the one named, else the Shop (as the service picks it)
     place = sale_data.location_id or stock_location_service.default_shop_id(uow.session)
     acc.check(place)
+    if any(line.demo_item_id for line in sale_data.items) and not iam.allowed(
+        uow.session, acc.user, "demolition:building:write"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only someone who handles demolition may sell what was recovered",
+        )
     retry = (
         sale_data.client_id
         and uow.session.query(SaleRow.id)
