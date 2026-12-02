@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import (
     access,
     account,
+    activity,
     app_updates,
     assets,
     assistant,
@@ -62,6 +63,7 @@ from app.api import (
     uploads,
     wages,
 )
+from app.core.activity import ActivityMiddleware
 from app.core.config import settings
 from app.core.middleware import (
     HideSecretInAccessLog,
@@ -81,6 +83,7 @@ app = FastAPI(
 
 logging.getLogger("uvicorn.access").addFilter(HideSecretInAccessLog())
 
+app.add_middleware(ActivityMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(TimingMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=1000)  # the 3D viewer scripts are large
@@ -96,6 +99,7 @@ if settings.CORS_ORIGINS:
     )
 
 app.include_router(access.router)
+app.include_router(activity.router)
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(items.router)

@@ -30,7 +30,9 @@ def check_token_version(payload: dict, user: User) -> None:
 
 
 def get_current_user(
-    token: str = Depends(oauth2_scheme), uow: AbstractUnitOfWork = Depends(get_uow)
+    request: Request,
+    token: str = Depends(oauth2_scheme),
+    uow: AbstractUnitOfWork = Depends(get_uow),
 ) -> User:
     payload = verify_token(token)
     if payload.get("scope"):
@@ -49,6 +51,7 @@ def get_current_user(
         # offboarded: the account goes off the day after the last working day
         raise HTTPException(status_code=401, detail="Account is switched off")
     check_token_version(payload, user)
+    request.state.actor_id, request.state.actor_name = user.id, user.username
     return user
 
 

@@ -81,6 +81,9 @@ def login(
         HTTPException: If credentials are invalid.
     """
     ip = login_guard.client_ip(request)
+    request.state.actor_name = (
+        form_data.username
+    )  # for the activity log, never the password
     login_guard.check(db, form_data.username, ip)  # 429 when guessing too often
 
     user = auth_service.find_by_username(db, form_data.username)
@@ -100,6 +103,7 @@ def login(
             status_code=401, detail="This account is switched off. Ask the owner."
         )
     login_guard.clear(db, form_data.username, ip)
+    request.state.actor_id, request.state.actor_name = user.id, user.username
 
     # Store user_id (UUID) in the token instead of just username
     token = create_access_token(
