@@ -1,7 +1,7 @@
 """Statutory pay: salary structures, dated rates, professional tax slabs, and their actions
 
 Revision ID: c1e2f3a4b5d7
-Revises: b0d1e2f3a4c6
+Revises: c2d3e4f5a6b7
 Create Date: 2026-12-02 12:00:00.000000
 
 Seeds the PF and ESI rates and the Karnataka professional tax slabs. They are the figures
@@ -19,7 +19,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "c1e2f3a4b5d7"
-down_revision: Union[str, Sequence[str], None] = "b0d1e2f3a4c6"
+down_revision: Union[str, Sequence[str], None] = "c2d3e4f5a6b7"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -27,6 +27,13 @@ ACTIONS = ["statutory:payroll:read", "statutory:structure:write"]
 UUID = postgresql.UUID(as_uuid=True)
 GEN = sa.text("gen_random_uuid()")
 SINCE = "2000-01-01"
+# S.O. 5109(E): the PF ceiling is 25,000 from 17 September 2026. A month is worked out with one
+# ceiling, so it applies here from October; September 2026 itself (split mid-month) stays manual.
+PF_CEILING_2026 = (
+    25000,
+    "2026-10-01",
+    "PF wage ceiling raised (S.O. 5109(E), 17 Sep 2026)",
+)
 
 RATES = [
     ("pf", "employee_pct", 12, "Employee share of PF wage"),
@@ -118,6 +125,13 @@ def upgrade() -> None:
             ),
             {"l": law, "c": code, "v": value, "d": SINCE, "n": note},
         )
+    value, since, note = PF_CEILING_2026
+    bind.execute(
+        sa.text(
+            "INSERT INTO statutory_rates (law, code, value, from_date, note) VALUES ('pf', 'wage_ceiling', :v, :d, :n)"
+        ),
+        {"v": value, "d": since, "n": note},
+    )
     for lo, hi, amount, feb in KARNATAKA:
         bind.execute(
             sa.text(

@@ -1,5 +1,8 @@
 # Statutory pay (slice 1: PF, ESI, professional tax)
 
+> **PF wage ceiling:** 15,000 until September 2026, 25,000 from October 2026 (S.O. 5109(E),
+> effective 17 September 2026). The split month of September 2026 is not prorated.
+
 Works out a month's pay from a person's **salary structure** and the days they were paid, with
 PF, ESI and professional tax taken out. It only calculates: nothing is paid or posted.
 
