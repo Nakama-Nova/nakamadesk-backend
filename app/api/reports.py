@@ -17,7 +17,7 @@ from app.schemas.report import (
     SalesReportResponse,
     TopProductResponse,
 )
-from app.services import analytics_service, profit_service
+from app.services import analytics_service, business_service, profit_service
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 
@@ -124,6 +124,17 @@ def get_real_profit(
     expenses, month by month. RBAC: OWNER and MANAGER.
     """
     return profit_service.profit_report(db, start_date, end_date)
+
+
+@router.get("/business-lines")
+def business_lines(
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(require("reports:report:read")),
+):
+    """Money in, money out and the result for the shop, the timber depot and demolition."""
+    return business_service.report(db, start_date, end_date)
 
 
 @router.get("/gst-summary", response_model=GSTSummaryResponse)

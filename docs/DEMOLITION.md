@@ -39,3 +39,9 @@ says `stamp`, and `PUT /demolition/photos/{id}/place` takes the printed text to 
   `demolition:building:write`. Deleting the bill unsells it; returns are not supported.
 - `GET /demolition/for-sale` lists what is unsold.
 - The owner is mailed when an instalment is within three days, and again when overdue.
+
+## Money by business
+
+`GET /reports/business-lines` shows money in, out and the result for shop, timber depot and
+demolition. Expenses carry an optional `business`. The profit report now also counts demolition
+fees and unbilled recovered sales (`other_income`). Not yet: posting those to the accounts ledger.

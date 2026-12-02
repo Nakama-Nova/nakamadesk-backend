@@ -8,7 +8,7 @@ wages      everything paid to staff: pay-outs (gross, before advance recovery) p
 expenses   rent, power, transport... (voided entries left out)
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Dict, List, Optional
 
@@ -24,6 +24,7 @@ from app.models.sale import Sale
 from app.services.payroll_service import q
 
 ZERO = Decimal("0.00")
+IST_AHEAD = timedelta(hours=5, minutes=30)  # bills are stamped in UTC
 
 
 def _in_range(query, column, start: Optional[date], end: Optional[date]):
@@ -56,7 +57,8 @@ def expenses_by_category(
 def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> dict:
     sales = _by_month(
         db,
-        Sale.created_at,
+        Sale.created_at
+        + IST_AHEAD,  # a bill at 1 a.m. belongs to that day, not the last
         func.coalesce(Sale.total_amount, 0) - func.coalesce(Sale.tax_total, 0),
         func.coalesce(Sale.order_status, "completed") != "cancelled",
         start=start,
@@ -95,13 +97,20 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
         end=end,
     )
 
+    from app.services import business_service  # late: it builds on this module
+
+    other: Dict[str, Decimal] = {}
+    for day, _label, amount in business_service.demolition_income(db, start, end):
+        key = f"{day:%Y-%m}"
+        other[key] = other.get(key, ZERO) + q(amount)
+
     wages: Dict[str, Decimal] = {}
     for part in (payouts, legacy):
         for month, total in part.items():
             wages[month] = wages.get(month, ZERO) + total
 
     months = []
-    for month in sorted({*sales, *purchases, *wages, *expenses}):
+    for month in sorted({*sales, *purchases, *wages, *expenses, *other}):
         s, p = sales.get(month, ZERO), purchases.get(month, ZERO)
         w, e = wages.get(month, ZERO), expenses.get(month, ZERO)
         months.append(
@@ -111,19 +120,18 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
                 "purchases": p,
                 "wages": w,
                 "expenses": e,
-                "profit": s - p - w - e,
+                "other_income": other.get(month, ZERO),
+                "profit": s + other.get(month, ZERO) - p - w - e,
             }
         )
 
     total = {k: sum((m[k] for m in months), ZERO) for k in ("sales", "purchases")}
     total["wages"] = sum((m["wages"] for m in months), ZERO)
     total["expenses"] = sum((m["expenses"] for m in months), ZERO)
-    profit = total["sales"] - total["purchases"] - total["wages"] - total["expenses"]
-    margin = (
-        (profit / total["sales"] * 100).quantize(Decimal("0.01"))
-        if total["sales"] > 0
-        else ZERO
-    )
+    total["other_income"] = sum((m["other_income"] for m in months), ZERO)
+    came_in = total["sales"] + total["other_income"]
+    profit = came_in - total["purchases"] - total["wages"] - total["expenses"]
+    margin = (profit / came_in * 100).quantize(Decimal("0.01")) if came_in > 0 else ZERO
 
     unpaid_daily = (
         db.query(func.coalesce(func.sum(DailyWage.amount), 0))

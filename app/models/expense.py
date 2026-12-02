@@ -37,6 +37,9 @@ class Expense(Base):
     category = Column(String, nullable=False)
     amount = Column(Numeric(12, 2), nullable=False)
     payee = Column(String, nullable=True)
+    business = Column(
+        String, nullable=True
+    )  # timber or demolition; empty = shop and general
     method = Column(String, nullable=False, default="cash", server_default="cash")
     notes = Column(Text, nullable=True)
     # paint, wood, polish... spent on one restoration or finishing project
