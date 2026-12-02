@@ -82,6 +82,11 @@ class RateOut(BaseModel):
     value: Decimal
 
 
+def _check(problem: Optional[str]) -> None:
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+
+
 def _user(db: Session, user_id: UUID) -> User:
     u = db.get(User, user_id)
     if not u:
@@ -116,6 +121,96 @@ def pt_states(
     for s in db.query(PtSlab).filter(PtSlab.to_date.is_(None)):
         rows[s.state] = rows.get(s.state, False) or (s.period_months or 1) > 1
     return [PtStateOut(state=k, half_yearly=v) for k, v in sorted(rows.items())]
+
+
+class RatesIn(BaseModel):
+    from_date: date  # the 1st of the first month the new figures apply to
+    rates: Dict[str, Decimal] = Field(min_length=1)
+
+
+class SlabIn(BaseModel):
+    min_amount: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    max_amount: Optional[Decimal] = Field(default=None, max_digits=12, decimal_places=2)
+    amount: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    feb_amount: Optional[Decimal] = Field(
+        default=None, ge=0, max_digits=10, decimal_places=2
+    )
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SlabsIn(BaseModel):
+    state: str = Field(min_length=2, max_length=40)
+    from_date: date
+    period_months: int = 1
+    collect_months: List[int] = []
+    slabs: List[SlabIn] = Field(min_length=1, max_length=30)
+
+
+class SlabsOut(BaseModel):
+    state: str
+    from_date: Optional[date] = None
+    period_months: int = 1
+    collect_months: List[int] = []
+    slabs: List[SlabIn] = []
+
+
+@router.put("/rates", response_model=List[RateOut])
+def set_rates(
+    body: RatesIn,
+    me: User = Depends(require("statutory:rates:write")),
+    db: Session = Depends(get_db),
+):
+    """New PF / ESI figures from the 1st of a month; earlier months keep the old ones."""
+    _check(svc.rates_problem(body.from_date, body.rates))
+    svc.set_rates(db, body.from_date, body.rates, me.id)
+    return [
+        RateOut(key=k, value=v)
+        for k, v in sorted(svc.rates_on(db, body.from_date).items())
+    ]
+
+
+def _slabs_out(db: Session, state: str) -> SlabsOut:
+    rows = svc.latest_slabs(db, state)
+    if not rows:
+        return SlabsOut(state=state)
+    first = rows[0]
+    return SlabsOut(
+        state=state,
+        from_date=first.from_date,
+        period_months=first.period_months or 1,
+        collect_months=[int(m) for m in (first.collect_months or "").split(",") if m],
+        slabs=[SlabIn.model_validate(r) for r in rows],
+    )
+
+
+@router.get("/pt-slabs", response_model=SlabsOut)
+def pt_slabs(
+    state: str = Query(min_length=2, max_length=40),
+    _: User = Depends(require("statutory:payroll:read")),
+    db: Session = Depends(get_db),
+):
+    """The newest slab table saved for a state (empty when there is none)."""
+    return _slabs_out(db, state)
+
+
+@router.put("/pt-slabs", response_model=SlabsOut)
+def set_pt_slabs(
+    body: SlabsIn,
+    me: User = Depends(require("statutory:rates:write")),
+    db: Session = Depends(get_db),
+):
+    """Replace a state's professional tax table from the 1st of a month."""
+    slabs = sorted((s.model_dump() for s in body.slabs), key=lambda s: s["min_amount"])
+    _check(
+        svc.slabs_problem(
+            body.from_date, body.period_months, body.collect_months, slabs
+        )
+    )
+    state = body.state.strip()
+    svc.set_slabs(
+        db, state, body.from_date, body.period_months, body.collect_months, slabs, me.id
+    )
+    return _slabs_out(db, state)
 
 
 @router.get("/structure/{user_id}", response_model=List[StructureOut])

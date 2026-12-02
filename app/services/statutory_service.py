@@ -9,7 +9,8 @@ Forms. The rates seeded by the migration must be confirmed by the accountant bef
 """
 
 import calendar
-from datetime import date
+import uuid
+from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Dict, List, Optional
 
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.models.attendance import Attendance
 from app.models.statutory import PtSlab, SalaryStructure, StatutoryRate
+from app.services import audit
 
 HUNDRED = Decimal(100)
 
@@ -160,6 +162,145 @@ def compute(
         "net_pay": gross - deductions,
         "employer_cost": employer_cost,
     }
+
+
+# ------------------------------------------------------------- entering new figures
+RATE_KEYS = (
+    "pf.employee_pct",
+    "pf.employer_total_pct",
+    "pf.eps_pct",
+    "pf.edli_pct",
+    "pf.admin_pct",
+    "pf.wage_ceiling",
+    "esi.employee_pct",
+    "esi.employer_pct",
+    "esi.wage_ceiling",
+)
+
+
+def rates_problem(from_date: date, rates: Dict[str, Decimal]) -> Optional[str]:
+    """What is wrong with new PF / ESI figures, as a sentence; None when they can be saved."""
+    if from_date.day != 1:
+        return "New figures start on the 1st of a month"
+    for key, value in rates.items():
+        if key not in RATE_KEYS:
+            return f"{key} is not a statutory rate"
+        if key.endswith("_pct") and not 0 <= value <= 100:
+            return f"{key} must be between 0 and 100"
+        if key.endswith("wage_ceiling") and not 0 < value < 10**9:
+            return f"{key} must be more than zero"
+    return None
+
+
+def slabs_problem(
+    from_date: date, period_months: int, collect: List[int], slabs: List[dict]
+) -> Optional[str]:
+    """slabs sorted by min_amount. Every pay from zero up must fall in exactly one slab."""
+    if from_date.day != 1:
+        return "New figures start on the 1st of a month"
+    if period_months not in (1, 6):
+        return "A state takes professional tax monthly or half-yearly"
+    if period_months == 6 and (
+        len(set(collect)) != 2 or not all(1 <= m <= 12 for m in collect)
+    ):
+        return "A half-yearly tax needs the two months it is taken in"
+    if _d(slabs[0]["min_amount"]) != 0:
+        return "The first slab must start at 0"
+    for lower, upper in zip(slabs, slabs[1:], strict=False):
+        top = lower["max_amount"]
+        if top is None or not _d(top) < _d(upper["min_amount"]) <= _d(top) + 1:
+            return "Each slab must start just above where the one before it ends"
+    if slabs[-1]["max_amount"] is not None:
+        return "Leave the last slab's upper limit empty"
+    return None
+
+
+def set_rates(db: Session, from_date: date, rates: Dict[str, Decimal], user_id) -> None:
+    """A row per figure from from_date; saving the same date again corrects that row."""
+    for key, value in rates.items():
+        law, code = key.split(".")
+        row = (
+            db.query(StatutoryRate)
+            .filter_by(law=law, code=code, from_date=from_date)
+            .first()
+        )
+        old = None if row is None else {"value": str(row.value)}
+        if row is None:
+            row = StatutoryRate(
+                id=uuid.uuid4(), law=law, code=code, from_date=from_date
+            )
+            db.add(row)
+        row.value = value
+        audit.record(
+            db,
+            user_id,
+            "statutory_rates",
+            row.id,
+            "set",
+            old=old,
+            new={"key": key, "value": str(value), "from_date": str(from_date)},
+        )
+    db.commit()
+
+
+def latest_slabs(db: Session, state: str) -> list:
+    rows = db.query(PtSlab).filter(PtSlab.state == state).all()
+    if not rows:
+        return []
+    newest = max(r.from_date for r in rows)
+    return sorted(
+        (r for r in rows if r.from_date == newest), key=lambda r: r.min_amount
+    )
+
+
+def set_slabs(
+    db: Session,
+    state: str,
+    from_date: date,
+    period_months: int,
+    collect,
+    slabs,
+    user_id,
+) -> None:
+    """The state's table from from_date. Older tables end the day before; a table already saved
+    for a later date still takes over then."""
+    rows = db.query(PtSlab).filter(PtSlab.state == state).all()
+    later = [r.from_date for r in rows if r.from_date > from_date]
+    for r in rows:
+        if r.from_date == from_date:
+            db.delete(r)
+        elif r.from_date < from_date and (r.to_date is None or r.to_date >= from_date):
+            r.to_date = from_date - timedelta(days=1)
+    months = ",".join(str(m) for m in collect) if period_months > 1 else ""
+    new = [
+        PtSlab(
+            id=uuid.uuid4(),
+            state=state,
+            from_date=from_date,
+            to_date=min(later) - timedelta(days=1) if later else None,
+            period_months=period_months,
+            collect_months=months,
+            **s,
+        )
+        for s in slabs
+    ]
+    db.add_all(new)
+    audit.record(
+        db,
+        user_id,
+        "pt_slabs",
+        new[0].id,
+        "replace",
+        new={
+            "state": state,
+            "from_date": str(from_date),
+            "period_months": period_months,
+            "slabs": [
+                {k: None if v is None else str(v) for k, v in s.items()} for s in slabs
+            ],
+        },
+    )
+    db.commit()
 
 
 # ---------------------------------------------------------------- database side

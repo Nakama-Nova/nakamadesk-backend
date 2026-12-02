@@ -29,9 +29,9 @@ who work there. Seeded (confirm with the accountant, the states revise them):
 |---|---|
 | Andhra Pradesh | monthly: nil up to 15,000; 150 up to 20,000; 200 above |
 | Karnataka | monthly: nil below 25,000; 200 from 25,000, 300 in February |
-| Tamil Nadu | **half-yearly**, taken in March and September on the half year's pay: nil to 21,000; 135 to 30,000; 315 to 45,000; 690 to 60,000; 1,025 to 75,000; 1,250 above |
+| Tamil Nadu | **half-yearly** (Greater Chennai, from the second half of 2024-25), deducted from August and January pay: nil to 21,000; 180 to 30,000; 425 to 45,000; 930 to 60,000; 1,025 to 75,000; 1,250 above |
 
-Tamil Nadu's tax is on six months' pay but a preview sees one month, so in March and September the
+Tamil Nadu's tax is on six months' pay but a preview sees one month, so in August and January the
 slab is matched on this month's pay times six and the result says `pt_estimated`. The month-end
 payroll that sees all six months will replace the estimate. `GET /statutory/pt-states` lists the
 states that have slabs. A new state is rows in `pt_slabs` (no code change).
@@ -58,3 +58,14 @@ Manager and owner only (paymaster territory). Migrations `c1e2f3a4b5d7` and `d2f
 - Posting a month's result into the payroll pay-outs and the ledger (this only previews).
 - Professional tax for states beyond these three; a screen to edit rates (add a row in the database for now).
 - The desktop screens.
+
+## Changing a rate or a slab table
+
+The owner (`statutory:rates:write`) can enter new figures without a release:
+
+- `PUT /statutory/rates` `{"from_date": "2027-04-01", "rates": {"pf.wage_ceiling": 25000}}`
+- `GET /statutory/pt-slabs?state=Tamil Nadu` and `PUT /statutory/pt-slabs` with a state's whole
+  table: `from_date`, `period_months` (1 or 6), `collect_months`, `slabs`.
+
+New figures start on the 1st of a month; earlier months keep the old ones. Saving again with the
+same date corrects that entry. Every change is in the audit log.
