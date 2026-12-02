@@ -124,7 +124,8 @@ class TimberMovement(Base):
     __tablename__ = "timber_movements"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('receive', 'move', 'issue', 'adjust', 'write_off', 'seasoning')",
+            "kind IN ('receive', 'move', 'issue', 'adjust', 'write_off', 'seasoning', "
+            "'sale', 'sale_return')",
             name="ck_timber_movements_kind",
         ),
     )

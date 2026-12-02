@@ -18,7 +18,16 @@ from sqlalchemy.orm import Session
 from app.models.timber import TimberLot, TimberMovement
 
 CFT_PER_M3 = Decimal("35.3147")
-MOVEMENT_KINDS = ("receive", "move", "issue", "adjust", "write_off", "seasoning")
+MOVEMENT_KINDS = (
+    "receive",
+    "move",
+    "issue",
+    "adjust",
+    "write_off",
+    "seasoning",
+    "sale",
+    "sale_return",
+)
 
 
 def _d(v) -> Decimal:
@@ -147,8 +156,21 @@ def move(
     return lot
 
 
+def share_cft(lot: TimberLot, pieces: int) -> Decimal:
+    """The volume `pieces` of this lot's pieces hold (the last piece takes what is left)."""
+    if pieces == lot.pieces:
+        return _d(lot.cft)
+    return q3(_d(lot.cft) * pieces / lot.pieces)
+
+
 def take(
-    db: Session, lot: TimberLot, pieces: int, user_id, kind: str, note: str
+    db: Session,
+    lot: TimberLot,
+    pieces: int,
+    user_id,
+    kind: str,
+    note: str,
+    commit: bool = True,
 ) -> TimberLot:
     """Take pieces out of a lot (issued to production, written off). The cft leaving is the
     pieces' share of what is left; the last piece takes whatever remains, so rounding never
@@ -158,15 +180,26 @@ def take(
         raise HTTPException(
             status_code=422, detail=f"{lot.lot_code} has {lot.pieces} piece(s) left"
         )
-    share = lot.cft if pieces == lot.pieces else q3(_d(lot.cft) * pieces / lot.pieces)
+    share = share_cft(lot, pieces)
     lot.pieces -= pieces
     lot.cft = _d(lot.cft) - share
     if lot.pieces == 0:
         lot.status = "written_off" if kind == "write_off" else "used_up"
     _move(db, lot, kind, user_id, -pieces, -share, frm=lot.place_id, note=note)
-    db.commit()
-    db.refresh(lot)
+    if commit:
+        db.commit()
+        db.refresh(lot)
     return lot
+
+
+def put_back(db: Session, lot: TimberLot, pieces: int, cft, user_id, note: str) -> None:
+    """Pieces come back to a lot (a cancelled bill): the exact volume that left returns, and a
+    lot that was used up is in stock again. The caller commits."""
+    lot.pieces += pieces
+    lot.cft = _d(lot.cft) + _d(cft)
+    if lot.status == "used_up":
+        lot.status = "in_stock"
+    _move(db, lot, "sale_return", user_id, pieces, _d(cft), to=lot.place_id, note=note)
 
 
 def adjust(

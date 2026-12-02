@@ -25,6 +25,7 @@ from app.services import (
     inventory_service,
     reservation_service,
     stock_location_service,
+    timber_sale_service,
 )
 from app.services.invoice_service import generate_invoice_number
 from app.utils.money import to_decimal
@@ -125,7 +126,10 @@ def build_sale(
     # Total requested quantity per item. Built fresh on every call so a
     # retry can never double-count.
     item_requests: Dict[UUID, int] = {}
+    timber_lines = [ln for ln in sale_data.items if ln.timber_lot_id]
     for item_data in sale_data.items:
+        if item_data.timber_lot_id:
+            continue
         if item_data.quantity <= 0:
             raise HTTPException(
                 status_code=400, detail="Quantity must be greater than zero"
@@ -205,6 +209,14 @@ def build_sale(
             sgst_amount=line_tax / to_decimal(2),
             total_price=line_base + line_tax,
         )
+        sale_items.append(sale_item)
+
+    for data in timber_lines:  # timber: pieces off a lot, billed by its unit
+        sale_item, base, tax = timber_sale_service.build_line(
+            uow.session, data, location_id, current_user_id, new_sale.id
+        )
+        sub_total += base
+        tax_total += tax
         sale_items.append(sale_item)
 
     discount = to_decimal(sale_data.discount)
@@ -442,6 +454,8 @@ def cancel_sale(
                 created_by=user_id,
                 location_id=sale.location_id,
             )
+
+        timber_sale_service.put_back(uow.session, sale, user_id)
 
         was = {
             "order_status": sale.order_status,

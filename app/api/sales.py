@@ -18,7 +18,12 @@ from app.schemas.sale import (
     SaleResponse,
     SaleUpdate,
 )
-from app.services import pos_service, sale_returns_service, stock_location_service
+from app.services import (
+    pos_service,
+    sale_returns_service,
+    stock_location_service,
+    timber_sale_service,
+)
 from app.services.sales_service import (
     add_payment,
     cancel_sale,
@@ -77,6 +82,19 @@ def create_sale(
     ):  # a resent bill is not a new sale
         pos_service.require_open_till(uow.session, place)
     return create_sale_transaction(uow, sale_data, acc.user.id)
+
+
+@router.get("/timber-lots")
+def timber_lots_for_sale(
+    place_id: Optional[UUID] = None,
+    q: Optional[str] = Query(None, max_length=60),
+    acc: Access = Depends(require_place("sales:sale:create")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Timber in stock at a place, for the New Bill picker (a cashier needs no depot rights)."""
+    place = place_id or stock_location_service.default_shop_id(uow.session)
+    acc.check(place)
+    return timber_sale_service.lots_for_sale(uow.session, place, q)
 
 
 @router.get("/", response_model=List[SaleResponse])

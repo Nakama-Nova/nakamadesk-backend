@@ -76,7 +76,7 @@ def format_invoice_response(sale: Sale) -> InvoiceResponse:
         invoice_items.append(
             InvoiceItemResponse(
                 item_id=si.item_id,
-                item_name=si.item.name if si.item else "Unknown Item",
+                item_name=si.item_name or "Unknown Item",
                 quantity=si.quantity,
                 price_at_sale=si.price_at_sale,
                 gst_percent=si.gst_percent,

@@ -3,16 +3,30 @@ from decimal import Decimal
 from typing import Dict, List, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+TimberUnit = Literal["cft", "rft", "piece", "kg"]
 
 
 class SaleItemCreate(BaseModel):
     """
-    Schema for adding a product to a new sale transaction.
+    One line of a new sale: a catalogue product (item_id + quantity), or timber from a lot
+    (timber_lot_id + quantity = pieces, billed by `unit` at `rate`).
     """
 
-    item_id: UUID
+    item_id: Optional[UUID] = None
     quantity: int
+    # timber: unit is cft, rft (running foot), piece or kg. timber_qty is the units billed;
+    # left out it is worked out (volume, length x pieces, pieces); kg must be weighed.
+    timber_lot_id: Optional[UUID] = None
+    unit: Optional[TimberUnit] = None
+    rate: Optional[Decimal] = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    timber_qty: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=12, decimal_places=3
+    )
+    charge: Decimal = Field(default=Decimal("0"), ge=0, max_digits=10, decimal_places=2)
+    charge_note: Optional[str] = Field(default=None, max_length=80)
+    gst_percent: Decimal = Field(default=Decimal("18"), ge=0, le=100)
 
     @field_validator("quantity")
     @classmethod
@@ -20,6 +34,17 @@ class SaleItemCreate(BaseModel):
         if v <= 0:
             raise ValueError("quantity must be greater than zero")
         return v
+
+    @model_validator(mode="after")
+    def one_kind_of_line(self):
+        if (self.item_id is None) == (self.timber_lot_id is None):
+            raise ValueError("a line is either a product or timber from a lot")
+        if self.timber_lot_id is not None:
+            if self.unit is None or self.rate is None:
+                raise ValueError("timber needs a unit and a rate")
+            if self.unit == "kg" and self.timber_qty is None:
+                raise ValueError("timber sold by weight needs the kg")
+        return self
 
 
 PayMethod = Literal["cash", "upi", "card", "bank", "cheque"]
@@ -100,6 +125,10 @@ class SaleItemResponse(BaseModel):
     cgst_amount: Decimal = Decimal("0.00")
     sgst_amount: Decimal = Decimal("0.00")
     total_price: Decimal = Decimal("0.00")
+    timber_lot_id: Optional[UUID] = None
+    timber_unit: Optional[str] = None
+    timber_qty: Optional[Decimal] = None
+    timber_charge: Optional[Decimal] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

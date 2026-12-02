@@ -87,7 +87,14 @@ def render_invoice_pdf(sale: Sale) -> bytes:
                 item, "total_price", (price * Decimal(str(qty))) + cgst + sgst
             )
 
-            row = [item_name, str(qty), f"Rs. {price:.2f}"]
+            shown = str(qty)
+            if getattr(item, "timber_unit", None):  # timber is priced per billed unit
+                shown = f"{item.timber_qty:g} {item.timber_unit}"
+                item_name = Paragraph(
+                    escape(item_name), styles["Normal"]
+                )  # long: wraps
+
+            row = [item_name, shown, f"Rs. {price:.2f}"]
             if has_tax:
                 row += [f"Rs. {cgst:.2f}", f"Rs. {sgst:.2f}"]
             row.append(f"Rs. {line_total:.2f}")
