@@ -27,6 +27,50 @@ def _words(db: Session, lot: TimberLot, unit: str, qty: Decimal, pieces: int) ->
     return f"{species.name if species else 'Timber'} {size} ({lot.lot_code}), {pieces} pc, {qty:g} {unit}"
 
 
+def make_offcut(db: Session, parent: TimberLot, spec, most_cft, user_id, why: str):
+    """A new lot for a piece cut off `parent`: same wood, place and papers, its own measures.
+    It cannot hold more wood than `most_cft`, what it was cut from."""
+    sizes = {
+        k: getattr(spec, k) or getattr(parent, k)
+        for k in ("width_in", "thickness_in", "girth_in")
+    }
+    if parent.form == "sawn":
+        sizes["girth_in"] = None
+    else:
+        sizes["width_in"] = sizes["thickness_in"] = None
+    try:
+        cft = timber.lot_cft(
+            spec.pieces, form=parent.form, length_ft=spec.length_ft, **sizes
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    if cft <= 0 or cft > Decimal(str(most_cft)):
+        raise HTTPException(
+            status_code=422,
+            detail=f"The offcut ({cft} cft) cannot be more than what it was cut from ({most_cft} cft)",
+        )
+    data = {
+        "pieces": spec.pieces,
+        "form": parent.form,
+        "length_ft": spec.length_ft,
+        **sizes,
+        **{
+            k: getattr(parent, k)
+            for k in (
+                "species_id",
+                "grade_id",
+                "place_id",
+                "seasoning",
+                "supplier_id",
+                "permit_no",
+                "permit_expiry",
+            )
+        },
+        "notes": f"offcut of {parent.lot_code}",
+    }
+    return timber.receive(db, data, user_id, note=why, commit=False)
+
+
 def build_line(
     db: Session, data, location_id, user_id, sale_id
 ) -> Tuple[SaleItem, Decimal, Decimal]:
@@ -57,6 +101,11 @@ def build_line(
     timber.take(
         db, lot, pieces, user_id, "sale", f"sold on bill {sale_id}", commit=False
     )
+    offcut = None
+    if data.offcut:
+        offcut = make_offcut(
+            db, lot, data.offcut, cft, user_id, f"offcut kept from bill {sale_id}"
+        )
     words = _words(db, lot, data.unit, qty, pieces)
     if data.charge:
         words += f" + {data.charge_note or 'charges'} {_q(data.charge)}"
@@ -77,19 +126,66 @@ def build_line(
             timber_qty=qty,
             timber_charge=_q(data.charge),
             timber_cft=cft,
+            timber_offcut_lot_id=offcut.id if offcut else None,
         ),
         base,
         tax,
     )
 
 
+def take_back(db: Session, line, qty: int, done: int, spec, user_id, why: str) -> None:
+    """A return puts timber back: the pieces into their lot, or, when they came back cut,
+    the measured piece as a new lot. `done` is how many of the line were returned before.
+    """
+
+    def volume(n):  # running share, so part returns add up to exactly what left
+        return timber.q3(Decimal(str(line.timber_cft or 0)) * n / line.quantity)
+
+    came_back = volume(done + qty) - volume(done)
+    lot = timber.get_lot(db, line.timber_lot_id, lock=True)
+    if spec:
+        make_offcut(db, lot, spec, came_back, user_id, why)
+    elif line.timber_offcut_lot_id:
+        raise HTTPException(
+            status_code=422,
+            detail="This timber was cut to size: measure what came back, "
+            "or take it back without putting it in stock",
+        )
+    else:
+        timber.put_back(db, lot, qty, came_back, user_id, why)
+
+
 def put_back(db: Session, sale, user_id) -> None:
-    """A cancelled bill: every timber line's pieces and volume go back to their lot."""
+    """A cancelled bill: every timber line's pieces and volume go back to their lot, and an
+    offcut made for it is taken out again."""
+    timber_ids = {ln.id for ln in sale.items if ln.timber_lot_id}
+    if any(r.sale_item_id in timber_ids for ret in sale.returns for r in ret.items):
+        raise HTTPException(
+            status_code=409,
+            detail="Timber has been returned on this bill: return the rest instead of deleting it",
+        )
     lines = sorted(
         (ln for ln in sale.items if ln.timber_lot_id),
         key=lambda ln: str(ln.timber_lot_id),
     )
     for ln in lines:  # fixed order so two cancellations cannot deadlock
+        if ln.timber_offcut_lot_id:
+            cut = timber.get_lot(db, ln.timber_offcut_lot_id, lock=True)
+            if cut.status != "in_stock" or cut.pieces != cut.received_pieces:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"The offcut {cut.lot_code} has already been sold or used; "
+                    "this bill cannot be deleted",
+                )
+            timber.take(
+                db,
+                cut,
+                cut.pieces,
+                user_id,
+                "write_off",
+                f"bill {sale.invoice_number} cancelled",
+                commit=False,
+            )
         lot = timber.get_lot(db, ln.timber_lot_id, lock=True)
         timber.put_back(
             db,
@@ -133,6 +229,9 @@ def lots_for_sale(db: Session, place_id, q=None) -> list:
                 "grade": grade,
                 "form": lot.form,
                 "length_ft": lot.length_ft,
+                "width_in": lot.width_in,
+                "thickness_in": lot.thickness_in,
+                "girth_in": lot.girth_in,
                 "pieces": lot.pieces,
                 "cft": lot.cft,
                 "cft_per_piece": timber.q3(Decimal(str(lot.cft)) / lot.pieces),

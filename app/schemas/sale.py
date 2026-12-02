@@ -8,6 +8,23 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 TimberUnit = Literal["cft", "rft", "piece", "kg"]
 
 
+class OffcutIn(BaseModel):
+    """A usable piece of timber that stays in (or comes back to) stock as its own lot.
+    Width, thickness and girth left out are the same as the lot it was cut from."""
+
+    length_ft: Decimal = Field(gt=0, max_digits=8, decimal_places=2)
+    width_in: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=8, decimal_places=2
+    )
+    thickness_in: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=8, decimal_places=2
+    )
+    girth_in: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=8, decimal_places=2
+    )
+    pieces: int = Field(default=1, gt=0, le=100000)
+
+
 class SaleItemCreate(BaseModel):
     """
     One line of a new sale: a catalogue product (item_id + quantity), or timber from a lot
@@ -27,6 +44,7 @@ class SaleItemCreate(BaseModel):
     charge: Decimal = Field(default=Decimal("0"), ge=0, max_digits=10, decimal_places=2)
     charge_note: Optional[str] = Field(default=None, max_length=80)
     gst_percent: Decimal = Field(default=Decimal("18"), ge=0, le=100)
+    offcut: Optional[OffcutIn] = None  # cut to size: what is left goes back into stock
 
     @field_validator("quantity")
     @classmethod
@@ -39,6 +57,8 @@ class SaleItemCreate(BaseModel):
     def one_kind_of_line(self):
         if (self.item_id is None) == (self.timber_lot_id is None):
             raise ValueError("a line is either a product or timber from a lot")
+        if self.offcut is not None and self.timber_lot_id is None:
+            raise ValueError("only timber has an offcut")
         if self.timber_lot_id is not None:
             if self.unit is None or self.rate is None:
                 raise ValueError("timber needs a unit and a rate")
@@ -129,6 +149,7 @@ class SaleItemResponse(BaseModel):
     timber_unit: Optional[str] = None
     timber_qty: Optional[Decimal] = None
     timber_charge: Optional[Decimal] = None
+    timber_offcut_lot_id: Optional[UUID] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -183,6 +204,7 @@ class SaleCancel(BaseModel):
 class ReturnLineIn(BaseModel):
     sale_item_id: UUID
     quantity: int = Field(gt=0)
+    offcut: Optional[OffcutIn] = None  # timber that came back cut: what was measured
 
 
 class ReturnCreate(BaseModel):

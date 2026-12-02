@@ -210,7 +210,11 @@ def render_credit_note_pdf(ret, profile: dict) -> bytes:
     for line in ret.items:
         data.append(
             [
-                line.item_name or "Item",
+                (  # a timber line says a lot: let it wrap
+                    Paragraph(escape(line.item_name or "Item"), info)
+                    if line.sale_item and line.sale_item.timber_unit
+                    else line.item_name or "Item"
+                ),
                 str(line.quantity),
                 f"Rs. {line.taxable_value:.2f}",
                 f"Rs. {line.cgst_amount:.2f}",

@@ -99,7 +99,9 @@ def _move(
     )
 
 
-def receive(db: Session, data: dict, user_id) -> TimberLot:
+def receive(
+    db: Session, data: dict, user_id, note: str = "received", commit: bool = True
+) -> TimberLot:
     try:
         cft = lot_cft(
             data["pieces"],
@@ -130,10 +132,11 @@ def receive(db: Session, data: dict, user_id) -> TimberLot:
         data["pieces"],
         cft,
         to=lot.place_id,
-        note="received",
+        note=note,
     )
-    db.commit()
-    db.refresh(lot)
+    if commit:
+        db.commit()
+        db.refresh(lot)
     return lot
 
 
@@ -193,12 +196,11 @@ def take(
 
 
 def put_back(db: Session, lot: TimberLot, pieces: int, cft, user_id, note: str) -> None:
-    """Pieces come back to a lot (a cancelled bill): the exact volume that left returns, and a
-    lot that was used up is in stock again. The caller commits."""
+    """Pieces come back to a lot (a cancelled bill or a return): the volume that left returns,
+    and a lot that was closed is in stock again. The caller commits."""
     lot.pieces += pieces
     lot.cft = _d(lot.cft) + _d(cft)
-    if lot.status == "used_up":
-        lot.status = "in_stock"
+    lot.status = "in_stock"
     _move(db, lot, "sale_return", user_id, pieces, _d(cft), to=lot.place_id, note=note)
 
 
