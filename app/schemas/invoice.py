@@ -13,7 +13,7 @@ class InvoiceItemResponse(BaseModel):
     Schema for an itemized line entry within an invoice response.
     """
 
-    item_id: UUID
+    item_id: Optional[UUID] = None  # none for timber, a custom piece or charges
     item_name: str
     quantity: int
     price_at_sale: Decimal

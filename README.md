@@ -23,6 +23,7 @@ Routes live in `app/api/`, one file per area, all mounted in `app/main.py`. Open
 - **Offline sync:** `POST /sync/push` and `GET /sync/pull` for the desktop's local outbox. Pushes are idempotent, conflicts resolve last-write-wins, stock changes are additive deltas, and deletes travel as tombstones.
 - **Public website API:** `/public/*` (catalogue, delivery check, checkout, order tracking) with its own response schemas, so cost fields never leak, and a per-IP rate limit. Shoppers can also keep a customer account (`/account`), signing in with a code sent by email or SMS.
 - **Scans, 3D Lab and restoration:** presigned uploads to a private S3-compatible bucket, scan jobs that the workshop worker claims, and the 3D Lab links for furniture parts.
+- **AI assistant:** `POST /assistant/chat` answers staff questions in plain words from live data, strictly within the asker's role (it reads through the same routes with their own login and cannot change anything). Off until `ANTHROPIC_API_KEY` is set. See [docs/ASSISTANT.md](docs/ASSISTANT.md).
 - **Notifications and app updates:** a feed for the desktop and phone, and endpoints that serve the newest desktop installer and phone APK from private GitHub Releases.
 
 Money is `Decimal` / `Numeric(10,2)`. Bills are numbered by the server. The shop is **not GST-registered yet**, so `gst_percent` stays 0 on items; do not show or charge GST until that changes.
@@ -86,6 +87,7 @@ All settings are environment variables, read in `app/core/config.py` and `app/co
 | `BREVO_API_KEY`, `BREVO_LIST_ID`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`, `STOREFRONT_URL`, `NEWSLETTER_TOKEN_SECRET`, `BREVO_WEBHOOK_SECRET` | Newsletter sign-up (double opt-in through Brevo). `BREVO_API_KEY` empty, or no list id, sender or storefront address: sign-up answers 503 (in `ENV=dev` the confirm link is only logged). `STOREFRONT_URL` is the website's public address with no trailing slash. `NEWSLETTER_TOKEN_SECRET` signs the email links and falls back to `SECRET_KEY` when empty. `BREVO_WEBHOOK_SECRET` is the secret Brevo must present when it reports unsubscribes, hard bounces and spam reports to `POST /public/newsletter/brevo-webhook`; empty = that endpoint answers 503 to everyone (see `docs/ONBOARDING.md`) |
 | `ORDER_EMAILS_ENABLED` | Order emails to shoppers who gave an email at website checkout (order received, order confirmed, payment received), sent through Brevo with the same `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and `STOREFRONT_URL` as the newsletter. Default `true`; `false` stops them all. Any of those three empty = nothing is sent (recorded as skipped in `order_email_log`). See `docs/ONBOARDING.md` |
 | `GITHUB_RELEASES_TOKEN`, `GITHUB_RELEASES_REPO`, `GITHUB_MOBILE_RELEASES_REPO` | Optional read-only token for the releases the update endpoints serve. Empty works while the repos are public (anonymous, 60 questions an hour) |
+| `ANTHROPIC_API_KEY`, `ASSISTANT_MODEL`, `ASSISTANT_MAX_TOKENS`, `ASSISTANT_RATE_LIMIT` | The AI assistant. `ANTHROPIC_API_KEY` empty = `/assistant/chat` answers 503. Questions and the data answering them go to Anthropic (see `docs/ASSISTANT.md`) |
 | `GPS_MAX_ACCURACY_M` | Phones with a vaguer GPS fix cannot mark attendance (default 100) |
 
 The comments in `app/core/config.py` are the reference for the full list and defaults.
@@ -132,6 +134,7 @@ tests/            pytest suite
 | Doc | What it covers |
 |---|---|
 | [ONBOARDING.md](docs/ONBOARDING.md) | Start here: architecture, roles, sync, known gaps |
+| [ASSISTANT.md](docs/ASSISTANT.md) | The AI assistant: how it respects roles, what it can answer, setup, privacy |
 | [LOCAL_DEV.md](docs/LOCAL_DEV.md) | Run the stack locally with Docker |
 | [DEPLOY.md](docs/DEPLOY.md), [DEPLOY_AWS.md](docs/DEPLOY_AWS.md) | Deploy on one VM, or on AWS |
 | [SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md), [MICROSERVICES_DESIGN.md](docs/MICROSERVICES_DESIGN.md), [FINANCE_LEDGER_DESIGN.md](docs/FINANCE_LEDGER_DESIGN.md) | Design drafts and decisions. The finance ledger plan is **not built yet** |

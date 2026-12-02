@@ -16,6 +16,7 @@ class ProfileFields(BaseModel):
     """What a person's staff record holds beyond the account (all optional)."""
 
     employment: Optional[Employment] = None
+    paid_without_attendance: Optional[bool] = None
     joining_date: Optional[date] = None
     last_working_date: Optional[date] = None
     address: Optional[str] = Field(default=None, max_length=300)
@@ -128,6 +129,7 @@ class UserResponse(UserBase):
     pay_type: Optional[str] = None
     pay_amount: Optional[Decimal] = None
     employment: Optional[str] = None
+    paid_without_attendance: Optional[bool] = None
     shift_id: Optional[UUID] = None
     plant_unit_id: Optional[UUID] = None
     staff_code: Optional[str] = None
