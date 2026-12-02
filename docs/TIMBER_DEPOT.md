@@ -50,5 +50,11 @@ A sale line is either a product (`item_id`) or timber (`timber_lot_id`):
 - The lot must be at the place the bill is sold from. Pieces and their share of the volume leave
   the lot (ledger kind `sale`). Cancelling the bill puts back exactly that (`sale_return`).
 - `GET /sales/timber-lots?place_id=&q=` lists what is in stock, for cashiers without depot rights.
-- Not done: returns of timber lines (cancel and re-bill), offline timber sales, automatic offcut
-  stock (a cut piece leaves the lot whole; receive a usable offcut as a new lot), e-way bill.
+- **Cut to size:** a line may carry `offcut` (`length_ft`, and width / thickness / girth when they
+  differ): the pieces leave the lot and the offcut becomes its own lot, never holding more wood
+  than left.
+- **Returns:** pieces go back into their lot; timber that came back cut is entered as `offcut` on
+  the return line. Untick restock for damaged wood. The refund is the share of what was paid for
+  the line, charges included.
+- A bill with a timber return, or whose offcut has been sold or used, cannot be deleted.
+- Not done: offline timber sales, returning part of one piece without measuring it, e-way bill.

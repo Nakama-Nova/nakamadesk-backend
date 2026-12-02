@@ -139,21 +139,6 @@ def test_cancelling_the_bill_puts_the_exact_volume_back(client_as, db):
     assert back["movements"][-1]["kind"] == "sale_return"
 
 
-def test_timber_lines_cannot_be_returned_yet(client_as, db):
-    c, _ = client_as("owner")
-    yard, lot = make_lot(c, db)
-    s = bill(c, yard, [line(lot, 1)]).json()
-    r = c.post(
-        f"/sales/{s['id']}/returns",
-        json={
-            "items": [{"sale_item_id": s["items"][0]["id"], "quantity": 1}],
-            "reason": "no",
-            "refund_method": "cash",
-        },
-    )
-    assert r.status_code == 422 and "cancel the bill" in r.json()["detail"]
-
-
 def test_the_picker_lists_what_is_in_stock_at_that_place(client_as, db):
     c, _ = client_as("owner")
     yard, lot = make_lot(c, db)
@@ -180,3 +165,111 @@ def test_the_bill_pdf_and_invoice_view_work_with_a_timber_line(client_as, db):
     assert pdf.status_code == 200, pdf.text
     listed = c.get("/invoices/", params={"limit": 100})
     assert listed.status_code == 200, listed.text
+
+
+def give_back(c, sale, pieces=1, restock=True, offcut=None):
+    item = {"sale_item_id": sale["items"][0]["id"], "quantity": pieces}
+    if offcut:
+        item["offcut"] = offcut
+    return c.post(
+        f"/sales/{sale['id']}/returns",
+        json={
+            "items": [item],
+            "reason": "brought back",
+            "refund_method": "cash",
+            "restock": restock,
+        },
+    )
+
+
+def detail(c, lot_id):
+    return c.get(f"/timber/lots/{lot_id}").json()
+
+
+def test_returned_pieces_go_back_to_their_lot_and_the_money_comes_back(client_as, db):
+    c, _ = client_as("owner")
+    yard, lot = make_lot(c, db)
+    s = bill(c, yard, [line(lot, 30)]).json()  # all 30: 50 cft, the lot is used up
+    first = give_back(c, s, 7)
+    assert first.status_code == 200, first.text
+    assert D(first.json()["refund_amount"]) == D("13766.67")  # 59,000 x 7/30
+    note = first.json()["credit_note_number"]
+    pdf = c.get(f"/returns/{note}/pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF", pdf.text
+    mid = detail(c, lot["id"])
+    assert mid["status"] == "in_stock" and mid["pieces"] == 7
+    assert give_back(c, s, 23).status_code == 200
+    back = detail(c, lot["id"])
+    assert back["pieces"] == 30 and D(back["cft"]) == 50  # part returns add up exactly
+    assert give_back(c, s, 1).status_code == 422  # nothing left to return
+
+
+def test_damaged_timber_is_refunded_but_not_restocked(client_as, db):
+    c, _ = client_as("owner")
+    yard, lot = make_lot(c, db)
+    s = bill(c, yard, [line(lot, 3)]).json()
+    assert give_back(c, s, 3, restock=False).status_code == 200
+    assert detail(c, lot["id"])["pieces"] == 27
+
+
+def test_a_cut_sale_keeps_the_offcut_as_its_own_lot(client_as, db):
+    c, _ = client_as("owner")
+    yard, lot = make_lot(c, db)  # 10 ft x 12 x 2 in
+    r = bill(c, yard, [line(lot, 1, timber_qty="1.0", offcut={"length_ft": "4"})])
+    assert r.status_code == 200, r.text
+    cut = detail(c, r.json()["items"][0]["timber_offcut_lot_id"])
+    assert cut["pieces"] == 1 and D(cut["length_ft"]) == 4 and D(cut["width_in"]) == 12
+    assert D(cut["cft"]) == D("0.667") and cut["place_id"] == str(yard.id)
+    assert lot["lot_code"] in cut["notes"] and lot_now(c, lot)["pieces"] == 29
+
+
+def test_an_offcut_cannot_hold_more_wood_than_left_the_lot(client_as, db):
+    c, _ = client_as("owner")
+    yard, lot = make_lot(c, db)
+    r = bill(c, yard, [line(lot, 1, offcut={"length_ft": "11"})])
+    assert r.status_code == 422 and "cannot be more" in r.json()["detail"]
+    assert lot_now(c, lot)["pieces"] == 30
+
+
+def test_cut_timber_comes_back_only_as_what_is_measured(client_as, db):
+    c, _ = client_as("owner")
+    yard, lot = make_lot(c, db)
+    s = bill(c, yard, [line(lot, 1, offcut={"length_ft": "4"})]).json()
+    r = give_back(c, s)
+    assert r.status_code == 422 and "measure what came back" in r.json()["detail"]
+    assert give_back(c, s, offcut={"length_ft": "6"}).status_code == 200
+    assert lot_now(c, lot)["pieces"] == 29
+    sizes = [
+        D(x["length_ft"])
+        for x in c.get("/timber/lots", params={"limit": 200}).json()
+        if x["place_id"] == str(yard.id)
+    ]
+    assert sorted(sizes) == [4, 6, 10]
+
+
+def test_deleting_a_cut_bill_removes_its_offcut_unless_it_was_used(client_as, db):
+    c, _ = client_as("owner")
+    yard, lot = make_lot(c, db)
+    s = bill(c, yard, [line(lot, 1, offcut={"length_ft": "4"})]).json()
+    cut_id = s["items"][0]["timber_offcut_lot_id"]
+    assert (
+        c.delete(f"/sales/{s['id']}", params={"reason": "wrong size"}).status_code
+        == 200
+    )
+    assert detail(c, cut_id)["status"] == "written_off"
+    assert lot_now(c, lot)["pieces"] == 30
+    s2 = bill(c, yard, [line(lot, 1, offcut={"length_ft": "4"})]).json()
+    cut2 = s2["items"][0]["timber_offcut_lot_id"]
+    assert bill(c, yard, [line({"id": cut2}, 1)]).status_code == 200
+    r = c.delete(f"/sales/{s2['id']}", params={"reason": "too late"})
+    assert r.status_code == 409 and "offcut" in r.json()["detail"]
+
+
+def test_a_bill_with_a_timber_return_cannot_be_deleted(client_as, db):
+    c, _ = client_as("owner")
+    yard, lot = make_lot(c, db)
+    s = bill(c, yard, [line(lot, 2)]).json()
+    assert give_back(c, s, 1).status_code == 200
+    r = c.delete(f"/sales/{s['id']}", params={"reason": "all wrong"})
+    assert r.status_code == 409 and "return the rest" in r.json()["detail"]
+    assert lot_now(c, lot)["pieces"] == 29

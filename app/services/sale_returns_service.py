@@ -14,7 +14,7 @@ from app.models.item import Item
 from app.models.sale_return import SaleReturn, SaleReturnItem
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.sale import ReturnCreate
-from app.services import audit, inventory_service
+from app.services import audit, inventory_service, timber_sale_service
 from app.services.invoice_service import generate_credit_note_number
 from app.services.sales_service import locked_sale, q
 
@@ -40,6 +40,7 @@ def create_return(
     unless restock is off (damaged goods).
     """
     wanted: Dict[UUID, int] = {}
+    cuts = {ln.sale_item_id: ln.offcut for ln in data.items if ln.offcut}
     for line in data.items:
         wanted[line.sale_item_id] = wanted.get(line.sale_item_id, 0) + line.quantity
 
@@ -66,11 +67,10 @@ def create_return(
                 raise HTTPException(
                     status_code=422, detail="That line is not on this bill"
                 )
-            if line.timber_lot_id:
+            if line_id in cuts and not (line.timber_lot_id and data.restock):
                 raise HTTPException(
                     status_code=422,
-                    detail="Timber cannot be returned from a bill yet: cancel the bill "
-                    "and sell again",
+                    detail="An offcut is only for timber that goes back into stock",
                 )
             left = line.quantity - done.get(line_id, 0)
             if qty > left:
@@ -118,6 +118,21 @@ def create_return(
                         f"Sales return {number}",
                         created_by=user_id,
                         location_id=sale.location_id,
+                    )
+        if data.restock:  # timber goes back into its lot, or comes back as an offcut
+            for r in sorted(
+                rows, key=lambda r: str(by_id[r.sale_item_id].timber_lot_id)
+            ):
+                line = by_id[r.sale_item_id]
+                if line.timber_lot_id:
+                    timber_sale_service.take_back(
+                        uow.session,
+                        line,
+                        r.quantity,
+                        done.get(line.id, 0),
+                        cuts.get(line.id),
+                        user_id,
+                        f"credit note {number}",
                     )
         ret = SaleReturn(
             id=uuid.uuid4(),

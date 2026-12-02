@@ -49,6 +49,10 @@ class SaleItem(Base):
     timber_qty = Column(Numeric(12, 3), nullable=True)  # units billed at price_at_sale
     timber_charge = Column(Numeric(10, 2), nullable=True)  # cutting, planing, carriage
     timber_cft = Column(Numeric(12, 3), nullable=True)  # volume that left the lot
+    # the lot made from what was cut off and stayed behind
+    timber_offcut_lot_id = Column(
+        UUID(as_uuid=True), ForeignKey("timber_lots.id"), nullable=True
+    )
     # the words for a line with no catalogue product (a custom piece, other charges)
     description = Column(String, nullable=True)
 
