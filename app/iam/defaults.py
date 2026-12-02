@@ -145,6 +145,13 @@ TIMBER_BOSS = TIMBER_VIEW + (
 
 STATUTORY_BOSS = ("statutory:payroll:read", "statutory:structure:write")
 
+LABOUR_BOSS = (
+    "labour:casual:read",
+    "labour:casual:mark",
+    "labour:casual:write",
+    "labour:casual:pay",
+)
+
 SYSTEM_ROLES = {
     "owner": ("Owner", ALLOW_ALL),
     "manager": (
@@ -164,6 +171,7 @@ SYSTEM_ROLES = {
             *HR_BOSS,
             *TIMBER_BOSS,
             *STATUTORY_BOSS,
+            *LABOUR_BOSS,
         ),
     ),
     "accountant": (

@@ -5,6 +5,10 @@ a module; policies may use * in any part (finance:*:read, *).
 """
 
 ACTIONS = {
+    "labour:casual:read": "See casual labour (coolies), their days and what is owed",
+    "labour:casual:mark": "Mark which coolies worked on a day",
+    "labour:casual:write": "Add coolies and change their rate",
+    "labour:casual:pay": "Pay coolies and undo a wrong payment",
     "activity:log:read": "See the activity log: who did what, when, and from where",
     "activity:device:write": "Name a computer in the activity log and set the place it sits at",
     "finance:ledger:read": "Read the chart of accounts, journals, ledgers and reports",
