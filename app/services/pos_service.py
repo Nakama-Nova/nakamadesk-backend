@@ -249,6 +249,16 @@ def close_till(
     )
     s.count_breakdown, s.close_note = breakdown, (note or "").strip() or None
     s.report = _jsonable(rep)
+    if variance < 0:
+        from app.services import owner_alerts  # late: alerts read much of the system
+
+        owner_alerts.queue(
+            db,
+            "till_short",
+            f"Till short by Rs. {abs(variance)} at {owner_alerts.place(db, s.plant_unit_id)}",
+            f"Closed by {owner_alerts.person(db, user_id)} on {owner_alerts.now_words()}.\n"
+            f"Expected Rs. {rep['expected_cash']}, counted Rs. {counted}.\nNote: {s.close_note}",
+        )
     db.commit()
     db.refresh(s)
     return s

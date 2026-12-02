@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 CHANGES = ("POST", "PUT", "PATCH", "DELETE")
 
 SECRET = re.compile(
-    r"pass|token|secret|otp|aadhaar|^pin$|^pan$|^code$|card_code|account_(no|number)",
+    r"pass|token|secret|otp|aadhaar|^pin$|^pan$|^code$|card_code|account_(no|number)|^uan$|esi_number",
     re.IGNORECASE,
 )
 NO_FIELDS = ("/auth/", "/assistant", "/activity/seen")  # nothing from these is kept

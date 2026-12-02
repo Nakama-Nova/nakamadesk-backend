@@ -23,6 +23,7 @@ from app.schemas.sale import SaleCreate, SalePaymentCreate
 from app.services import (
     audit,
     inventory_service,
+    owner_alerts,
     reservation_service,
     stock_location_service,
     timber_sale_service,
@@ -476,6 +477,15 @@ def cancel_sale(
             if order.status in ("confirmed", "in_production", "ready"):
                 reservation_service.set_aside(uow.session, order)
 
+        owner_alerts.queue(
+            uow.session,
+            "bill_deleted",
+            f"Bill {sale.invoice_number} deleted",
+            f"Bill {sale.invoice_number} for Rs. {sale.total_amount} at "
+            f"{owner_alerts.place(uow.session, sale.location_id)} was deleted by "
+            f"{owner_alerts.person(uow.session, user_id)} on {owner_alerts.now_words()}.\n"
+            f"Reason: {reason.strip()}",
+        )
         audit.record(
             uow.session,
             user_id,

@@ -131,6 +131,11 @@ class RecoveredIn(BaseModel):
     sold_tax: Optional[Decimal] = _amount(default=None, ge=0)
     buyer: Optional[str] = Field(default=None, max_length=120)
     sale_reference: Optional[str] = Field(default=None, max_length=60)
+    sale_basis: Optional[Literal["weight", "load", "piece"]] = None
+    weight_kg: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=12, decimal_places=3
+    )
+    weigh_slip: Optional[str] = Field(default=None, max_length=40)
 
     @model_validator(mode="after")
     def a_sale_is_complete(self):
@@ -139,9 +144,12 @@ class RecoveredIn(BaseModel):
                 raise ValueError(
                     "a sale needs its date, amount and bill or receipt number"
                 )
+            if self.sale_basis == "weight" and not self.weight_kg:
+                raise ValueError("a sale by weight needs the weighbridge weight")
         else:
             self.sold_on = self.sold_amount = self.sold_tax = None
             self.buyer = self.sale_reference = None
+            self.sale_basis = self.weight_kg = self.weigh_slip = None
         return self
 
 

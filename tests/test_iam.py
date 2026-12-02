@@ -479,9 +479,9 @@ def test_timber_actions_follow_the_role(role, action):
     assert evaluator.decide(stmts(role), action) == (role in TIMBER_TABLE[action])
 
 
-# Demolition contracts: owner and manager.
+# Demolition contracts: the owner records them.
 DEMOLITION_TABLE = {
-    a: {"owner", "manager"}
+    a: {"owner"}
     for a in (
         "demolition:building:read",
         "demolition:building:write",

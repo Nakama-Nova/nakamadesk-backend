@@ -63,7 +63,28 @@ def record_failure(db: Session, username: str, ip: str) -> None:
     db.query(LoginAttempt).filter(
         LoginAttempt.at < datetime.now(timezone.utc) - timedelta(days=1)
     ).delete(synchronize_session=False)
+    _tell_owner(db, username.strip().lower(), ip)
     db.commit()
+
+
+ALERT_AT = 5  # failed sign-ins for one name within the day
+
+
+def _tell_owner(db: Session, username: str, ip: str) -> None:
+    db.flush()
+    failed = db.query(LoginAttempt).filter(LoginAttempt.username == username).count()
+    if failed < ALERT_AT:
+        return
+    from app.services import owner_alerts  # late: alerts read much of the system
+
+    owner_alerts.queue(
+        db,
+        "sign_in",
+        f"Repeated failed sign-ins for {username[:40]}",
+        f"{failed} failed sign-ins for '{username[:40]}' in the last day, latest from {ip} "
+        f"on {owner_alerts.now_words()}.",
+        dedupe=f"signin:{username[:80]}:{datetime.now(timezone.utc).date()}",
+    )
 
 
 def clear(db: Session, username: str, ip: str) -> None:

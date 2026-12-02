@@ -59,6 +59,11 @@ from app.models.machine import (  # noqa: F401
     MachineMaintenance,
 )
 from app.models.newsletter_subscriber import NewsletterSubscriber  # noqa: F401
+from app.models.office import (  # noqa: E402,F401
+    NoticeAcceptance,
+    OwnerMail,
+    StaffDetails,
+)
 from app.models.order import Order  # noqa: F401
 from app.models.order_email_log import OrderEmailLog  # noqa: F401
 from app.models.order_item import OrderItem  # noqa: F401
