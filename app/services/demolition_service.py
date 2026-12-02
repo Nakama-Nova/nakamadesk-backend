@@ -18,6 +18,7 @@ from app.models.demolition import (
     DemoCost,
     DemoDue,
     DemoPayment,
+    DemoPhoto,
     DemoRecovered,
 )
 from app.models.expense import Expense
@@ -232,4 +233,5 @@ def statement(db: Session, building: DemoBuilding) -> dict:
         "payments": payments,
         "costs": costs,
         "recovered": found,
+        "photos": _live(db, DemoPhoto, building.id),
     }

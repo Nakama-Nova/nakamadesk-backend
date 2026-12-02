@@ -25,6 +25,7 @@ from app.models.demolition import (  # noqa: E402,F401
     DemoCost,
     DemoDue,
     DemoPayment,
+    DemoPhoto,  # noqa: E402,F401
     DemoRecovered,
 )
 from app.models.design import Design, DesignProduct  # noqa: F401

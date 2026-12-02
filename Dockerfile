@@ -14,6 +14,9 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     ENV=production \
     MEDIA_DIR=/data/media
+# tesseract reads the GPS stamp printed on site pictures (app/services/stamp_reader.py)
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --create-home app \
     && mkdir -p /data/media && chown -R app /data
 COPY --from=build /opt/venv /opt/venv
