@@ -64,3 +64,27 @@ def test_hits_dictionary_is_bounded_by_max_keys(monkeypatch):
 
     assert len(ratelimit._hits) <= 5
     assert ("cap", "198.51.100.11") in ratelimit._hits
+
+
+def test_429_includes_retry_after_header_reflecting_remaining_window(monkeypatch):
+    clock = [200.0]
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: clock[0])
+
+    dep = ratelimit.public_rate_limit("retry", per_minute=1)
+    dep(_request("203.0.113.50"))
+
+    clock[0] += 15.2
+    with pytest.raises(HTTPException) as exc_info:
+        dep(_request("203.0.113.50"))
+
+    assert exc_info.value.status_code == 429
+    assert exc_info.value.headers == {"Retry-After": "45"}
+
+
+def test_per_minute_zero_blocks_instead_of_falling_back_to_default():
+    dep = ratelimit.public_rate_limit("zero", per_minute=0)
+    with pytest.raises(HTTPException) as exc_info:
+        dep(_request("203.0.113.51"))
+
+    assert exc_info.value.status_code == 429
+    assert exc_info.value.headers == {"Retry-After": str(ratelimit._WINDOW_SECONDS)}
