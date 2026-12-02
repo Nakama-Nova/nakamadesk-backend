@@ -66,6 +66,12 @@ def create_return(
                 raise HTTPException(
                     status_code=422, detail="That line is not on this bill"
                 )
+            if line.timber_lot_id:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Timber cannot be returned from a bill yet: cancel the bill "
+                    "and sell again",
+                )
             left = line.quantity - done.get(line_id, 0)
             if qty > left:
                 raise HTTPException(

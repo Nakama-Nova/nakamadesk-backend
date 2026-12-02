@@ -33,3 +33,22 @@ sees and works only their own yard. Migration `b0d1e2f3a4c6`.
   yield and waste, valuation into the ledger, and the desktop depot screen.
 - The permit is a number and an expiry date; the depot's statutory in/out register for the forest
   office is a report still to build, and its format depends on the state.
+
+## Timber on the counter bill
+
+A sale line is either a product (`item_id`) or timber (`timber_lot_id`):
+
+| field | meaning |
+|---|---|
+| `quantity` | pieces taken from the lot |
+| `unit` | `cft`, `rft` (running foot), `piece` or `kg` |
+| `rate` | price per unit, before GST |
+| `timber_qty` | units billed; left out it is worked out (kg must be given) |
+| `charge`, `charge_note` | cutting, planing, carriage: added before GST |
+| `gst_percent` | default 18; confirm per product with the accountant |
+
+- The lot must be at the place the bill is sold from. Pieces and their share of the volume leave
+  the lot (ledger kind `sale`). Cancelling the bill puts back exactly that (`sale_return`).
+- `GET /sales/timber-lots?place_id=&q=` lists what is in stock, for cashiers without depot rights.
+- Not done: returns of timber lines (cancel and re-bill), offline timber sales, automatic offcut
+  stock (a cut piece leaves the lot whole; receive a usable offcut as a new lot), e-way bill.
