@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.models.demolition import DemoBuilding
 from app.models.expense import Expense
 from app.models.labour import CasualDay, CasualPayment, CasualWorker
 from app.models.till import CashMovement
@@ -84,6 +85,10 @@ def mark(db: Session, worker: CasualWorker, data, user_id):
     row.extra = money(data.extra)
     row.amount = money(row.rate * data.portion + row.extra)
     row.note, row.marked_by = data.note, user_id
+    if "building_id" in data.model_fields_set:  # left out: it stays where it was
+        if data.building_id and not db.get(DemoBuilding, data.building_id):
+            raise HTTPException(status_code=404, detail="Building not found")
+        row.building_id = data.building_id
     db.commit()
     db.refresh(row)
     return row

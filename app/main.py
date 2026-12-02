@@ -25,6 +25,7 @@ from app.api import (
     comments,
     customers,
     dashboard,
+    demolition,
     designs,
     expenses,
     health,
@@ -102,6 +103,7 @@ if settings.CORS_ORIGINS:
 app.include_router(access.router)
 app.include_router(activity.router)
 app.include_router(labour.router)
+app.include_router(demolition.router)
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(items.router)

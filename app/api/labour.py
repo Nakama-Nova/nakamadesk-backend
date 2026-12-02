@@ -50,6 +50,7 @@ class DayIn(BaseModel):
     rate: Optional[Decimal] = Field(default=None, gt=0, max_digits=10, decimal_places=2)
     extra: Decimal = Money
     note: Optional[str] = Field(default=None, max_length=200)
+    building_id: Optional[UUID] = None  # the demolition contract
 
 
 class DayOut(BaseModel):
@@ -62,6 +63,7 @@ class DayOut(BaseModel):
     extra: Decimal
     amount: Decimal
     note: Optional[str] = None
+    building_id: Optional[UUID] = None
     payment_id: Optional[UUID] = None
     model_config = ConfigDict(from_attributes=True)
 

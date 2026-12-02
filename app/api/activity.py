@@ -2,15 +2,15 @@
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.db.deps import get_db
+from app.db.deps import get_current_user, get_db
 from app.iam.service import require
 from app.models.activity import ActivityDevice, ActivityLog
 from app.models.plant_unit import PlantUnit
@@ -30,6 +30,7 @@ class LineOut(BaseModel):
     method: str
     path: str
     target: Optional[str] = None
+    details: Optional[dict] = None
     status: int
     ip: Optional[str] = None
     device_id: Optional[str] = None
@@ -86,6 +87,25 @@ def lines(
             )
         )
     return query.order_by(ActivityLog.at.desc()).offset(offset).limit(limit).all()
+
+
+class SeenIn(BaseModel):
+    event: Literal["screen", "sign_out", "closed"]
+    screen: Optional[str] = Field(default=None, max_length=60)
+
+
+@router.post("/seen", status_code=204)
+def seen(
+    body: SeenIn,
+    request: Request,
+    _: User = Depends(get_current_user),
+):
+    """The app says what someone did that changes nothing on the server: opened a screen,
+    signed out, closed the program. The middleware writes the line."""
+    words = {"sign_out": "Signed out", "closed": "Closed the program"}
+    request.state.activity_action = (
+        words.get(body.event) or f"Opened {body.screen or 'a screen'}"
+    )
 
 
 @router.get("/devices", response_model=List[DeviceOut])

@@ -102,6 +102,9 @@ class CasualDay(Base):
     extra = Column(Numeric(10, 2), nullable=False, default=0, server_default="0")
     amount = Column(Numeric(12, 2), nullable=False)
     note = Column(String, nullable=True)
+    building_id = Column(
+        UUID(as_uuid=True), ForeignKey("demo_buildings.id"), nullable=True, index=True
+    )  # the demolition contract the day was worked on
     marked_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     payment_id = Column(
         UUID(as_uuid=True), ForeignKey("casual_payments.id"), nullable=True, index=True

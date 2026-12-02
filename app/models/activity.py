@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
 
@@ -34,6 +34,8 @@ class ActivityLog(Base):
     method = Column(String, nullable=False)
     path = Column(String, nullable=False)  # the route, e.g. /sales/{sale_id}
     target = Column(String, nullable=True)  # the ids in the address
+    # what was sent with the change, with passwords, codes and tokens blanked out
+    details = Column(JSONB, nullable=True)
     status = Column(Integer, nullable=False)
     ip = Column(String, nullable=True)
     device_id = Column(String, nullable=True)

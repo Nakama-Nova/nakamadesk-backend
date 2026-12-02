@@ -5,6 +5,9 @@ a module; policies may use * in any part (finance:*:read, *).
 """
 
 ACTIONS = {
+    "demolition:building:read": "See demolition buildings, their money, costs and what came out",
+    "demolition:building:write": "Add buildings, their costs and the list of what came out",
+    "demolition:money:write": "Record demolition instalments, payments and deposits",
     "labour:casual:read": "See casual labour (coolies), their days and what is owed",
     "labour:casual:mark": "Mark which coolies worked on a day",
     "labour:casual:write": "Add coolies and change their rate",

@@ -1,10 +1,14 @@
 """Writes the activity log: one line for every change request and sign-in.
 
-Only who, what, when, where and the result are kept, never the request's body. A failure here
-is logged and never fails the request it describes. Looking at screens (GET) is not recorded.
+Who, what, when, where and the result are kept, plus the fields sent with a change, with
+passwords, codes and tokens blanked and long values cut. Sign-in requests keep no fields at all.
+A failure here is logged and never fails the request it describes. Reading data (GET) is not
+recorded; the desktop reports which screens are opened.
 """
 
+import json
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -20,6 +24,54 @@ logger = logging.getLogger(__name__)
 
 CHANGES = ("POST", "PUT", "PATCH", "DELETE")
 
+SECRET = re.compile(
+    r"pass|token|secret|otp|aadhaar|^pin$|^pan$|^code$|card_code|account_(no|number)",
+    re.IGNORECASE,
+)
+NO_FIELDS = ("/auth/", "/assistant", "/activity/seen")  # nothing from these is kept
+MAX_BODY, MAX_KEPT = 20_000, 4_000
+
+
+def scrub(value, depth: int = 0):
+    """The value as it may be kept: secrets blanked, long text and long lists cut."""
+    if isinstance(value, dict):
+        if depth > 4:
+            return "..."
+        return {
+            str(k)[:60]: "***" if SECRET.search(str(k)) else scrub(v, depth + 1)
+            for k, v in list(value.items())[:40]
+        }
+    if isinstance(value, list):
+        cut = [scrub(v, depth + 1) for v in value[:20]]
+        return cut + [f"... {len(value) - 20} more"] if len(value) > 20 else cut
+    if isinstance(value, str) and len(value) > 200:
+        return value[:200] + "..."
+    return value
+
+
+async def sent(request: Request):
+    """The fields sent with a change (JSON body and query), or None."""
+    if request.method not in CHANGES or any(
+        request.url.path.startswith(p) for p in NO_FIELDS
+    ):
+        return None
+    out = {}
+    try:
+        size = int(request.headers.get("content-length") or 0)
+        kind = request.headers.get("content-type", "")
+        if 0 < size <= MAX_BODY and kind.startswith("application/json"):
+            body = json.loads(await request.body())
+            out = scrub(body) if isinstance(body, dict) else {"items": scrub(body)}
+        if request.query_params:
+            out["query"] = scrub(dict(request.query_params))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not out:
+        return None
+    if len(json.dumps(out, default=str)) > MAX_KEPT:
+        return {"fields": sorted(out)[:40], "note": "too long to keep"}
+    return out
+
 
 def _clip(value, length=80):
     value = (value or "").strip()
@@ -34,7 +86,7 @@ def _degrees(value, limit):
     return v if -limit <= v <= limit else None  # also refuses "nan"
 
 
-def describe(request: Request, status: int):
+def describe(request: Request, status: int, details=None):
     """The row for this request, or None when it is not something to record."""
     route = request.scope.get("route")
     if request.method not in CHANGES or route is None:
@@ -54,7 +106,9 @@ def describe(request: Request, status: int):
         "at": datetime.now(timezone.utc),
         "user_id": user_id,
         "who": _clip(who),
-        "action": name.replace("_", " ").capitalize(),
+        "action": getattr(request.state, "activity_action", None)
+        or name.replace("_", " ").capitalize(),
+        "details": details,
         "method": request.method,
         "path": route.path,
         "target": _clip(ids, 200),
@@ -89,15 +143,16 @@ def write(row: dict) -> None:
 
 class ActivityMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        details = await sent(request)  # read before the route takes the body
         try:
             response = await call_next(request)
             status = response.status_code
         except Exception:
-            row = describe(request, 500)
+            row = describe(request, 500, details)
             if row:
                 await run_in_threadpool(write, row)
             raise
-        row = describe(request, status)
+        row = describe(request, status, details)
         if row:
             await run_in_threadpool(write, row)
         return response

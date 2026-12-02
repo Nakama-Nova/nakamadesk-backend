@@ -1,0 +1,177 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    Sequence,
+    String,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID
+
+from app.db.base import Base
+
+# the counter behind building codes (created with the table in tests, by the migration live)
+Sequence("demo_building_seq", metadata=Base.metadata)
+
+
+def _id():
+    return Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _building():
+    return Column(
+        UUID(as_uuid=True), ForeignKey("demo_buildings.id"), nullable=False, index=True
+    )
+
+
+def _by():
+    return Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+
+
+class DemoBuilding(Base):
+    """One old building taken down under a contract, government or private."""
+
+    __tablename__ = "demo_buildings"
+    __table_args__ = (
+        CheckConstraint(
+            "client_kind IN ('government', 'private')", name="ck_demo_kind"
+        ),
+        CheckConstraint(
+            "direction IN ('we_pay', 'they_pay')", name="ck_demo_direction"
+        ),
+        CheckConstraint(
+            "status IN ('quoting', 'won', 'working', 'cleared', 'closed')",
+            name="ck_demo_status",
+        ),
+    )
+    id = _id()
+    code = Column(String, nullable=False, unique=True)
+    name = Column(String, nullable=False)
+    client_kind = Column(String, nullable=False)
+    client_name = Column(String, nullable=True)
+    contact = Column(String, nullable=True)
+    address = Column(String, nullable=True)
+    order_no = Column(String, nullable=True)  # tender or work order
+    agreement_date = Column(Date, nullable=True)
+    deadline = Column(Date, nullable=True)
+    direction = Column(String, nullable=False)  # who pays whom the agreed amount
+    agreed_amount = Column(Numeric(14, 2), nullable=False, default=0)
+    status = Column(String, nullable=False, default="won", server_default="won")
+    place_id = Column(
+        UUID(as_uuid=True), ForeignKey("plant_units.id"), nullable=False, index=True
+    )  # who manages it
+    tax_note = Column(String, nullable=True)  # what the accountant said
+    notes = Column(String, nullable=True)
+    created_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class DemoDue(Base):
+    """An instalment that is expected on a date."""
+
+    __tablename__ = "demo_dues"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_demo_due_amount"),)
+    id = _id()
+    building_id = _building()
+    due_date = Column(Date, nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    note = Column(String, nullable=True)
+
+
+class DemoPayment(Base):
+    """Money that moved for the contract: the price or fee, a deposit, or its refund."""
+
+    __tablename__ = "demo_payments"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_demo_pay_amount"),
+        CheckConstraint(
+            "purpose IN ('price', 'deposit', 'deposit_refund')", name="ck_demo_purpose"
+        ),
+    )
+    id = _id()
+    building_id = _building()
+    paid_on = Column(Date, nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    purpose = Column(String, nullable=False)
+    method = Column(String, nullable=False)
+    reference = Column(String, nullable=True)
+    expense_id = Column(UUID(as_uuid=True), ForeignKey("expenses.id"), nullable=True)
+    created_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    void_reason = Column(String, nullable=True)
+
+
+class DemoCost(Base):
+    """Money spent on the work (coolies are counted from their marked days)."""
+
+    __tablename__ = "demo_costs"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_demo_cost_amount"),
+        CheckConstraint(
+            "kind IN ('load', 'machine', 'permit', 'fuel', 'food', 'other')",
+            name="ck_demo_cost_kind",
+        ),
+    )
+    id = _id()
+    building_id = _building()
+    spent_on = Column(Date, nullable=False)
+    kind = Column(String, nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    payee = Column(String, nullable=True)
+    method = Column(String, nullable=False)
+    vehicle_no = Column(String, nullable=True)  # for a load
+    trips = Column(Integer, nullable=True)
+    note = Column(String, nullable=True)
+    expense_id = Column(UUID(as_uuid=True), ForeignKey("expenses.id"), nullable=False)
+    created_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    void_reason = Column(String, nullable=True)
+
+
+class DemoRecovered(Base):
+    """Something that came out of the building, and what became of it."""
+
+    __tablename__ = "demo_recovered"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_demo_rec_quantity"),
+        CheckConstraint(
+            "state IN ('at_site', 'in_yard', 'sold', 'used', 'written_off')",
+            name="ck_demo_rec_state",
+        ),
+    )
+    id = _id()
+    building_id = _building()
+    kind = Column(String, nullable=False)
+    wood = Column(String, nullable=True)
+    description = Column(String, nullable=True)
+    quantity = Column(Numeric(12, 3), nullable=False)
+    unit = Column(String, nullable=False)
+    estimated_value = Column(Numeric(14, 2), nullable=False, default=0)
+    state = Column(String, nullable=False, default="at_site", server_default="at_site")
+    sold_on = Column(Date, nullable=True)
+    sold_amount = Column(Numeric(14, 2), nullable=True)  # before tax
+    sold_tax = Column(Numeric(14, 2), nullable=True)
+    buyer = Column(String, nullable=True)
+    sale_reference = Column(String, nullable=True)  # the bill or receipt number
+    created_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
