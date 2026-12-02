@@ -205,7 +205,8 @@ def report(db: Session, start: Optional[date], end: Optional[date]) -> dict:
     _demolition(db, book, start, end)
     _expenses(db, book, start, end)
     whole = profit_service.profit_report(db, start, end)
-    book.put(book.costs, "shop", "Raw material bought", whole["purchases"])
+    materials = sum(profit_service.materials_bought(db, start, end).values(), ZERO)
+    book.put(book.costs, "shop", "Raw material bought", materials)
     book.put(book.costs, "shop", "Staff wages", whole["wages"])
     lines = []
     for key, name in NAMES.items():

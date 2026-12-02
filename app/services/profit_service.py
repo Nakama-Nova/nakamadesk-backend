@@ -16,11 +16,13 @@ from sqlalchemy import Date, cast, func
 from sqlalchemy.orm import Session
 
 from app.models.daily_wage import DailyWage
+from app.models.demolition import DemoRecovered
 from app.models.expense import Expense
 from app.models.payroll import PayrollPayment, WorkEntry, WorkerAdvance
 from app.models.purchase import Purchase
 from app.models.raw_material import RawMaterial
 from app.models.sale import Sale
+from app.models.timber import TimberLot
 from app.services.payroll_service import q
 
 ZERO = Decimal("0.00")
@@ -54,6 +56,44 @@ def expenses_by_category(
     return [{"category": c, "total": q(t)} for c, t in rows.all()]
 
 
+def materials_bought(db: Session, start: Optional[date], end: Optional[date]) -> Dict:
+    """Raw-material purchases confirmed, by month."""
+    return _by_month(
+        db,
+        Purchase.purchase_date,
+        Purchase.total_amount,
+        Purchase.status == "confirmed",
+        start=start,
+        end=end,
+    )
+
+
+def timber_bought(db: Session, start: Optional[date], end: Optional[date]) -> Dict:
+    """What the depot's lots cost, by the month received. Wood taken out of our own
+    demolition buildings was not bought again."""
+    recovered = db.query(DemoRecovered.timber_lot_id).filter(
+        DemoRecovered.timber_lot_id.isnot(None)
+    )
+    return _by_month(
+        db,
+        TimberLot.received_on,
+        TimberLot.cost_total,
+        TimberLot.id.notin_(recovered),
+        start=start,
+        end=end,
+    )
+
+
+def _timber_in_stock(db: Session) -> Decimal:
+    """What was paid for the wood still in the yard."""
+    value = db.query(
+        func.coalesce(
+            func.sum(TimberLot.cost_total * TimberLot.cft / TimberLot.received_cft), 0
+        )
+    ).filter(TimberLot.status == "in_stock", TimberLot.received_cft > 0)
+    return q(value.scalar())
+
+
 def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> dict:
     sales = _by_month(
         db,
@@ -64,14 +104,9 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
         start=start,
         end=end,
     )
-    purchases = _by_month(
-        db,
-        Purchase.purchase_date,
-        Purchase.total_amount,
-        Purchase.status == "confirmed",
-        start=start,
-        end=end,
-    )
+    purchases = materials_bought(db, start, end)
+    for month, total in timber_bought(db, start, end).items():
+        purchases[month] = purchases.get(month, ZERO) + total
     payouts = _by_month(
         db,
         PayrollPayment.paid_on,
@@ -159,4 +194,5 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
         "unpaid_wages": q(unpaid_daily) + q(unpaid_extras),
         "advances_outstanding": q(advances),
         "raw_material_stock_value": q(stock_value),
+        "timber_stock_value": _timber_in_stock(db),
     }

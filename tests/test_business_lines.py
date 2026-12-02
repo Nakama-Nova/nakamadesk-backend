@@ -62,6 +62,34 @@ def test_timber_sold_shows_its_money_and_the_cost_of_the_wood(client_as, db):
     assert moved(before, after, "shop", "income", "Billed") == 0
 
 
+def test_timber_bought_counts_in_profit_but_our_own_teak_does_not(client_as, db):
+    c, _ = client_as("owner")
+    yard = make_location(db, "Yard")
+    species, grade = setup_masters(c)
+    p0, before = profit(c), lines(c)
+    assert receive(c, species, grade, yard).status_code == 201  # 60,000 of logs
+    item = found(c, building(c, yard))
+    size = {
+        "species_id": species["id"],
+        "place_id": str(yard.id),
+        "form": "sawn",
+        "pieces": 1,
+        "length_ft": "8",
+        "width_in": "6",
+        "thickness_in": "6",
+        "cost_total": "9000",
+    }
+    r = c.post(f"/demolition/recovered/{item['id']}/to-timber", json=size)
+    assert r.status_code == 201, r.text
+    p1 = profit(c)
+    assert D(p1["purchases"]) - D(p0["purchases"]) == 60000
+    assert D(p1["timber_stock_value"]) - D(p0["timber_stock_value"]) >= 60000
+    assert D(p1["months"][-1]["purchases"]) >= 60000
+    assert (
+        lines(c)["shop"]["costs"] == before["shop"]["costs"]
+    )  # depot wood is not shop material
+
+
 def test_demolition_money_in_and_out_and_nothing_is_counted_twice(client_as, db):
     c, _ = client_as("owner")
     yard = make_location(db, "Yard")
@@ -106,6 +134,7 @@ def test_demolition_money_in_and_out_and_nothing_is_counted_twice(client_as, db)
         after["shop"]["cost_total"] == before["shop"]["cost_total"]
     )  # their expenses are not the shop's too
     assert D(p1["other_income"]) - D(p0["other_income"]) == 47000
+    assert D(p1["months"][-1]["other_income"]) >= 47000
     assert D(p1["profit"]) - D(p0["profit"]) == D(
         40000 + 7000 + 3000 - 100000 - 2000 - 600
     )

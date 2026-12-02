@@ -183,6 +183,7 @@ class MonthLine(BaseModel):
     purchases: Decimal
     wages: Decimal
     expenses: Decimal
+    other_income: Decimal = Decimal("0")
     profit: Decimal
 
 
@@ -206,4 +207,5 @@ class ProfitReport(BaseModel):
     months: List[MonthLine]
     unpaid_wages: Decimal  # earned, not yet paid (as of now)
     advances_outstanding: Decimal  # lent to staff, not yet taken back (as of now)
+    timber_stock_value: Decimal = Decimal("0")  # paid for the wood still in the yard
     raw_material_stock_value: Decimal  # as of now, at current prices
