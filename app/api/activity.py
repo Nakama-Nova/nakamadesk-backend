@@ -1,0 +1,119 @@
+"""The owner's activity log: who did what, when, from which computer and place."""
+
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import List, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.db.deps import get_db
+from app.iam.service import require
+from app.models.activity import ActivityDevice, ActivityLog
+from app.models.plant_unit import PlantUnit
+from app.models.user import User
+
+router = APIRouter(prefix="/activity", tags=["Activity log"])
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+class LineOut(BaseModel):
+    id: UUID
+    at: datetime
+    user_id: Optional[UUID] = None
+    who: Optional[str] = None
+    action: str
+    method: str
+    path: str
+    target: Optional[str] = None
+    status: int
+    ip: Optional[str] = None
+    device_id: Optional[str] = None
+    device_name: Optional[str] = None
+    place_id: Optional[UUID] = None
+    latitude: Optional[Decimal] = None
+    longitude: Optional[Decimal] = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DeviceOut(BaseModel):
+    device_id: str
+    name: Optional[str] = None
+    place_id: Optional[UUID] = None
+    last_seen: Optional[datetime] = None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DeviceIn(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=80)
+    place_id: Optional[UUID] = None
+
+
+@router.get("/", response_model=List[LineOut])
+def lines(
+    day: Optional[date] = None,
+    user_id: Optional[UUID] = None,
+    place_id: Optional[UUID] = None,
+    q: Optional[str] = Query(None, max_length=60),
+    limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    _: User = Depends(require("activity:log:read")),
+    db: Session = Depends(get_db),
+):
+    """Newest first. `day` is a day in India (midnight to midnight IST); left out, all days."""
+    query = db.query(ActivityLog)
+    if day:
+        start = datetime(day.year, day.month, day.day, tzinfo=IST)
+        query = query.filter(
+            ActivityLog.at >= start, ActivityLog.at < start + timedelta(days=1)
+        )
+    if user_id:
+        query = query.filter(ActivityLog.user_id == user_id)
+    if place_id:
+        query = query.filter(ActivityLog.place_id == place_id)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                ActivityLog.action.ilike(like),
+                ActivityLog.who.ilike(like),
+                ActivityLog.path.ilike(like),
+                ActivityLog.device_name.ilike(like),
+            )
+        )
+    return query.order_by(ActivityLog.at.desc()).offset(offset).limit(limit).all()
+
+
+@router.get("/devices", response_model=List[DeviceOut])
+def devices(
+    _: User = Depends(require("activity:log:read")),
+    db: Session = Depends(get_db),
+):
+    """The computers and phones seen so far."""
+    return db.query(ActivityDevice).order_by(ActivityDevice.last_seen.desc()).all()
+
+
+@router.put("/devices/{device_id}", response_model=DeviceOut)
+def set_device(
+    device_id: str,
+    body: DeviceIn,
+    _: User = Depends(require("activity:device:write")),
+    db: Session = Depends(get_db),
+):
+    """Name a computer and say which place it sits at: later lines carry that place."""
+    if len(device_id) > 64:
+        raise HTTPException(status_code=422, detail="That is not a device id")
+    if body.place_id and not db.get(PlantUnit, body.place_id):
+        raise HTTPException(status_code=404, detail="Place not found")
+    row = db.get(ActivityDevice, device_id)
+    if row is None:
+        row = ActivityDevice(device_id=device_id)
+        db.add(row)
+    row.name, row.place_id = body.name or row.name, body.place_id
+    db.commit()
+    db.refresh(row)
+    return row

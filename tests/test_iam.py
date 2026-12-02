@@ -479,6 +479,19 @@ def test_timber_actions_follow_the_role(role, action):
     assert evaluator.decide(stmts(role), action) == (role in TIMBER_TABLE[action])
 
 
+# The activity log is the owner's alone.
+ACTIVITY_TABLE = {
+    "activity:log:read": {"owner"},
+    "activity:device:write": {"owner"},
+}
+
+
+@pytest.mark.parametrize("action", ACTIVITY_TABLE)
+@pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
+def test_activity_actions_follow_the_role(role, action):
+    assert evaluator.decide(stmts(role), action) == (role in ACTIVITY_TABLE[action])
+
+
 # Statutory pay: salary figures are paymaster territory, as payroll is.
 STATUTORY_TABLE = {
     "statutory:payroll:read": {"owner", "manager"},
@@ -503,6 +516,7 @@ def test_every_registered_action_is_covered_by_a_parity_table():
     tables = {
         **POS_TABLE,
         **STATUTORY_TABLE,
+        **ACTIVITY_TABLE,
         **TIMBER_TABLE,
         **LEGACY_FINANCE,
         **LEGACY_WORK,

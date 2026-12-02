@@ -5,6 +5,8 @@ a module; policies may use * in any part (finance:*:read, *).
 """
 
 ACTIONS = {
+    "activity:log:read": "See the activity log: who did what, when, and from where",
+    "activity:device:write": "Name a computer in the activity log and set the place it sits at",
     "finance:ledger:read": "Read the chart of accounts, journals, ledgers and reports",
     "finance:balance_sheet:read": "Read the balance sheet",
     "finance:ledger:write": "Post, edit, reverse journals and close periods",
