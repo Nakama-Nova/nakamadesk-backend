@@ -73,6 +73,8 @@ ACTIONS = {
     "timber:lot:move": "Move a lot between bays and yards, and change its seasoning",
     "timber:lot:issue": "Issue, write off or count pieces of a lot",
     "timber:master:write": "Add and edit timber species and grades",
+    "statutory:payroll:read": "See a month's PF, ESI and professional tax for a person, and the rates in force",
+    "statutory:structure:write": "Set a person's salary structure (basic, allowances, PF and ESI switches)",
     "plants:plant_unit:write": "Add and edit plant locations",
     "lab:part:read": "Open the 3D Lab viewer and see parts",
     "lab:part:edit": "Edit parts, joints, hardware and carvings in the Lab",

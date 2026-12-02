@@ -53,6 +53,7 @@ from app.api import (
     scans,
     shifts,
     site,
+    statutory,
     stock_locations,
     sync,
     team,
@@ -108,6 +109,7 @@ app.include_router(raw_materials.router)
 app.include_router(bom.router)
 app.include_router(attendance.router)
 app.include_router(plant_units.router)
+app.include_router(statutory.router)
 app.include_router(timber.router)
 app.include_router(pos.router)
 app.include_router(team.router)

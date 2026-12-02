@@ -86,6 +86,7 @@ from app.models.site_content import (  # noqa: F401
 )
 from app.models.sku_counter import SkuCounter  # noqa: F401
 from app.models.staff_code import StaffCode  # noqa: F401
+from app.models.statutory import PtSlab, SalaryStructure, StatutoryRate  # noqa: F401
 from app.models.stock_level import StockLevel  # noqa: F401
 from app.models.stock_reservation import StockReservation  # noqa: F401
 from app.models.supplier import Supplier  # noqa: F401
