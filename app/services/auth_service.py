@@ -1,5 +1,4 @@
 import secrets
-from datetime import date
 from typing import List
 
 from fastapi import HTTPException
@@ -14,6 +13,7 @@ from app.models.hr import UserWage
 from app.models.user import User
 from app.schemas.user import UserCreate, UserUpdate
 from app.services import audit, hr_service, team_service, wage_service
+from app.services.profit_service import india_today
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -128,12 +128,12 @@ def register_user(db: Session, user: UserCreate, actor_id=None) -> User:
         amount = user.pay_amount
     elif user.base_daily_wage is not None:
         amount = wage_service.amount_from_daily(
-            pay_type, user.base_daily_wage, date.today()
+            pay_type, user.base_daily_wage, india_today()
         )
     else:
         amount = None
     if amount is not None:
-        wage_service.set_user_rate(new_user, pay_type, amount, date.today())
+        wage_service.set_user_rate(new_user, pay_type, amount, india_today())
     else:
         new_user.pay_type = pay_type
 
@@ -146,7 +146,7 @@ def register_user(db: Session, user: UserCreate, actor_id=None) -> User:
                 user_id=new_user.id,
                 pay_type=pay_type,
                 amount=wage_service.q(amount),
-                effective_from=user.joining_date or date.today(),
+                effective_from=user.joining_date or india_today(),
                 note="Starting rate",
                 created_by=actor_id,
             )

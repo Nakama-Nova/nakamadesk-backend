@@ -54,7 +54,7 @@ from app.models.order_payment import OrderPayment
 from app.models.payroll import PayrollPayment, WorkerAdvance
 from app.models.purchase import Purchase
 from app.models.sale import Sale
-from app.services.profit_service import IST_AHEAD
+from app.services.profit_service import IST_AHEAD, india_today
 
 ZERO = Decimal("0.00")
 CASH, BANK, CLEARING = "1000", "1010", "1090"
@@ -471,7 +471,7 @@ def plan_machine(machine: Machine) -> Optional[Plan]:
         return Plan(
             "machine",
             str(machine.id),
-            date.today(),
+            india_today(),
             memo,
             [],
             "",

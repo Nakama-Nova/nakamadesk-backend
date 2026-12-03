@@ -40,6 +40,7 @@ from app.services import (
     wage_service,
 )
 from app.services.object_store import S3Store, get_store, get_store_or_none
+from app.services.profit_service import india_today
 
 router = APIRouter(prefix="/people/users", tags=["People"])
 options_router = APIRouter(prefix="/people", tags=["People"])
@@ -122,7 +123,7 @@ def hr_options(
         "holidays": [
             {"id": h.id, "date": h.date, "name": h.name, "paid": h.paid}
             for h in db.query(Holiday)
-            .filter(Holiday.date >= date(date.today().year, 1, 1))
+            .filter(Holiday.date >= date(india_today().year, 1, 1))
             .order_by(Holiday.date)
         ],
     }

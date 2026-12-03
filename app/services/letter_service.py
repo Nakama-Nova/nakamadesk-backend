@@ -20,6 +20,7 @@ from app.models.order import Order
 from app.models.restoration import RestorationProject
 from app.models.supplier import Supplier
 from app.models.user import User
+from app.services.profit_service import IST_AHEAD, india_today
 
 DEFAULT_PROFILE = {
     "name": "Vriksha Studios",
@@ -203,7 +204,7 @@ def issue_quotation(db, user, data, existing=None) -> Letter:
     }
     if not party["name"]:
         raise HTTPException(status_code=422, detail="Say who the quotation is for")
-    today = data.issued_on or date.today()
+    today = data.issued_on or india_today()
     lines, total = _lines(rows)
     return _issue(
         db,
@@ -252,7 +253,7 @@ def issue_order_confirmation(db, user, data, existing=None) -> Letter:
         user,
         "order_confirmation",
         existing=existing,
-        issued_on=data.issued_on or date.today(),
+        issued_on=data.issued_on or india_today(),
         subject=f"Order {order.order_number}",
         party={
             "name": customer.name,
@@ -288,7 +289,7 @@ def issue_purchase_receipt(db, user, data, existing=None) -> Letter:
     }
     if not party["name"]:
         raise HTTPException(status_code=422, detail="Say who the piece was bought from")
-    paid_on = data.paid_on or date.today()
+    paid_on = data.paid_on or india_today()
     return _issue(
         db,
         user,
@@ -329,13 +330,13 @@ def issue_completion_certificate(db, user, data, existing=None) -> Letter:
             detail="Mark the restoration as restored before issuing its certificate",
         )
     lead = db.get(User, project.lead_artisan_id) if project.lead_artisan_id else None
-    done = data.completed_on or date.today()
+    done = data.completed_on or india_today()
     return _issue(
         db,
         user,
         "completion_certificate",
         existing=existing,
-        issued_on=date.today(),
+        issued_on=india_today(),
         subject=f"Completion of {project.title}",
         party={
             "name": project.temple_name or project.title,
@@ -349,7 +350,7 @@ def issue_completion_certificate(db, user, data, existing=None) -> Letter:
                 "piece": project.piece,
                 "location": project.location,
                 "condition_notes": project.condition_notes,
-                "started_on": project.created_at.date().isoformat(),
+                "started_on": (project.created_at + IST_AHEAD).date().isoformat(),
                 "lead_artisan": lead.username if lead else None,
             },
             "work_done": data.work_done,
@@ -444,7 +445,7 @@ def issue_offer_letter(db, user, data, existing=None) -> Letter:
         user,
         "offer_letter",
         existing=existing,
-        issued_on=data.issued_on or date.today(),
+        issued_on=data.issued_on or india_today(),
         subject=f"Offer of employment: {emp['designation']}",
         party=_party(emp),
         amount=Decimal(str(amount)),
@@ -598,7 +599,7 @@ def issue_experience_letter(db, user, data, existing=None) -> Letter:
         user,
         "experience_letter",
         existing=existing,
-        issued_on=data.issued_on or date.today(),
+        issued_on=data.issued_on or india_today(),
         subject=f"Experience and relieving letter: {emp['name']}",
         party=_party(emp),
         amount=None,

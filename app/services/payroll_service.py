@@ -27,6 +27,12 @@ CENT = Decimal("0.01")
 MAX_AMOUNT = Decimal("9999999999.99")  # what Numeric(12, 2) can hold
 
 
+def _today() -> date:
+    from app.services.profit_service import india_today  # it imports this module
+
+    return india_today()
+
+
 def q(value) -> Decimal:
     return Decimal(value).quantize(CENT)
 
@@ -272,7 +278,7 @@ def pay(db: Session, actor: User, req: PayRequest) -> PayrollPayment:
     advance if asked. Locks the person's row so two clicks cannot pay twice.
     """
     user = _user(db, req.user_id, lock=True)
-    if req.through > date.today() and wage_service.has_salaried(db, user):
+    if req.through > _today() and wage_service.has_salaried(db, user):
         raise HTTPException(
             status_code=400,
             detail="A weekly or monthly person can be paid up to today at most",
@@ -318,7 +324,7 @@ def pay(db: Session, actor: User, req: PayRequest) -> PayrollPayment:
             detail=f"Deduction is more than the advance outstanding (Rs {balance})",
         )
 
-    paid_on = req.paid_on or date.today()
+    paid_on = req.paid_on or _today()
     payment = PayrollPayment(
         user_id=user.id,
         paid_on=paid_on,

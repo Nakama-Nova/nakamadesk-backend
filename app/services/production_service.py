@@ -27,6 +27,7 @@ from app.models.production_material_allocation import ProductionMaterialAllocati
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.production import ProductionJobCreate, WorkerAssignmentCreate
 from app.services import inventory_service
+from app.services.profit_service import india_today
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,7 @@ def _generate_job_number(uow: AbstractUnitOfWork) -> str:
     Returns:
         str: A unique job number string.
     """
-    year = datetime.now(timezone.utc).year
+    year = india_today().year
     count = (
         uow.session.query(func.count(ProductionJob.id))
         .filter(ProductionJob.job_number.like(f"JOB-{year}-%"))

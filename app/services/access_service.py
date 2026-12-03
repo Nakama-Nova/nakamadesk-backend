@@ -20,6 +20,7 @@ from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.attendance import AttendanceCreate
 from app.services import plant_unit_service, staff_card_service, wage_service
+from app.services.profit_service import india_today
 from app.services.workforce_service import mark_attendance
 
 TOKEN_PREFIX = "nkr1."
@@ -89,7 +90,7 @@ def scan(uow: AbstractUnitOfWork, reader: AccessReader, kind: str, secret: str) 
     where = plant_unit_service.Location(
         unit.latitude, unit.longitude, 0.0, unit.id, plant_unit_service.ON_SITE
     )
-    today = datetime.now(timezone.utc).date()
+    today = india_today()
     wage_service.refresh_current(db, person, today)
     create = AttendanceCreate(
         user_id=person.id,

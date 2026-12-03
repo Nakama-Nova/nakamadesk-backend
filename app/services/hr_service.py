@@ -14,6 +14,7 @@ from app.models.hr import Holiday, Shift, UserDocument
 from app.models.user import User
 from app.schemas.hr import DOC_TYPES, DocumentUploadRequest, HolidayCreate, ShiftCreate
 from app.services import audit, payroll_service, wage_service
+from app.services.profit_service import india_today
 
 # ------------------------------------------------------------------- shifts
 
@@ -270,7 +271,7 @@ def offboard(
     old = {"last_working_date": user.last_working_date, "is_active": user.is_active}
     user.last_working_date = last_day
     switch_off_on = last_day + timedelta(days=1)
-    if switch_off_on <= date.today() and user.is_active:
+    if switch_off_on <= india_today() and user.is_active:
         user.is_active = False
         user.status = "inactive"
         user.token_version = (user.token_version or 0) + 1
