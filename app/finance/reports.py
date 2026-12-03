@@ -20,12 +20,13 @@ from sqlalchemy.orm import Session
 
 from app.finance.models import FinanceAccount, FinanceEntry, FinanceLine
 from app.finance.schemas import BalanceSheet, ProfitAndLoss, ReportRow
+from app.services.profit_service import india_today
 
 ZERO = Decimal("0.00")
 
 
 def _today() -> date:
-    return date.today()
+    return india_today()
 
 
 def _net_by_account(

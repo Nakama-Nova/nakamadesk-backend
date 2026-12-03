@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from io import BytesIO
 from typing import List, Optional
@@ -19,11 +19,17 @@ from app.schemas.report import (
     SalesReportResponse,
     TopProductResponse,
 )
+from app.services.profit_service import IST_AHEAD, _in_range
 
 
 def _counted():
     """A cancelled bill is out of every sales report."""
     return func.coalesce(Sale.order_status, "completed") != "cancelled"
+
+
+def _dated(query, column, start_date, end_date):
+    """Keep the rows whose UTC stamp falls on these days in India."""
+    return _in_range(query, column + IST_AHEAD, start_date, end_date)
 
 
 def _credit_notes(uow, start_date, end_date):
@@ -39,14 +45,7 @@ def _credit_notes(uow, start_date, end_date):
         .join(Sale, Sale.id == SaleReturn.sale_id)
         .filter(_counted())
     )
-    if start_date:
-        query = query.filter(
-            SaleReturn.created_at >= datetime.combine(start_date, datetime.min.time())
-        )
-    if end_date:
-        query = query.filter(
-            SaleReturn.created_at <= datetime.combine(end_date, datetime.max.time())
-        )
+    query = _dated(query, SaleReturn.created_at, start_date, end_date)
     refunded, cgst, sgst = query.one()
     return Decimal(str(refunded)), Decimal(str(cgst)), Decimal(str(sgst))
 
@@ -74,14 +73,7 @@ def get_sales_analytics(
         func.sum(Sale.discount).label("total_discount"),
     ).filter(_counted())
 
-    if start_date:
-        query = query.filter(
-            Sale.created_at >= datetime.combine(start_date, datetime.min.time())
-        )
-    if end_date:
-        query = query.filter(
-            Sale.created_at <= datetime.combine(end_date, datetime.max.time())
-        )
+    query = _dated(query, Sale.created_at, start_date, end_date)
 
     result = query.first()
 
@@ -191,14 +183,7 @@ def get_profit_loss(
     rev_query = (
         uow.session.query(func.sum(SaleItem.total_price)).join(Sale).filter(_counted())
     )
-    if start_date:
-        rev_query = rev_query.filter(
-            Sale.created_at >= datetime.combine(start_date, datetime.min.time())
-        )
-    if end_date:
-        rev_query = rev_query.filter(
-            Sale.created_at <= datetime.combine(end_date, datetime.max.time())
-        )
+    rev_query = _dated(rev_query, Sale.created_at, start_date, end_date)
 
     total_rev = rev_query.scalar() or 0.0
 
@@ -207,14 +192,7 @@ def get_profit_loss(
         func.sum(SaleItem.quantity * Item.production_cost)
     ).join(Item, SaleItem.item_id == Item.id)
     cost_query = cost_query.join(Sale, SaleItem.sale_id == Sale.id).filter(_counted())
-    if start_date:
-        cost_query = cost_query.filter(
-            Sale.created_at >= datetime.combine(start_date, datetime.min.time())
-        )
-    if end_date:
-        cost_query = cost_query.filter(
-            Sale.created_at <= datetime.combine(end_date, datetime.max.time())
-        )
+    cost_query = _dated(cost_query, Sale.created_at, start_date, end_date)
 
     total_cost = cost_query.scalar() or 0.0
 
@@ -262,14 +240,7 @@ def get_gst_summary(
     )
 
     query = query.join(Sale).filter(_counted())
-    if start_date:
-        query = query.filter(
-            Sale.created_at >= datetime.combine(start_date, datetime.min.time())
-        )
-    if end_date:
-        query = query.filter(
-            Sale.created_at <= datetime.combine(end_date, datetime.max.time())
-        )
+    query = _dated(query, Sale.created_at, start_date, end_date)
 
     res = query.first()
 
@@ -310,10 +281,7 @@ def export_sales_to_excel(
     query = (
         uow.session.query(Sale).options(joinedload(Sale.customer)).filter(_counted())
     )
-    if start_date:
-        query = query.filter(func.date(Sale.created_at) >= start_date)
-    if end_date:
-        query = query.filter(func.date(Sale.created_at) <= end_date)
+    query = _dated(query, Sale.created_at, start_date, end_date)
 
     sales = query.all()
 
@@ -322,7 +290,7 @@ def export_sales_to_excel(
         data.append(
             {
                 "Invoice No": s.invoice_number,
-                "Date": s.created_at.strftime("%Y-%m-%d"),
+                "Date": (s.created_at + IST_AHEAD).strftime("%Y-%m-%d"),
                 "Customer": s.customer.name if s.customer else "Walk-in",
                 "Taxable Value": float(s.total_amount - s.tax_total),
                 "CGST": float(s.tax_total / 2),

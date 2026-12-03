@@ -1,5 +1,3 @@
-from datetime import date
-
 from fastapi import APIRouter, Depends
 from sqlalchemy import case, func
 
@@ -9,7 +7,7 @@ from app.models.attendance import Attendance
 from app.models.item import Item
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
-from app.services import analytics_service
+from app.services import analytics_service, profit_service
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -33,7 +31,7 @@ def get_dashboard_summary(
     Returns:
         dict: Summary statistics for the dashboard.
     """
-    today = date.today()
+    today = profit_service.india_today()
 
     sales = analytics_service.get_sales_analytics(uow, today, today)
 

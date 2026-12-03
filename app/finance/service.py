@@ -40,13 +40,14 @@ from app.finance.schemas import (
     TrialBalanceRow,
 )
 from app.services import audit
+from app.services.profit_service import india_today
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
 
 
 def _today() -> date:
-    return date.today()
+    return india_today()
 
 
 def _now() -> datetime:

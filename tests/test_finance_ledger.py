@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from app.finance import service
 from app.finance.models import FinanceAccount, FinanceEntry, FinanceLine
 from app.models.audit_log import AuditLog
+from app.services.profit_service import india_today
 
 
 def day(n, month=3, d=15):
@@ -513,11 +514,11 @@ def test_one_entry_can_have_many_lines_and_a_place(client_as, db):
 def test_reversing_an_entry_posts_its_mirror_and_leaves_the_original(client_as, db):
     owner, _ = client_as("owner")
     when = day(13)
-    before, _ = rows(owner, date.today())
+    before, _ = rows(owner, india_today())
     original = journal(
         owner, when, [("5100", "800", None), ("1000", None, "800")], "Paid wages"
     ).json()
-    mid, _ = rows(owner, date.today())
+    mid, _ = rows(owner, india_today())
     assert Decimal(mid["5100"]["balance"]) - Decimal(before["5100"]["balance"]) == 800
 
     r = owner.post(
@@ -527,7 +528,8 @@ def test_reversing_an_entry_posts_its_mirror_and_leaves_the_original(client_as, 
     rev = r.json()
     assert rev["kind"] == "reversal" and rev["reverses_id"] == original["id"]
     assert (
-        rev["entry_date"] == date.today().isoformat() and "Entered twice" in rev["memo"]
+        rev["entry_date"] == india_today().isoformat()
+        and "Entered twice" in rev["memo"]
     )
     swapped = {
         ln["account"]: (Decimal(ln["debit"]), Decimal(ln["credit"]))
@@ -535,7 +537,7 @@ def test_reversing_an_entry_posts_its_mirror_and_leaves_the_original(client_as, 
     }
     assert swapped == {"5100": (0, 800), "1000": (800, 0)}
 
-    after, _ = rows(owner, date.today())
+    after, _ = rows(owner, india_today())
     assert Decimal(after["5100"]["balance"]) == Decimal(
         before["5100"]["balance"]
     )  # back to where it was
@@ -580,7 +582,7 @@ def test_the_trial_balance_adds_up_whatever_is_in_the_books(client_as):
     journal(
         owner, day(15), [("5000", "900", None), ("2000", None, "900")], "Teak bought"
     )
-    _, body = rows(owner, date.today())
+    _, body = rows(owner, india_today())
     assert body["balanced"] is True
     assert body["debit_balance_total"] == body["credit_balance_total"]
     codes = [r["code"] for r in body["rows"]]
@@ -681,7 +683,7 @@ def test_closing_the_books_blocks_posting_and_reopening_allows_it(client_as, db)
     )
     rev = owner.post(f"/finance/entries/{old['id']}/reverse", json={"reason": "wrong"})
     assert (
-        rev.status_code == 201 and rev.json()["entry_date"] == date.today().isoformat()
+        rev.status_code == 201 and rev.json()["entry_date"] == india_today().isoformat()
     )  # not inside April
     backdated = owner.post(
         f"/finance/entries/{old['id']}/reverse", json={"reason": "again"}

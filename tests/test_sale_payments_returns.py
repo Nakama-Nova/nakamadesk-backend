@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app.models.item import Item
 from app.services.invoice_service import generate_credit_note_number
+from app.services.profit_service import india_today
 
 
 def D(value) -> Decimal:
@@ -416,7 +417,7 @@ def test_credit_note_pdf(auth_client):
 
 
 def test_reports_subtract_credit_notes(auth_client):
-    today = date.today().isoformat()
+    today = india_today().isoformat()
     params = {"start_date": today, "end_date": today}
     gst0 = auth_client.get("/reports/gst-summary", params=params).json()
     sales0 = auth_client.get("/reports/sales", params=params).json()

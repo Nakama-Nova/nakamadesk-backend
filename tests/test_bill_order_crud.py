@@ -7,13 +7,13 @@ payment is voided, not erased.
 """
 
 import uuid
-from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from app.models.inventory_movement import InventoryMovement
 from app.models.order_payment import OrderPayment
+from app.services.profit_service import india_today
 from tests.test_order_invoice import bill, catalogue_order, confirm, new_item, stock
 from tests.test_order_processing import new_customer, new_order, pay
 
@@ -45,7 +45,7 @@ def movements(db, sale_id):
 
 
 def revenue_today(client, h):
-    today = date.today()
+    today = india_today()
     r = client.get(f"/reports/sales?start_date={today}&end_date={today}", headers=h)
     assert r.status_code == 200, r.text
     return D(str(r.json()["total_revenue"]))
@@ -315,7 +315,7 @@ def ledger_net(db, code):
     from app.finance import service
 
     service.ensure_chart(db)
-    today = date.today()
+    today = india_today()
     led = service.ledger(db, code, today, today)
     return led.closing_balance - led.opening_balance
 
@@ -324,7 +324,7 @@ def sync_today(db):
     from app.finance import projector, service
 
     service.ensure_chart(db)
-    return projector.project(db, date_from=date.today(), date_to=date.today())
+    return projector.project(db, date_from=india_today(), date_to=india_today())
 
 
 def test_the_ledger_takes_a_deleted_bill_out_on_the_next_sync(client, people, db):
@@ -350,7 +350,8 @@ def test_the_ledger_takes_a_voided_order_payment_out_on_the_next_sync(
 ):
     h = people["owner"]["h"]
     order = new_order(client, h, new_customer(client, h), estimate=10000)
-    p = pay(client, h, order, 2500, method="cash").json()["payments"][0]
+    day = str(india_today())
+    p = pay(client, h, order, 2500, method="cash", paid_on=day).json()["payments"][0]
     sync_today(db)
     advances, cash = ledger_net(db, "2100"), ledger_net(db, "1000")
 
