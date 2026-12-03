@@ -22,6 +22,7 @@ from app.models.payroll import PayrollPayment, WorkEntry, WorkerAdvance
 from app.models.user import User
 from app.schemas.money import AdvanceCreate, PayRequest, WorkEntryCreate
 from app.services import wage_service
+from app.utils.paging import Page
 
 CENT = Decimal("0.01")
 MAX_AMOUNT = Decimal("9999999999.99")  # what Numeric(12, 2) can hold
@@ -221,14 +222,20 @@ def delete_work_entry(db: Session, entry_id: UUID) -> None:
 
 
 def list_work_entries(
-    db: Session, user_id: Optional[UUID], status: Optional[str]
+    db: Session,
+    user_id: Optional[UUID],
+    status: Optional[str],
+    page: Optional[Page] = None,
 ) -> List[WorkEntry]:
     query = db.query(WorkEntry)
     if user_id:
         query = query.filter(WorkEntry.user_id == user_id)
     if status:
         query = query.filter(WorkEntry.status == status)
-    return query.order_by(WorkEntry.work_date.desc(), WorkEntry.created_at.desc()).all()
+    query = query.order_by(
+        WorkEntry.work_date.desc(), WorkEntry.created_at.desc(), WorkEntry.id
+    )
+    return (page.apply(query) if page else query).all()
 
 
 def add_advance(db: Session, actor: User, data: AdvanceCreate) -> WorkerAdvance:
@@ -368,6 +375,7 @@ def list_payments(
     start: Optional[date] = None,
     end: Optional[date] = None,
     limit: int = 200,
+    offset: int = 0,
 ) -> List[PayrollPayment]:
     query = db.query(PayrollPayment)
     if user_id:
@@ -377,7 +385,12 @@ def list_payments(
     if end:
         query = query.filter(PayrollPayment.paid_on <= end)
     return (
-        query.order_by(PayrollPayment.paid_on.desc(), PayrollPayment.created_at.desc())
+        query.order_by(
+            PayrollPayment.paid_on.desc(),
+            PayrollPayment.created_at.desc(),
+            PayrollPayment.id,
+        )
+        .offset(offset)
         .limit(limit)
         .all()
     )

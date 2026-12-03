@@ -160,15 +160,16 @@ def put_back(db: Session, sale) -> None:
         item.weight_kg = None
 
 
-def for_sale(db: Session, q: str = None) -> list:
+def for_sale(db: Session, q: str = None, scope=None) -> list:
     """Unsold recovered items, newest first, for the counter's picker."""
-    rows = (
+    query = (
         db.query(DemoRecovered, DemoBuilding.code)
         .join(DemoBuilding, DemoBuilding.id == DemoRecovered.building_id)
         .filter(DemoRecovered.state.in_(UNSOLD))
-        .order_by(DemoRecovered.created_at.desc())
-        .all()
     )
+    if scope:
+        query = scope(query)
+    rows = query.order_by(DemoRecovered.created_at.desc(), DemoRecovered.id).all()
     needle = (q or "").strip().lower()
     out = []
     for item, code in rows:

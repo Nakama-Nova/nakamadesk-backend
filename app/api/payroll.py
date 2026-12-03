@@ -23,6 +23,7 @@ from app.schemas.money import (
     WorkEntryResponse,
 )
 from app.services import letter_pdf_service, letter_service, payroll_service
+from app.utils.paging import Page
 
 router = APIRouter(prefix="/payroll", tags=["Payroll"])
 
@@ -60,12 +61,13 @@ def add_work_entry(
 def list_work_entries(
     user_id: Optional[UUID] = Query(None),
     status: Optional[str] = Query(None, pattern="^(pending|paid)$"),
+    page: Page = Depends(),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if not iam.allowed(db, current_user, READ_ALL):
         user_id = current_user.id  # everyone else sees only their own
-    return payroll_service.list_work_entries(db, user_id, status)
+    return payroll_service.list_work_entries(db, user_id, status, page)
 
 
 @router.delete("/work-entries/{entry_id}", status_code=204)
@@ -117,12 +119,16 @@ def list_payments(
     user_id: Optional[UUID] = Query(None),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if not iam.allowed(db, current_user, READ_ALL):
         user_id = current_user.id
-    return payroll_service.list_payments(db, user_id, start_date, end_date)
+    return payroll_service.list_payments(
+        db, user_id, start_date, end_date, limit, offset
+    )
 
 
 @router.get("/payments/{payment_id}/payslip.pdf")

@@ -39,11 +39,13 @@ def review_page():
 @router.get("", response_model=List[CommentOut])
 def list_comments(
     status: Optional[str] = Query("pending", pattern="^(pending|approved|hidden|all)$"),
+    limit: int = Query(200, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     current_user: User = Depends(require("comments:comment:review")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """Comments by status (default: waiting for a decision), newest first."""
-    return comment_service.list_for_staff(uow, status)
+    return comment_service.list_for_staff(uow, status, limit, offset)
 
 
 @router.patch("/{comment_id}", response_model=CommentOut)

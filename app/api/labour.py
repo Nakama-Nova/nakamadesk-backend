@@ -257,6 +257,7 @@ def pay(
 def payments(
     place_id: Optional[UUID] = None,
     limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     acc: Access = Depends(require_place(READ)),
     db: Session = Depends(get_db),
 ):
@@ -265,7 +266,9 @@ def payments(
         q = q.filter(CasualPayment.place_id == place_id)
     return [
         _payment_out(db, p)
-        for p in q.order_by(CasualPayment.created_at.desc()).limit(limit)
+        for p in q.order_by(CasualPayment.created_at.desc(), CasualPayment.id)
+        .offset(offset)
+        .limit(limit)
     ]
 
 

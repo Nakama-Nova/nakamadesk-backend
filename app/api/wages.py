@@ -10,6 +10,7 @@ from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.wage import WagePaymentRequest, WageResponse
 from app.services import workforce_service
+from app.utils.paging import Page
 
 router = APIRouter(prefix="/wages", tags=["Workforce"])
 
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/wages", tags=["Workforce"])
 @router.get("/pending", response_model=List[WageResponse])
 def list_pending_wages(
     user_id: Optional[UUID] = None,
+    page: Page = Depends(),
     current_user: User = Depends(get_current_user),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
@@ -37,7 +39,7 @@ def list_pending_wages(
     if not iam.allowed(uow.session, current_user, "payroll:records:read_all"):
         user_id = current_user.id
 
-    return workforce_service.get_pending_wages(uow, user_id)
+    return workforce_service.get_pending_wages(uow, user_id, page)
 
 
 @router.post("/pay", response_model=List[WageResponse])

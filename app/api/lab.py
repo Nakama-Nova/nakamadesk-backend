@@ -75,6 +75,7 @@ from app.services import (
     media_service,
 )
 from app.services.object_store import S3Store, get_store_or_none
+from app.utils.paging import Page
 
 RESTORE = "restoration:project:access"  # owner and artisans, by default
 
@@ -314,19 +315,21 @@ def _solved(uow: AbstractUnitOfWork, item: Item, **size) -> dict:
 # ------------------------------------------------------------------ read (everyone in the workshop)
 @router.get("/items", response_model=List[LabItem])
 def list_furniture(
-    user: User = Depends(get_lab_user), uow: AbstractUnitOfWork = Depends(get_uow)
+    page: Page = Depends(),
+    user: User = Depends(get_lab_user),
+    uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     counts = dict(
         uow.session.query(FurniturePart.item_id, func.count(FurniturePart.id))
         .group_by(FurniturePart.item_id)
         .all()
     )
-    items = (
+    query = (
         uow.session.query(Item)
         .filter(Item.is_furniture.is_(True), Item.is_active.is_(True))
-        .order_by(Item.name)
-        .all()
+        .order_by(Item.name, Item.id)
     )
+    items = page.apply(query).all()
     return [
         LabItem(
             id=i.id,

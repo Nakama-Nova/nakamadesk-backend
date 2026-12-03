@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from app.core.ratelimit import public_rate_limit
 from app.db.deps import get_current_user, get_uow
+from app.iam import service as iam
 from app.iam.service import require
 from app.models.product_asset import ProductAsset
 from app.models.user import User
@@ -117,7 +118,11 @@ def download_asset(
     uow: AbstractUnitOfWork = Depends(get_uow),
     store: Optional[S3Store] = Depends(get_store_or_none),
 ):
-    """Staff download: a 15-minute signed link to the private store (or the public file)."""
+    """
+    Staff download: a 15-minute signed link to the private store (or the public file).
+    A private file asks what the file list asks: assets:file:read, and without
+    assets:file:read_all only a sculpture's.
+    """
     asset = (
         uow.session.query(ProductAsset)
         .filter(ProductAsset.id == asset_id, ProductAsset.item_id == item_id)
@@ -127,6 +132,15 @@ def download_asset(
         raise HTTPException(status_code=404, detail="Asset not found")
     if asset.storage in media_service.MEDIA_STORAGES:
         return RedirectResponse(media_service.url(asset.storage_key))
+    if not iam.allowed(uow.session, current_user, "assets:file:read"):
+        raise HTTPException(
+            status_code=403,
+            detail="Operation not permitted. Missing permission: assets:file:read",
+        )
+    if not iam.allowed(uow.session, current_user, "assets:file:read_all"):
+        item = uow.items.get_by_id(item_id)
+        if not item or item.item_type != "sculpture":
+            raise HTTPException(status_code=404, detail="Asset not found")
     name = f"{asset.kind}{Path(asset.storage_key).suffix}"
     if store is None:
         raise HTTPException(status_code=503, detail="File storage is not set up yet")

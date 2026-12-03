@@ -83,6 +83,7 @@ LEGACY_SALES = {
             "sales:customer:delete",
             "purchases:purchase:create",
             "purchases:purchase:confirm",
+            "purchases:purchase:cancel",
         )
     },
     "sales:sale:delete": {"owner"},
@@ -106,6 +107,7 @@ LEGACY_FLOOR = {
             "production:job:create",
             "production:job:assign",
             "production:job:run",
+            "production:job:cancel",
             "items:cost:read",
             "items:item:write",
             "items:stock:adjust",
@@ -142,6 +144,7 @@ LEGACY_LAB = {
     "lab:part:edit": OM,
     "restoration:project:access": {"owner", "artisan"},
     "restoration:cost:read": {"owner"},
+    "restoration:project:delete": {"owner"},
     "scans:job:work": OM | {"artisan"},
     "scans:job:process": OM,
     "expenses:expense:write": OM,
@@ -486,6 +489,7 @@ DEMOLITION_TABLE = {
         "demolition:building:read",
         "demolition:building:write",
         "demolition:money:write",
+        "demolition:building:delete",
     )
 }
 

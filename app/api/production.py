@@ -21,6 +21,7 @@ from app.db.deps import get_uow
 from app.iam.service import require
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
+from app.schemas.cancel import CancelRequest
 from app.schemas.production import (
     ProductionJobCreate,
     ProductionJobResponse,
@@ -273,3 +274,14 @@ def complete_production_job(
         produced_quantity=body.produced_quantity,
         completed_by=current_user.id,
     )
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=ProductionJobResponse)
+def cancel_production_job(
+    job_id: UUID,
+    body: CancelRequest,
+    current_user: User = Depends(require("production:job:cancel")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Cancel a job that is not finished. Material it had taken goes back into stock."""
+    return production_service.cancel_job(uow, job_id, body.reason, current_user.id)

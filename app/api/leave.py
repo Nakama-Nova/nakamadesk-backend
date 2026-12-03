@@ -23,6 +23,7 @@ from app.schemas.hr import (
     LeaveTypeUpdate,
 )
 from app.services import leave_service
+from app.utils.paging import Page
 
 router = APIRouter(prefix="/leave", tags=["Leave"])
 
@@ -95,6 +96,7 @@ def list_requests(
     user_id: Optional[UUID] = Query(None),
     from_: Optional[date] = Query(None, alias="from"),
     to: Optional[date] = Query(None),
+    page: Page = Depends(),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -103,7 +105,7 @@ def list_requests(
         ids = [user_id] if user_id else None
     else:
         ids = [current_user.id]
-    return leave_service.list_requests(db, ids, status, from_, to)
+    return leave_service.list_requests(db, ids, status, from_, to, page)
 
 
 @router.post("/requests/{request_id}/approve", response_model=LeaveRequestResponse)

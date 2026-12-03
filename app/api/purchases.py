@@ -19,6 +19,7 @@ from app.db.deps import get_uow
 from app.iam.service import require
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
+from app.schemas.cancel import CancelRequest
 from app.schemas.purchase import PurchaseCreate, PurchaseResponse
 from app.services import purchase_service
 
@@ -142,3 +143,14 @@ def confirm_purchase(
     return purchase_service.confirm_purchase(
         uow, purchase_id, confirmed_by=current_user.id, location_id=location_id
     )
+
+
+@router.post("/{purchase_id}/cancel", response_model=PurchaseResponse)
+def cancel_purchase(
+    purchase_id: UUID,
+    body: CancelRequest,
+    current_user: User = Depends(require("purchases:purchase:cancel")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Cancel a purchase that has not been confirmed. Nothing is deleted."""
+    return purchase_service.cancel_purchase(uow, purchase_id, body.reason)

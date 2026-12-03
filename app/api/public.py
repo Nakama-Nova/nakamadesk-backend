@@ -149,9 +149,15 @@ def hit(body: HitIn, request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/comments", response_model=List[PublicComment])
-def comments(uow: AbstractUnitOfWork = Depends(get_uow)):
+def comments(
+    limit: int = Query(
+        comment_service.PUBLIC_LIMIT, ge=1, le=comment_service.PUBLIC_LIMIT
+    ),
+    offset: int = Query(0, ge=0),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
     """What customers said, only the ones staff approved."""
-    return comment_service.list_public(uow)
+    return comment_service.list_public(uow, limit, offset)
 
 
 @router.post(

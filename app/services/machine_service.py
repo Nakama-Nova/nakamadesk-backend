@@ -195,6 +195,23 @@ def add_maintenance(
     return row
 
 
+def edit_maintenance(
+    session: Session, machine_id: UUID, entry_id: UUID, data: MaintenanceIn
+) -> MachineMaintenance:
+    row = session.get(MachineMaintenance, entry_id)
+    if row is None or row.machine_id != machine_id:
+        raise HTTPException(status_code=404, detail="Maintenance entry not found")
+    if data.performed_on > date.today():
+        raise HTTPException(
+            status_code=400, detail="Record maintenance after it has been done"
+        )
+    for key, value in data.model_dump().items():
+        setattr(row, key, value)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
 def list_maintenance(
     session: Session, machine_id: UUID, limit: int, offset: int
 ) -> List[MachineMaintenance]:
