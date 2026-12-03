@@ -181,6 +181,61 @@ def test_payments_so_far_show_on_the_bill_and_follow_later_ones(
     assert again["payment_status"] == "paid" and again["payment_method"] == "cash"
 
 
+def money(sale):
+    return D(sale["amount_paid"]), D(sale["balance_due"])
+
+
+def test_a_bill_made_from_an_order_shows_the_money_already_received(client, people):
+    h = people["owner"]["h"]
+    order = confirm(
+        client,
+        h,
+        new_order(client, h, customer=new_customer(client, h), estimate=18500),
+    )
+    taken = pay(client, h, order, 5000)
+    assert taken.status_code == 201, taken.text
+    sale = bill(client, h, order).json()
+    assert sale["payment_status"] == "partial"
+    assert money(sale) == (D("5000"), D("13500"))
+    # the money stays on the order: no second copy on the bill for the till to count
+    assert sale["payments"] == []
+
+    # later payments and corrections on the order show on the bill, listed or opened
+    assert pay(client, h, order, 13500).status_code == 201
+    mine = {"customer_id": sale["customer_id"]}
+    [listed] = client.get("/sales/", headers=h, params=mine).json()
+    assert money(listed) == (D("18500"), 0)
+    last = client.get(f"/orders/{order['id']}", headers=h).json()["payments"][-1]
+    r = client.post(
+        f"/orders/{order['id']}/payments/{last['id']}/void",
+        headers=h,
+        json={"reason": "wrong entry"},
+    )
+    assert r.status_code == 200, r.text
+    again = client.get(f"/sales/{sale['id']}", headers=h).json()
+    assert money(again) == (D("5000"), D("13500"))
+
+
+def test_a_cancelled_order_bill_leaves_the_money_to_the_bill_that_replaces_it(
+    client, people
+):
+    h = people["owner"]["h"]
+    order = confirm(
+        client, h, new_order(client, h, customer=new_customer(client, h), estimate=800)
+    )
+    assert pay(client, h, order, 800).status_code == 201
+    first = bill(client, h, order).json()
+    r = client.delete(
+        f"/sales/{first['id']}", headers=h, params={"reason": "wrong bill"}
+    )
+    assert r.status_code == 200, r.text
+    assert D(r.json()["amount_paid"]) == 0  # counted once, not on both bills
+    second = bill(client, h, order).json()
+    assert second["id"] != first["id"] and money(second) == (D("800"), 0)
+    old = client.get(f"/sales/{first['id']}", headers=h).json()
+    assert D(old["amount_paid"]) == 0
+
+
 def test_an_unpaid_order_is_billed_as_pending(client, people):
     h = people["owner"]["h"]
     order = confirm(
