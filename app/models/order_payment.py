@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column,
@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
 from app.db.base import Base
+from app.models.sale_payment import paid_today
 
 
 class OrderPayment(Base):
@@ -42,7 +43,7 @@ class OrderPayment(Base):
     method = Column(String, nullable=False, default="cash", server_default="cash")
     reference = Column(String, nullable=True)  # UPI id, cheque number...
     note = Column(String, nullable=True)
-    paid_on = Column(Date, nullable=False, default=date.today)
+    paid_on = Column(Date, nullable=False, default=paid_today)
     created_by = Column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

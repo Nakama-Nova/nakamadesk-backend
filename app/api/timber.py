@@ -30,6 +30,7 @@ from app.schemas.timber import (
     TakeIn,
 )
 from app.services import timber_service as svc
+from app.services.profit_service import india_today
 
 router = APIRouter(prefix="/timber", tags=["Timber depot"])
 
@@ -174,7 +175,7 @@ def receive_lot(
     """Book a lot into the yard: its measurements give the cft; the ledger starts with 'receive'."""
     acc.check(body.place_id)
     data = body.model_dump(exclude_none=True)
-    data.setdefault("received_on", date.today())
+    data.setdefault("received_on", india_today())
     return _out(db, svc.receive(db, data, acc.user.id), True)
 
 
@@ -330,6 +331,6 @@ def seasoning(
     lot = _lot(db, acc, lot_id, True)
     return _out(
         db,
-        svc.set_seasoning(db, lot, body.state, body.on or date.today(), acc.user.id),
+        svc.set_seasoning(db, lot, body.state, body.on or india_today(), acc.user.id),
         True,
     )

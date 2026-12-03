@@ -10,7 +10,7 @@ are Day 2 and Day 3 concerns.
 """
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID, uuid4
@@ -34,6 +34,7 @@ from app.schemas.order import (
 )
 from app.services import order_email_service, reservation_service
 from app.services.order_invoice_service import payment_status as invoice_status
+from app.services.profit_service import india_today
 
 logger = logging.getLogger(__name__)
 
@@ -358,7 +359,7 @@ def add_payment(
                 method=data.method,
                 reference=data.reference,
                 note=data.note,
-                paid_on=data.paid_on or date.today(),
+                paid_on=data.paid_on or india_today(),
                 created_by=user_id,
             )
         )

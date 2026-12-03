@@ -1,7 +1,7 @@
 import logging
 import time
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Dict, List, Optional, Tuple
 from uuid import UUID
@@ -30,7 +30,7 @@ from app.services import (
     timber_sale_service,
 )
 from app.services.invoice_service import generate_invoice_number
-from app.services.profit_service import IST_AHEAD
+from app.services.profit_service import IST_AHEAD, india_today
 from app.utils.money import to_decimal
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ def _first_payments(sale: Sale, sale_data: SaleCreate, user_id: UUID) -> None:
             method=method,
             reference=reference,
             note=note,
-            paid_on=date.today(),
+            paid_on=india_today(),
             created_by=user_id,
         )
         for amount, method, reference, note in rows
@@ -596,7 +596,7 @@ def add_payment(
                 method=data.method,
                 reference=data.reference,
                 note=data.note,
-                paid_on=data.paid_on or date.today(),
+                paid_on=data.paid_on or india_today(),
                 created_by=user_id,
             )
         )
