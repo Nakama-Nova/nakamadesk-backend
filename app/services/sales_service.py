@@ -22,6 +22,7 @@ from app.repositories.base import AbstractUnitOfWork
 from app.schemas.sale import SaleCreate, SalePaymentCreate
 from app.services import (
     audit,
+    demo_sale_service,
     inventory_service,
     owner_alerts,
     reservation_service,
@@ -128,8 +129,9 @@ def build_sale(
     # retry can never double-count.
     item_requests: Dict[UUID, int] = {}
     timber_lines = [ln for ln in sale_data.items if ln.timber_lot_id]
+    demo_lines = [ln for ln in sale_data.items if ln.demo_item_id]
     for item_data in sale_data.items:
-        if item_data.timber_lot_id:
+        if item_data.timber_lot_id or item_data.demo_item_id:
             continue
         if item_data.quantity <= 0:
             raise HTTPException(
@@ -215,6 +217,14 @@ def build_sale(
     for data in timber_lines:  # timber: pieces off a lot, billed by its unit
         sale_item, base, tax = timber_sale_service.build_line(
             uow.session, data, location_id, current_user_id, new_sale.id
+        )
+        sub_total += base
+        tax_total += tax
+        sale_items.append(sale_item)
+
+    for data in demo_lines:  # recovered from a demolished building
+        sale_item, base, tax = demo_sale_service.build_line(
+            uow.session, data, current_user_id, new_sale.id, new_sale.invoice_number
         )
         sub_total += base
         tax_total += tax
@@ -457,6 +467,7 @@ def cancel_sale(
             )
 
         timber_sale_service.put_back(uow.session, sale, user_id)
+        demo_sale_service.put_back(uow.session, sale)
 
         was = {
             "order_status": sale.order_status,

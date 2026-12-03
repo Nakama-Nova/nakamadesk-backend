@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.activity import ActivityLog
 from app.models.attendance import Attendance
-from app.models.demolition import DemoCost, DemoPayment
+from app.models.demolition import DemoBuilding, DemoCost, DemoDue, DemoPayment
 from app.models.expense import Expense
 from app.models.labour import CasualDay, CasualPayment
 from app.models.office import OwnerMail
@@ -158,6 +158,53 @@ def _off_site(db: Session) -> None:
         )
 
 
+REMIND_DAYS = 3
+
+
+def _instalments(db: Session, today: date) -> None:
+    """One mail when an instalment comes within three days, and one when it is overdue.
+    Money paid for the contract covers the oldest instalments first."""
+    buildings = db.query(DemoBuilding).filter(DemoBuilding.status != "closed")
+    for b in buildings:
+        dues = (
+            db.query(DemoDue)
+            .filter(DemoDue.building_id == b.id)
+            .order_by(DemoDue.due_date)
+            .all()
+        )
+        if not dues:
+            continue
+        covered = (
+            db.query(func.coalesce(func.sum(DemoPayment.amount), 0))
+            .filter(
+                DemoPayment.building_id == b.id,
+                DemoPayment.purpose == "price",
+                DemoPayment.voided_at.is_(None),
+            )
+            .scalar()
+        )
+        for due in dues:
+            owed = max(due.amount - covered, 0)
+            covered = max(covered - due.amount, 0)
+            days = (due.due_date - today).days
+            if owed <= 0 or days > REMIND_DAYS:
+                continue
+            late = days < 0
+            verb = "to pay" if b.direction == "we_pay" else "to collect"
+            when = (
+                f"was due on {due.due_date:%d %b}"
+                if late
+                else f"is due on {due.due_date:%d %b}"
+            )
+            queue(
+                db,
+                "instalment",
+                f"{b.code}: Rs. {owed:.2f} {verb} {'(overdue)' if late else 'soon'}",
+                f"{b.code} {b.name}\nRs. {owed:.2f} {verb}; it {when}.\n{due.note or ''}",
+                dedupe=f"due:{due.id}:{'late' if late else 'soon'}",
+            )
+
+
 def send_pending(db: Session, limit: int = 20) -> int:
     now = datetime.now(timezone.utc)
     rows = (
@@ -191,6 +238,7 @@ def run_once(db: Session, now: datetime = None) -> None:
     now = (now or datetime.now(IST)).astimezone(IST)
     for step in (
         lambda: _off_site(db),
+        lambda: now.hour >= 8 and _instalments(db, now.date()),
         lambda: now.hour >= DIGEST_HOUR
         and queue(
             db,
