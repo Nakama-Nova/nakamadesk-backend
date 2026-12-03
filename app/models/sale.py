@@ -67,6 +67,11 @@ class Sale(Base):
     returns = relationship(
         "SaleReturn", back_populates="sale", order_by="SaleReturn.created_at.desc()"
     )
+    # The order this bill was made from; none once the bill is cancelled.
+    # Set through Order.sale_id, never from here.
+    source_order = relationship(
+        "Order", foreign_keys="Order.sale_id", uselist=False, viewonly=True
+    )
 
     # --- money, derived from the payment rows and the credit notes -------------
 
@@ -76,9 +81,16 @@ class Sale(Base):
 
     @property
     def amount_paid(self):
-        """Sum of un-voided payments. A bill from before payment rows existed has none:
-        it counts as fully paid when it was marked paid, else nothing is known."""
+        """Sum of un-voided payments. A bill made from an order has none of its own:
+        the money is on the order (and goes with it if the bill is cancelled). A bill
+        from before payment rows existed has none either: it counts as fully paid when
+        it was marked paid, else nothing is known."""
         if not self.payments:
+            if self.order_type == "order":
+                if self.source_order is not None:
+                    return Decimal(self.source_order.advance_paid or 0)
+                if self.order_status == "cancelled":
+                    return Decimal("0.00")
             return (
                 Decimal(self.total_amount or 0)
                 if self.payment_status == "paid"

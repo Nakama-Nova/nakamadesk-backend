@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 MONEY_LOAD = (
     selectinload(Sale.payments),
     selectinload(Sale.returns).selectinload(SaleReturn.items),
+    selectinload(Sale.source_order),  # holds the money of a bill made from it
 )
 
 
