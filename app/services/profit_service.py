@@ -8,7 +8,7 @@ wages      everything paid to staff: pay-outs (gross, before advance recovery) p
 expenses   rent, power, transport... (voided entries left out)
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Dict, List, Optional
 
@@ -27,6 +27,11 @@ from app.services.payroll_service import q
 
 ZERO = Decimal("0.00")
 IST_AHEAD = timedelta(hours=5, minutes=30)  # bills are stamped in UTC
+
+
+def india_today() -> date:
+    """Today in India, whatever clock the server keeps."""
+    return (datetime.now(timezone.utc) + IST_AHEAD).date()
 
 
 def _in_range(query, column, start: Optional[date], end: Optional[date]):

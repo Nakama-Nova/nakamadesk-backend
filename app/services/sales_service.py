@@ -30,6 +30,7 @@ from app.services import (
     timber_sale_service,
 )
 from app.services.invoice_service import generate_invoice_number
+from app.services.profit_service import IST_AHEAD
 from app.utils.money import to_decimal
 
 logger = logging.getLogger(__name__)
@@ -364,7 +365,8 @@ def get_all_sales(
 
         try:
             target_date = datetime.strptime(date, "%Y-%m-%d").date()
-            query = query.filter(func.date(Sale.created_at) == target_date)
+            # the stamp is UTC; the day asked for is the day in India
+            query = query.filter(func.date(Sale.created_at + IST_AHEAD) == target_date)
         except ValueError:
             pass
 

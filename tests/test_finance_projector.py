@@ -20,6 +20,7 @@ from app.models.order import Order
 from app.models.order_payment import OrderPayment
 from app.models.plant_unit import PlantUnit
 from app.models.sale import Sale
+from app.services.profit_service import india_today
 
 D = Decimal
 
@@ -387,7 +388,7 @@ def test_changing_a_sale_in_a_closed_month_reverses_today_and_does_not_repost(db
         "cannot_post"
     ]
     reversal = [e for e in entries_of(db, "sale", sale.id) if e.kind == "reversal"][0]
-    assert reversal.entry_date == date.today()  # the closed month was left alone
+    assert reversal.entry_date == india_today()  # the closed month was left alone
 
 
 # ============================================================== the shadow-month check

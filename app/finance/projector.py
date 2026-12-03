@@ -54,6 +54,7 @@ from app.models.order_payment import OrderPayment
 from app.models.payroll import PayrollPayment, WorkerAdvance
 from app.models.purchase import Purchase
 from app.models.sale import Sale
+from app.services.profit_service import IST_AHEAD
 
 ZERO = Decimal("0.00")
 CASH, BANK, CLEARING = "1000", "1010", "1090"
@@ -75,6 +76,9 @@ class Plan:
     lines: List[dict]
     fingerprint: str
     exceptions: List[str] = field(default_factory=list)
+    # a bill made after midnight in India: the fingerprint it had when the ledger still
+    # posted it on the day of its UTC stamp
+    utc_day_fingerprint: Optional[str] = None
 
 
 @dataclass
@@ -99,6 +103,11 @@ def _utc_naive(value: datetime) -> datetime:
     if value.tzinfo is not None:
         return value.astimezone(timezone.utc).replace(tzinfo=None)
     return value
+
+
+def _bill_day(created_at: datetime) -> date:
+    """The day in India a bill was made; its stamp is UTC."""
+    return (_utc_naive(created_at) + IST_AHEAD).date()
 
 
 def _money(value) -> Decimal:
@@ -130,7 +139,7 @@ def plan_sale(sale: Sale, order: Optional[Order], deposits: Decimal) -> Optional
     if total <= 0:
         return None
     net = total - tax
-    when = _utc_naive(sale.created_at).date()
+    when = _bill_day(sale.created_at)
     exceptions: List[str] = []
     customer = str(sale.customer_id) if sale.customer_id else None
 
@@ -184,26 +193,31 @@ def plan_sale(sale: Sale, order: Optional[Order], deposits: Decimal) -> Optional
     lines = debits + credits
     for ln in lines:
         ln["location_id"] = sale.location_id
+    parts = [
+        str(sale.id),
+        total,
+        tax,
+        sale.order_status,
+        sale.payment_status,
+        sale.payment_method,
+        str(sale.created_at),
+        str(sale.location_id),
+        sale.order_type,
+        str(order.id) if order else None,
+        [d["debit"] for d in debits],
+        [x["account"] for x in lines],
+    ]
+    # the day is part of the fingerprint only where it differs from the stamp's, so
+    # that daytime bills are not all posted again
+    moved = when != _utc_naive(sale.created_at).date()
     return Plan(
         source_type="sale",
         source_id=str(sale.id),
         entry_date=when,
         memo=f"Sale {sale.invoice_number or sale.id}",
         lines=lines,
-        fingerprint=_fingerprint(
-            str(sale.id),
-            total,
-            tax,
-            sale.order_status,
-            sale.payment_status,
-            sale.payment_method,
-            str(sale.created_at),
-            str(sale.location_id),
-            sale.order_type,
-            str(order.id) if order else None,
-            [d["debit"] for d in debits],
-            [x["account"] for x in lines],
-        ),
+        fingerprint=_fingerprint(*parts, str(when)) if moved else _fingerprint(*parts),
+        utc_day_fingerprint=_fingerprint(*parts) if moved else None,
         exceptions=exceptions,
     )
 
@@ -540,6 +554,18 @@ def _reverse_live(
                 raise
 
 
+def _as_posted(live: FinanceEntry, plan: Plan, closed: Optional[date]) -> bool:
+    """Whether the live posting can stay. A bill posted on the day of its UTC stamp is
+    posted again on its Indian day, but closed books are left as they were filed."""
+    if live.source_fingerprint == plan.fingerprint:
+        return True
+    return (
+        live.source_fingerprint == plan.utc_day_fingerprint
+        and closed is not None
+        and live.entry_date <= closed
+    )
+
+
 def _apply(
     session: Session,
     source_type: str,
@@ -549,6 +575,7 @@ def _apply(
     dry_run: bool,
 ):
     live = _live_postings(session, source_type, list(plans))
+    closed = service.closed_through(session)
     for source_id, plan in plans.items():
         current = live.get(source_id)
         if plan is not None and not plan.lines:  # nothing to post, only to report
@@ -565,7 +592,7 @@ def _apply(
             continue
         for code in plan.exceptions:
             result.problems.append(Problem(source_type, source_id, code, plan.memo))
-        if current is not None and current.source_fingerprint == plan.fingerprint:
+        if current is not None and _as_posted(current, plan, closed):
             result.unchanged += 1
             continue
         if dry_run:
@@ -632,7 +659,9 @@ def _window(query, column, date_from, date_to):
 
 
 def _sales(session, result, user_id, date_from, date_to, dry_run):
-    sales = _window(session.query(Sale), Sale.created_at, date_from, date_to).all()
+    sales = _window(
+        session.query(Sale), Sale.created_at + IST_AHEAD, date_from, date_to
+    ).all()
     order_sales = [s.id for s in sales if s.order_type == "order"]
     orders = {
         o.sale_id: o

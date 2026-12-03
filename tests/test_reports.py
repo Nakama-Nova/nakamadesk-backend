@@ -1,6 +1,6 @@
-from datetime import date
-
 from fastapi.testclient import TestClient
+
+from app.services.profit_service import india_today
 
 
 def test_sales_and_gst_reports(auth_client: TestClient):
@@ -32,7 +32,7 @@ def test_sales_and_gst_reports(auth_client: TestClient):
 
     # 1. Sales Report validation
     sales_rep = auth_client.get(
-        f"/reports/sales?start_date={date.today()}&end_date={date.today()}"
+        f"/reports/sales?start_date={india_today()}&end_date={india_today()}"
     )
     assert sales_rep.status_code == 200
     sr_data = sales_rep.json()

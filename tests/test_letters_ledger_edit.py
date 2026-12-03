@@ -16,6 +16,7 @@ from sqlalchemy import text
 from app.finance import service
 from app.models.audit_log import AuditLog
 from app.models.letter import Letter
+from app.services.profit_service import india_today
 from tests.test_letters import (
     LINES,
     new_supplier,
@@ -297,7 +298,7 @@ def test_correcting_an_entry_in_a_closed_month_reverses_it_today(client_as, db, 
     reversal = next(
         e for e in owner.get("/finance/entries?limit=200").json() if e.get("reverses_id") == made["id"]  # fmt: skip
     )
-    assert reversal["entry_date"] == date.today().isoformat()
+    assert reversal["entry_date"] == india_today().isoformat()
     # while the new entry cannot be put inside the closed month
     inside = owner.post("/finance/journal", json=journal(day, 1)).status_code
     assert inside == 400
