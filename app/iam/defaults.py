@@ -50,6 +50,7 @@ SALES_BOSS = SALES_DESK + (
     "sales:customer:delete",
     "purchases:purchase:create",
     "purchases:purchase:confirm",
+    "purchases:purchase:cancel",
 )
 
 FLOOR_VIEW = ("items:item:read", "attendance:record:read_own")
@@ -58,6 +59,7 @@ PRODUCTION_BOSS = (
     "production:job:read",
     "production:job:assign",
     "production:job:run",
+    "production:job:cancel",
     "bom:entry:read",
     "items:item:read",
     "attendance:record:read_own",

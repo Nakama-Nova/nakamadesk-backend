@@ -19,6 +19,7 @@ from app.models.user import User
 router = APIRouter(prefix="/activity", tags=["Activity log"])
 
 IST = timezone(timedelta(hours=5, minutes=30))
+SHOWN_DAYS = 90  # older lines stay in the table; they are only not listed
 
 
 class LineOut(BaseModel):
@@ -65,8 +66,9 @@ def lines(
     _: User = Depends(require("activity:log:read")),
     db: Session = Depends(get_db),
 ):
-    """Newest first. `day` is a day in India (midnight to midnight IST); left out, all days."""
-    query = db.query(ActivityLog)
+    """The last 90 days, newest first. `day` is a day in India (midnight to midnight IST)."""
+    since = datetime.now(timezone.utc) - timedelta(days=SHOWN_DAYS)
+    query = db.query(ActivityLog).filter(ActivityLog.at >= since)
     if day:
         start = datetime(day.year, day.month, day.day, tzinfo=IST)
         query = query.filter(

@@ -20,6 +20,7 @@ from app.schemas.money import (
     ExpenseVoid,
 )
 from app.services import profit_service
+from app.utils.paging import Page
 
 router = APIRouter(prefix="/expenses", tags=["Expenses"])
 
@@ -70,6 +71,7 @@ def list_expenses(
     category: Optional[str] = Query(None),
     include_voided: bool = Query(False),
     restoration_id: Optional[UUID] = Query(None),
+    page: Page = Depends(),
     db: Session = Depends(get_db),
     current_user: User = Depends(require("expenses:expense:write")),
 ):
@@ -84,7 +86,10 @@ def list_expenses(
         query = query.filter(func.lower(Expense.category) == category.lower())
     if restoration_id:
         query = query.filter(Expense.restoration_id == restoration_id)
-    return query.order_by(Expense.spent_on.desc(), Expense.created_at.desc()).all()
+    query = query.order_by(
+        Expense.spent_on.desc(), Expense.created_at.desc(), Expense.id
+    )
+    return page.apply(query).all()
 
 
 @router.get("/summary", response_model=ExpenseSummary)

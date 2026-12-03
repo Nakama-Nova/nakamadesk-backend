@@ -204,6 +204,38 @@ def consume_raw_material(
     return material
 
 
+def return_raw_material(
+    uow: AbstractUnitOfWork,
+    material_id: UUID,
+    quantity: Decimal,
+    job_id: UUID,
+    created_by: Optional[UUID] = None,
+) -> None:
+    """Put back what a cancelled job had consumed: the mirror of consume_raw_material,
+    logged as a positive raw_consumed movement so the job nets to nothing."""
+    if not quantity or quantity <= 0:
+        return
+    material = (
+        uow.session.query(RawMaterial)
+        .filter(RawMaterial.id == material_id)
+        .with_for_update()
+        .first()
+    )
+    material.stock = (material.stock or Decimal("0")) + quantity
+    uow.session.add(
+        InventoryMovement(
+            movement_type="raw_consumed",
+            reference_type="production_job",
+            reference_id=job_id,
+            raw_material_id=material_id,
+            quantity=quantity,
+            unit_cost=material.current_price,
+            notes="Returned: production job cancelled",
+            created_by=created_by,
+        )
+    )
+
+
 def add_finished_goods(
     uow: AbstractUnitOfWork,
     item_id: UUID,

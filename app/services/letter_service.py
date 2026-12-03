@@ -4,7 +4,7 @@ the snapshot each letter is drawn from. The functions here only build and add ro
 caller commits (inside `with uow:`), so a number is used only if the letter is saved.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Dict, List, Optional
 
@@ -472,6 +472,19 @@ def issue_offer_letter(db, user, data, existing=None) -> Letter:
     )
 
 
+def void_payslips(db, user, payment_id, reason: str) -> None:
+    """The payslips of a voided pay-out no longer stand."""
+    for letter in db.query(Letter).filter(
+        Letter.kind == "payslip",
+        Letter.status == "issued",
+        Letter.payload["payment"]["id"].astext == str(payment_id),
+    ):
+        letter.status = "void"
+        letter.voided_at = datetime.now(timezone.utc)
+        letter.voided_by = user.id
+        letter.void_reason = f"Pay-out voided: {reason.strip()}"[:200]
+
+
 def issue_payslip(db, user, data, existing=None) -> Letter:
     from app.models.attendance import Attendance
     from app.models.daily_wage import DailyWage
@@ -480,6 +493,8 @@ def issue_payslip(db, user, data, existing=None) -> Letter:
     pay = db.get(PayrollPayment, data.payment_id)
     if not pay:
         raise HTTPException(status_code=404, detail="Pay-out not found")
+    if pay.voided_at:
+        raise HTTPException(status_code=409, detail="This pay-out was voided")
     if existing is None:  # one payslip a pay-out: asking again returns it
         have = (
             db.query(Letter)
@@ -496,7 +511,9 @@ def issue_payslip(db, user, data, existing=None) -> Letter:
     before = (
         db.query(func.max(PayrollPayment.through))
         .filter(
-            PayrollPayment.user_id == person.id, PayrollPayment.through < pay.through
+            PayrollPayment.user_id == person.id,
+            PayrollPayment.through < pay.through,
+            PayrollPayment.voided_at.is_(None),
         )
         .scalar()
     )

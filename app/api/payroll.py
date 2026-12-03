@@ -10,6 +10,7 @@ from app.iam import service as iam
 from app.iam.service import require
 from app.models.payroll import PayrollPayment
 from app.models.user import User
+from app.schemas.cancel import CancelRequest
 from app.schemas.hr import PayslipRequest
 from app.schemas.money import (
     AdvanceCreate,
@@ -23,6 +24,7 @@ from app.schemas.money import (
     WorkEntryResponse,
 )
 from app.services import letter_pdf_service, letter_service, payroll_service
+from app.utils.paging import Page
 
 router = APIRouter(prefix="/payroll", tags=["Payroll"])
 
@@ -60,12 +62,13 @@ def add_work_entry(
 def list_work_entries(
     user_id: Optional[UUID] = Query(None),
     status: Optional[str] = Query(None, pattern="^(pending|paid)$"),
+    page: Page = Depends(),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if not iam.allowed(db, current_user, READ_ALL):
         user_id = current_user.id  # everyone else sees only their own
-    return payroll_service.list_work_entries(db, user_id, status)
+    return payroll_service.list_work_entries(db, user_id, status, page)
 
 
 @router.delete("/work-entries/{entry_id}", status_code=204)
@@ -88,15 +91,27 @@ def add_advance(
     return payroll_service.add_advance(db, current_user, data)
 
 
+@router.post("/advances/{advance_id}/void", response_model=AdvanceResponse)
+def void_advance(
+    advance_id: UUID,
+    body: CancelRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require("payroll:advance:void")),
+):
+    """Take back an advance or repayment entered wrongly. It is kept, with the reason."""
+    return payroll_service.void_advance(db, current_user, advance_id, body.reason)
+
+
 @router.get("/advances/{user_id}", response_model=AdvanceLedger)
 def advance_ledger(
     user_id: UUID,
+    include_voided: bool = Query(False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if not iam.allowed(db, current_user, READ_ALL) and user_id != current_user.id:
         user_id = current_user.id
-    return payroll_service.advance_ledger(db, user_id)
+    return payroll_service.advance_ledger(db, user_id, include_voided)
 
 
 @router.post("/pay", response_model=PaymentResponse, status_code=201)
@@ -117,12 +132,28 @@ def list_payments(
     user_id: Optional[UUID] = Query(None),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    include_voided: bool = Query(False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if not iam.allowed(db, current_user, READ_ALL):
         user_id = current_user.id
-    return payroll_service.list_payments(db, user_id, start_date, end_date)
+    return payroll_service.list_payments(
+        db, user_id, start_date, end_date, limit, offset, include_voided
+    )
+
+
+@router.post("/payments/{payment_id}/void", response_model=PaymentResponse)
+def void_payment(
+    payment_id: UUID,
+    body: CancelRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require("payroll:payment:void")),
+):
+    """Undo a pay-out: what it covered is owed again. It is kept, with the reason."""
+    return payroll_service.void_payment(db, current_user, payment_id, body.reason)
 
 
 @router.get("/payments/{payment_id}/payslip.pdf")

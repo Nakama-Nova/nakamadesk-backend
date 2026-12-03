@@ -133,7 +133,7 @@ def rate_on(history: List[Rate], user: User, day: date) -> Rate:
 def last_paid_through(db: Session, user_id: UUID) -> Optional[date]:
     return (
         db.query(func.max(PayrollPayment.through))
-        .filter(PayrollPayment.user_id == user_id)
+        .filter(PayrollPayment.user_id == user_id, PayrollPayment.voided_at.is_(None))
         .scalar()
     )
 

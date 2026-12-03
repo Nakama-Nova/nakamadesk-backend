@@ -248,6 +248,39 @@ def complete_job(
     return get_job(uow, job_id)
 
 
+def cancel_job(
+    uow: AbstractUnitOfWork, job_id: UUID, reason: str, cancelled_by: UUID
+) -> ProductionJob:
+    """Pending or in progress only. What start_job took from raw material stock is put
+    back; the allocations stay as the history of what the job had drawn."""
+    with uow:
+        job = (
+            uow.session.query(ProductionJob)
+            .filter(ProductionJob.id == job_id)
+            .with_for_update()
+            .first()
+        )
+        if not job:
+            raise HTTPException(status_code=404, detail="Production job not found")
+        if job.status not in ("pending", "in_progress"):
+            raise HTTPException(
+                status_code=409, detail=f"A {job.status} job cannot be cancelled"
+            )
+        for taken in job.material_allocations:
+            inventory_service.return_raw_material(
+                uow=uow,
+                material_id=taken.material_id,
+                quantity=taken.consumed_qty,
+                job_id=job_id,
+                created_by=cancelled_by,
+            )
+        job.status = "cancelled"
+        note = f"Cancelled: {reason}"
+        job.notes = f"{job.notes}\n{note}" if job.notes else note
+        uow.commit()
+    return get_job(uow, job_id)
+
+
 def create_job(
     uow: AbstractUnitOfWork,
     job_data: ProductionJobCreate,
@@ -438,10 +471,10 @@ def assign_worker(
         if not job:
             raise HTTPException(status_code=404, detail="Production job not found")
 
-        if job.status == "completed":
+        if job.status in ("completed", "cancelled"):
             raise HTTPException(
                 status_code=400,
-                detail="Cannot assign workers to a completed job",
+                detail=f"Cannot assign workers to a {job.status} job",
             )
 
         # Validate worker

@@ -14,6 +14,7 @@ from app.schemas.plant_unit import GeoAttendanceIn, GeoPointIn
 from app.schemas.wage import WagePaymentRequest
 from app.services import plant_unit_service, wage_service
 from app.services.profit_service import india_today
+from app.utils.paging import Page
 
 
 def calculate_wage(status: str, daily_wage: Decimal) -> Decimal:
@@ -426,7 +427,9 @@ def mark_present_at_location(
 
 
 def get_pending_wages(
-    uow: AbstractUnitOfWork, user_id: Optional[UUID] = None
+    uow: AbstractUnitOfWork,
+    user_id: Optional[UUID] = None,
+    page: Optional[Page] = None,
 ) -> List[DailyWage]:
     """
     Retrieve all wage records currently marked as 'pending'.
@@ -443,6 +446,8 @@ def get_pending_wages(
     )
     if user_id:
         query = query.join(Attendance).filter(Attendance.user_id == user_id)
+    if page and (page.limit or page.offset):
+        query = page.apply(query.order_by(DailyWage.id))
     return query.all()
 
 

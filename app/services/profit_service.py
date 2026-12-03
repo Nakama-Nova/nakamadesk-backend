@@ -116,6 +116,7 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
         db,
         PayrollPayment.paid_on,
         PayrollPayment.gross_daily + PayrollPayment.gross_extras,
+        PayrollPayment.voided_at.is_(None),
         start=start,
         end=end,
     )
@@ -183,7 +184,11 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
         .filter(WorkEntry.status == "pending")
         .scalar()
     )
-    advances = db.query(func.coalesce(func.sum(WorkerAdvance.amount), 0)).scalar()
+    advances = (
+        db.query(func.coalesce(func.sum(WorkerAdvance.amount), 0))
+        .filter(WorkerAdvance.voided_at.is_(None))
+        .scalar()
+    )
     stock_value = db.query(
         func.coalesce(func.sum(RawMaterial.stock * RawMaterial.current_price), 0)
     ).scalar()

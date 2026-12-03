@@ -83,13 +83,18 @@ def submit(uow: AbstractUnitOfWork, req: CommentSubmit) -> None:
 
 
 def list_public(
-    uow: AbstractUnitOfWork, limit: int = PUBLIC_LIMIT
+    uow: AbstractUnitOfWork, limit: int = PUBLIC_LIMIT, offset: int = 0
 ) -> List[PublicComment]:
     """Approved comments, newest approval first. Nothing else about the customer or order."""
     rows = (
         uow.session.query(CustomerComment)
         .filter(CustomerComment.status == "approved")
-        .order_by(CustomerComment.decided_at.desc(), CustomerComment.created_at.desc())
+        .order_by(
+            CustomerComment.decided_at.desc(),
+            CustomerComment.created_at.desc(),
+            CustomerComment.id,
+        )
+        .offset(offset)
         .limit(limit)
         .all()
     )
@@ -99,13 +104,16 @@ def list_public(
     ]
 
 
-def list_for_staff(uow: AbstractUnitOfWork, status: Optional[str]) -> List[CommentOut]:
+def list_for_staff(
+    uow: AbstractUnitOfWork, status: Optional[str], limit: int = 200, offset: int = 0
+) -> List[CommentOut]:
     q = uow.session.query(CustomerComment, Order.order_number).join(
         Order, Order.id == CustomerComment.order_id
     )
     if status and status != "all":
         q = q.filter(CustomerComment.status == status)
-    rows = q.order_by(CustomerComment.created_at.desc()).limit(200).all()
+    q = q.order_by(CustomerComment.created_at.desc(), CustomerComment.id)
+    rows = q.offset(offset).limit(limit).all()
     return [
         CommentOut(
             id=c.id,

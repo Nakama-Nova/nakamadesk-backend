@@ -20,11 +20,13 @@ from app.models.demolition import (
     DemoPhoto,
     DemoRecovered,
 )
+from app.models.labour import CasualDay
 from app.models.plant_unit import PlantUnit
 from app.services import demo_photo_service as photos_svc
 from app.services import demo_sale_service, media_service
 from app.services import demolition_service as svc
 from app.services.object_store import S3Store, get_store_or_none
+from app.utils.paging import Page
 
 router = APIRouter(prefix="/demolition", tags=["Demolition"])
 
@@ -33,6 +35,7 @@ READ, WRITE, MONEY = (
     "demolition:building:write",
     "demolition:money:write",
 )
+DELETE = "demolition:building:delete"
 Method = Literal["cash", "upi", "bank", "cheque"]
 KINDS = Literal[
     "simhadwaram",
@@ -247,10 +250,13 @@ def _save(db: Session, row):
 
 @router.get("/buildings", response_model=List[BuildingOut])
 def buildings(
-    acc: Access = Depends(require_place(READ)), db: Session = Depends(get_db)
+    page: Page = Depends(),
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
 ):
     q = acc.narrow(db.query(DemoBuilding), DemoBuilding.place_id)
-    return q.order_by(DemoBuilding.created_at.desc()).all()
+    q = q.order_by(DemoBuilding.created_at.desc(), DemoBuilding.id)
+    return page.apply(q).all()
 
 
 @router.post("/buildings", response_model=BuildingOut, status_code=201)
@@ -289,6 +295,24 @@ def edit_building(
     for k, v in data.items():
         setattr(row, k, v)
     return _save(db, row)
+
+
+@router.delete("/buildings/{building_id}", status_code=204)
+def delete_building(
+    building_id: UUID,
+    acc: Access = Depends(require_place(DELETE)),
+    db: Session = Depends(get_db),
+):
+    """Remove a building entered by mistake: only while nothing at all is recorded on it."""
+    row = _mine(db, acc, building_id, lock=True)
+    used = (DemoDue, DemoPayment, DemoCost, DemoRecovered, DemoPhoto, CasualDay)
+    if any(db.query(m.id).filter(m.building_id == row.id).first() for m in used):
+        raise HTTPException(
+            status_code=409,
+            detail="Things are recorded on this building: mark it closed instead",
+        )
+    db.delete(row)
+    db.commit()
 
 
 @router.get("/buildings/{building_id}/statement", response_model=StatementOut)
@@ -548,8 +572,12 @@ def move_to_timber(
 @router.get("/for-sale")
 def recovered_for_sale(
     q: Optional[str] = None,
-    _: Access = Depends(require_place(WRITE)),
+    page: Page = Depends(),
+    acc: Access = Depends(require_place(WRITE)),
     db: Session = Depends(get_db),
 ):
     """Unsold recovered items, for putting on a counter bill."""
-    return demo_sale_service.for_sale(db, q)
+    mine = demo_sale_service.for_sale(
+        db, q, scope=lambda x: acc.narrow(x, DemoBuilding.place_id)
+    )
+    return page.cut(mine)

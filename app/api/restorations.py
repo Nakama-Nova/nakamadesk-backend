@@ -25,6 +25,7 @@ from app.iam.service import require
 from app.models.design import Design
 from app.models.expense import Expense
 from app.models.item import Item
+from app.models.letter import Letter
 from app.models.payroll import WorkEntry
 from app.models.restoration import STATUSES, RestorationFile, RestorationProject
 from app.models.scan_job import ScanJob
@@ -32,6 +33,7 @@ from app.models.supplier import Supplier
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.services.object_store import S3Store, get_store
+from app.utils.paging import Page
 
 RESTORE = "restoration:project:access"  # owner and artisans, by default
 
@@ -251,13 +253,15 @@ def create_restoration(
 @router.get("", response_model=List[RestorationOut])
 def list_restorations(
     status: Optional[Status] = Query(default=None),
+    page: Page = Depends(),
     user: User = Depends(require(RESTORE)),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     query = uow.session.query(RestorationProject)
     if status:
         query = query.filter(RestorationProject.status == status)
-    projects = query.order_by(RestorationProject.updated_at.desc()).all()
+    query = query.order_by(RestorationProject.updated_at.desc(), RestorationProject.id)
+    projects = page.apply(query).all()
     return [_out_project(uow, p) for p in projects]
 
 
@@ -325,6 +329,27 @@ def update_restoration(
     uow.commit()
     uow.refresh(project)
     return _out_project(uow, project)
+
+
+@router.delete("/{restoration_id}", status_code=204)
+def delete_restoration(
+    restoration_id: UUID,
+    user: User = Depends(require("restoration:project:delete")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Remove a project entered by mistake: only while nothing hangs off it."""
+    project = _project(uow, restoration_id)
+    if any(
+        uow.session.query(m.id).filter(m.restoration_id == project.id).first()
+        for m in (ScanJob, RestorationFile, Design, Expense, Letter)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Scans, files, designs, expenses or letters are on this project: "
+            "mark it cancelled instead",
+        )
+    uow.session.delete(project)
+    uow.commit()
 
 
 @router.get("/{restoration_id}/files/{file_id}/download")
