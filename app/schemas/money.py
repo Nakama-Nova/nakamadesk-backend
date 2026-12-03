@@ -9,11 +9,15 @@ Money = Decimal  # always rounded to 2 places by the services
 PayMethod = Literal["cash", "upi", "bank", "cheque", "other"]
 
 
+Business = Literal["shop", "timber", "demolition"]
+
+
 class ExpenseCreate(BaseModel):
     spent_on: date
     category: str = Field(min_length=1, max_length=60)
     amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     payee: Optional[str] = Field(default=None, max_length=120)
+    business: Optional[Business] = None  # whose money it is
     method: PayMethod = "cash"
     notes: Optional[str] = Field(default=None, max_length=500)
     restoration_id: Optional[UUID] = (
@@ -28,6 +32,7 @@ class ExpenseUpdate(BaseModel):
         default=None, gt=0, max_digits=12, decimal_places=2
     )
     payee: Optional[str] = Field(default=None, max_length=120)
+    business: Optional[Business] = None  # whose money it is
     method: Optional[PayMethod] = None
     notes: Optional[str] = Field(default=None, max_length=500)
     restoration_id: Optional[UUID] = None
@@ -43,6 +48,7 @@ class ExpenseResponse(BaseModel):
     category: str
     amount: Decimal
     payee: Optional[str] = None
+    business: Optional[Business] = None  # whose money it is
     method: str
     notes: Optional[str] = None
     restoration_id: Optional[UUID] = None
@@ -177,6 +183,7 @@ class MonthLine(BaseModel):
     purchases: Decimal
     wages: Decimal
     expenses: Decimal
+    other_income: Decimal = Decimal("0")
     profit: Decimal
 
 
@@ -193,10 +200,12 @@ class ProfitReport(BaseModel):
     purchases: Decimal
     wages: Decimal
     expenses: Decimal
+    other_income: Decimal = Decimal("0")  # demolition money not billed
     profit: Decimal
     margin_pct: Decimal
     expenses_by_category: List[CategoryTotal]
     months: List[MonthLine]
     unpaid_wages: Decimal  # earned, not yet paid (as of now)
     advances_outstanding: Decimal  # lent to staff, not yet taken back (as of now)
+    timber_stock_value: Decimal = Decimal("0")  # paid for the wood still in the yard
     raw_material_stock_value: Decimal  # as of now, at current prices

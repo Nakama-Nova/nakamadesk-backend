@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import (
     Boolean,
@@ -30,6 +30,10 @@ def _id():
         default=uuid.uuid4,
         server_default=text("gen_random_uuid()"),
     )
+
+
+def _today():  # the day in India, also when the server's clock is UTC
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
 
 
 def _now():
@@ -109,7 +113,7 @@ class TimberLot(Base):
     cost_total = Column(
         Numeric(14, 2), nullable=True
     )  # what the whole lot cost on receipt
-    received_on = Column(Date, nullable=False, default=date.today)
+    received_on = Column(Date, nullable=False, default=_today)
     status = Column(
         String, nullable=False, default="in_stock", server_default="in_stock"
     )
