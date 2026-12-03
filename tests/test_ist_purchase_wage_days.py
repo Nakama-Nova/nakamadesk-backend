@@ -110,7 +110,7 @@ def three(db, year, when=None):
     """A paid purchase and a wage paid on its own, as (source_type, row) pairs."""
     bought = purchase(db, when or night(year))
     paid = wage(db, when or night(year))
-    return list(zip(SOURCES, (bought, bought, paid)))
+    return list(zip(SOURCES, (bought, bought, paid), strict=True))
 
 
 # ------------------------------------------------------------------ the reports
