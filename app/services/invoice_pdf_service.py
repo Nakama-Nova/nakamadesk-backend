@@ -1,4 +1,5 @@
 import io
+from datetime import datetime, timezone
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -9,6 +10,14 @@ from sqlalchemy.orm import object_session
 
 from app.models.order import Order
 from app.models.sale import Sale
+from app.services.profit_service import IST_AHEAD
+
+
+def _india_date(stamp: datetime) -> str:
+    """Bills are stamped in UTC; the paper shows the day in India."""
+    if stamp.tzinfo:  # credit notes come back in the database session's zone
+        stamp = stamp.astimezone(timezone.utc)
+    return (stamp + IST_AHEAD).strftime("%Y-%m-%d")
 
 
 def render_invoice_pdf(sale: Sale) -> bytes:
@@ -47,7 +56,7 @@ def render_invoice_pdf(sale: Sale) -> bytes:
     info_style = styles["Normal"]
     elements.append(Paragraph(f"<b>{doc_label}:</b> {sale.invoice_number}", info_style))
     elements.append(
-        Paragraph(f"<b>Date:</b> {sale.invoice_date.strftime('%Y-%m-%d')}", info_style)
+        Paragraph(f"<b>Date:</b> {_india_date(sale.invoice_date)}", info_style)
     )
 
     customer_name = sale.customer.name if sale.customer else "Walk-in Customer"
@@ -195,10 +204,8 @@ def render_credit_note_pdf(ret, profile: dict) -> bytes:
     elements.append(Spacer(1, 10))
     elements.append(Paragraph("<b>CREDIT NOTE</b>", info))
     elements.append(Paragraph(f"<b>Credit note:</b> {ret.credit_note_number}", info))
-    elements.append(
-        Paragraph(f"<b>Date:</b> {ret.created_at.strftime('%Y-%m-%d')}", info)
-    )
-    sold_on = sale.invoice_date.strftime("%Y-%m-%d") if sale.invoice_date else ""
+    elements.append(Paragraph(f"<b>Date:</b> {_india_date(ret.created_at)}", info))
+    sold_on = _india_date(sale.invoice_date) if sale.invoice_date else ""
     elements.append(
         Paragraph(f"<b>Against bill:</b> {sale.invoice_number} dated {sold_on}", info)
     )

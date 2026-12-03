@@ -1,6 +1,7 @@
 """
 Bills are stamped in UTC but belong to the day in India: one made at 19:30 UTC is a bill
-of 1 a.m. the next morning. Reports, the dashboard and the ledger must all say so.
+of 1 a.m. the next morning. Reports, the dashboard, the ledger and the printed PDFs must
+all say so, and a payment or timber entry made then without a date is dated that morning.
 
 Ledger rows can never be deleted, so every test works in its own year in the 1940s.
 """
@@ -17,12 +18,17 @@ from sqlalchemy import text
 from app.finance import projector, reconcile, service
 from app.finance.models import FinanceEntry
 from app.finance.schemas import ClosingIn
+from app.models.order_payment import OrderPayment
 from app.models.sale import Sale
+from app.models.sale_payment import SalePayment
 from app.models.sale_return import SaleReturn, SaleReturnItem
 from app.services import profit_service
 from tests.test_bill_order_crud import counter_sale
 from tests.test_finance_projector import make_sale
+from tests.test_locations_stock import make_location, only_my_locations  # noqa: F401
 from tests.test_order_invoice import new_item
+from tests.test_order_processing import new_customer, new_order, pay
+from tests.test_timber import receive, setup_masters
 
 D = Decimal
 
@@ -214,3 +220,112 @@ def test_a_bill_in_closed_books_stays_where_it_was_posted(db, monkeypatch):
 
     assert (result.posted, result.reversed) == (0, 0)
     assert entry_dates(db, sale) == [("posting", before)]
+
+
+@pytest.fixture
+def night_clock(monkeypatch):
+    """It is 19:30 UTC on 31 March 1943; returns the day it is in India."""
+    monkeypatch.setattr(profit_service, "datetime", _NightClock)
+    return days(1943)[1]
+
+
+def test_money_taken_on_a_bill_after_midnight_is_paid_that_day(
+    client, people, db, night_clock
+):
+    h = people["owner"]["h"]
+    item = new_item(client, h, current_stock=10)
+    at_the_counter = counter_sale(
+        client, h, item, 1, payment_status="paid", payment_method="cash"
+    )
+    later = counter_sale(client, h, item, 1)
+    r = client.post(
+        f"/sales/{later['id']}/payments",
+        headers=h,
+        json={"amount": 100, "method": "upi"},
+    )
+    assert r.status_code == 200, r.text
+
+    for sale in (at_the_counter, later):
+        paid = client.get(f"/sales/{sale['id']}", headers=h).json()["payments"]
+        assert [p["paid_on"] for p in paid] == [str(night_clock)]
+
+
+def test_money_taken_on_an_order_after_midnight_is_paid_that_day(
+    client, people, db, night_clock
+):
+    h = people["owner"]["h"]
+    order = new_order(client, h, customer=new_customer(client, h), estimate=10000)
+
+    r = pay(client, h, order, 700)
+
+    assert r.status_code == 201, r.text
+    rows = db.query(OrderPayment).filter(OrderPayment.order_id == UUID(order["id"]))
+    assert night_clock in [p.paid_on for p in rows]
+
+
+def test_a_payment_row_saved_without_a_day_gets_the_indian_day(
+    client, people, db, night_clock
+):
+    h = people["owner"]["h"]
+    sale = counter_sale(client, h, new_item(client, h), 1)
+    order = new_order(client, h, customer=new_customer(client, h), estimate=500)
+    rows = [
+        SalePayment(sale_id=UUID(sale["id"]), amount=D(1)),
+        OrderPayment(order_id=UUID(order["id"]), amount=D(1), method="cash"),
+    ]
+
+    db.add_all(rows)
+    db.commit()
+
+    assert [row.paid_on for row in rows] == [night_clock, night_clock]
+
+
+def test_timber_booked_after_midnight_is_dated_that_day(client_as, db, night_clock):
+    c, _ = client_as("owner")
+    species, grade = setup_masters(c)
+    lot = receive(c, species, grade, make_location(db, "Yard"))
+    assert lot.status_code == 201, lot.text
+    assert lot.json()["received_on"] == str(night_clock)
+
+    r = c.post(
+        f"/timber/lots/{lot.json()['id']}/seasoning", json={"state": "air_dried"}
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["seasoning_changed_on"] == str(night_clock)
+
+
+def pdf_text(client, h, url):
+    r = client.get(url, headers=h)
+    assert r.status_code == 200, r.text
+    return r.content.decode("latin-1")
+
+
+def test_the_bill_and_credit_note_pdfs_print_the_indian_day(
+    client, people, db, monkeypatch
+):
+    from reportlab import rl_config
+
+    monkeypatch.setattr(rl_config, "pageCompression", 0)
+    h = people["owner"]["h"]
+    sale = night_bill(client, h, db, 1947)
+    row = db.get(Sale, UUID(sale["id"]))
+    row.invoice_date = night(1947)
+    note = SaleReturn(
+        credit_note_number="CN-IST-1947",
+        sale_id=row.id,
+        reason="scratched",
+        refund_method="cash",
+        refund_amount=D(0),
+        created_at=night(1947).replace(tzinfo=timezone.utc),
+    )
+    db.add(note)
+    db.commit()
+    before, day = days(1947)
+
+    bill = pdf_text(client, h, f"/invoices/{sale['invoice_number']}/pdf")
+    credit = pdf_text(client, h, "/returns/CN-IST-1947/pdf")
+
+    assert str(day) in bill and str(before) not in bill
+    assert credit.count(str(day)) >= 2  # its own date and the bill's
+    assert str(before) not in credit
