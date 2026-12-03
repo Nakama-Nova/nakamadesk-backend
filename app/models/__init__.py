@@ -48,7 +48,11 @@ from app.models.iam import (  # noqa: F401
     IamUserRole,
 )
 from app.models.inventory_movement import InventoryMovement  # noqa: F401
-from app.models.invoice_counter import CreditNoteCounter, InvoiceCounter  # noqa: F401
+from app.models.invoice_counter import (  # noqa: F401
+    CreditNoteCounter,
+    InvoiceCounter,
+    OrderCounter,
+)
 from app.models.item import Item  # noqa: F401
 from app.models.job_assignment import JobWorkerAssignment  # noqa: F401
 from app.models.labour import CasualDay, CasualPayment, CasualWorker  # noqa: E402,F401

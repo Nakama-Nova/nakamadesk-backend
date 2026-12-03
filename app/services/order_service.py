@@ -16,7 +16,7 @@ from typing import List, Optional
 from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks, HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import or_, text
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.customer import Customer
@@ -45,25 +45,26 @@ logger = logging.getLogger(__name__)
 
 def _generate_order_number(uow: AbstractUnitOfWork) -> str:
     """
-    Generate a sequential, human-readable order number.
+    The next order number, ORD-YYYY-NNNN, from a per-year counter, so a number is never
+    issued twice: not after an order is deleted, nor to two orders taken at once.
 
-    Format: ORD-YYYY-NNNN (e.g. ORD-2026-0001).
-    The counter increments per calendar year based on existing DB rows.
-
-    Args:
-        uow (AbstractUnitOfWork): Active unit of work.
-
-    Returns:
-        str: A unique order number string.
+    The counter row is bumped in the caller's transaction, so concurrent orders queue on
+    it until commit. It also never falls behind the orders already there (those from
+    before the counter, or written by an older release after a rollback).
     """
     year = datetime.now(timezone.utc).year
-    count = (
-        uow.session.query(func.count(Order.id))
-        .filter(Order.order_number.like(f"ORD-{year}-%"))
-        .scalar()
-        or 0
-    )
-    return f"ORD-{year}-{count + 1:04d}"
+    last_no = uow.session.execute(
+        text(
+            "INSERT INTO order_counters (year, last_no) "
+            "SELECT :y, COALESCE(MAX(CAST(substring(order_number FROM '[0-9]+$') "
+            "AS integer)), 0) + 1 FROM orders WHERE order_number ~ :pattern "
+            "ON CONFLICT (year) DO UPDATE "
+            "SET last_no = GREATEST(order_counters.last_no + 1, excluded.last_no) "
+            "RETURNING last_no"
+        ),
+        {"y": year, "pattern": f"^ORD-{year}-[0-9]{{1,9}}$"},
+    ).scalar_one()
+    return f"ORD-{year}-{last_no:04d}"
 
 
 # ---------------------------------------------------------------------------

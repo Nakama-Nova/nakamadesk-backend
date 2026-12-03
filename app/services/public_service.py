@@ -14,7 +14,6 @@ from urllib.parse import quote
 
 from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import or_
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from app.core.config import settings
@@ -177,22 +176,12 @@ def get_product(uow: AbstractUnitOfWork, slug: str) -> PublicProduct:
 
 
 # --------------------------------------------------------------------------- orders
-def _new_order_with_retry(uow: AbstractUnitOfWork, build) -> Order:
-    """Order numbers are count+1; two simultaneous orders can collide, so retry."""
-    for attempt in range(3):
-        try:
-            with uow:
-                order = build(_generate_order_number(uow))
-                uow.session.add(order)
-                uow.commit()
-            return order
-        except IntegrityError:
-            uow.rollback()
-            if attempt == 2:
-                raise HTTPException(
-                    status_code=409, detail="Busy right now, please try again"
-                ) from None
-    raise AssertionError("unreachable")
+def _save_new_order(uow: AbstractUnitOfWork, build) -> Order:
+    with uow:
+        order = build(_generate_order_number(uow))
+        uow.session.add(order)
+        uow.commit()
+    return order
 
 
 def _customer_for(
@@ -290,7 +279,7 @@ def checkout(
             ],
         )
 
-    order = _new_order_with_retry(uow, build)
+    order = _save_new_order(uow, build)
     order_email_service.notify(background, order, "order_received")
     return to_public_order(order)
 
@@ -322,7 +311,7 @@ def enquiry(
             items=[OrderItem(item_name=req.what, quantity=1, unit_price=0)],
         )
 
-    return to_public_order(_new_order_with_retry(uow, build))
+    return to_public_order(_save_new_order(uow, build))
 
 
 def order_for_phone(uow: AbstractUnitOfWork, order_number: str, phone: str) -> Order:
