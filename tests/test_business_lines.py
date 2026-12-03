@@ -67,7 +67,8 @@ def test_timber_bought_counts_in_profit_but_our_own_teak_does_not(client_as, db)
     yard = make_location(db, "Yard")
     species, grade = setup_masters(c)
     p0, before = profit(c), lines(c)
-    assert receive(c, species, grade, yard).status_code == 201  # 60,000 of logs
+    lot = receive(c, species, grade, yard)  # 60,000 of logs
+    assert lot.status_code == 201 and lot.json()["received_on"] == str(today())
     item = found(c, building(c, yard))
     size = {
         "species_id": species["id"],
