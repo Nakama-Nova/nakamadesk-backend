@@ -12,8 +12,7 @@ the assistant. The desktop also reports screens opened and signing out (`POST /a
 - Owner only: `activity:log:read`, `activity:device:write`.
 - `GET /activity/?day=&user_id=&place_id=&q=&limit=&offset=`; a day is midnight to midnight IST.
 - Writing adds a few milliseconds to a change; if it fails, the change still succeeds.
-- Lines are kept for 90 days. Older ones are deleted when the server starts and once a day
-  (`app/core/activity.prune`). Nothing else is cleared: ledger, `audit_logs` and card scans stay.
+- The list shows the last 90 days. Older lines are kept in the table; nothing deletes them.
 - Not yet: the phone app sending position and screens.
 
 Tell staff in writing that their actions are recorded (India's data protection law expects notice).

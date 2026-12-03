@@ -372,7 +372,7 @@ def plan_payout(pay: PayrollPayment) -> Optional[Plan]:
     gross = _money(pay.gross_daily) + _money(pay.gross_extras)
     net = _money(pay.net_paid)
     taken_back = gross - net
-    if gross <= 0:
+    if pay.voided_at is not None or gross <= 0:
         return None
     account, problem = method_account(pay.method)
     staff = str(pay.user_id)
@@ -435,7 +435,8 @@ def plan_staff_advance(adv: WorkerAdvance) -> Optional[Plan]:
     """Cash given to staff, or paid back on its own. Money taken back inside a pay-out
     is already part of that pay-out."""
     amount = abs(_money(adv.amount))
-    if amount <= 0 or (adv.kind == "recovery" and adv.payment_id is not None):
+    inside_payout = adv.kind == "recovery" and adv.payment_id is not None
+    if adv.voided_at is not None or amount <= 0 or inside_payout:
         return None
     staff = {"party_type": "staff", "party_id": str(adv.user_id)}
     if adv.kind == "advance":

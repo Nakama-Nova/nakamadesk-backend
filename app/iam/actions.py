@@ -22,6 +22,8 @@ ACTIONS = {
     "payroll:entry:write": "Add or remove piece, overtime and bonus entries",
     "payroll:advance:write": "Give advances and record repayments",
     "payroll:payment:create": "Pay wages and pay-outs",
+    "payroll:payment:void": "Void a pay-out (owner)",
+    "payroll:advance:void": "Void an advance or repayment (owner)",
     "payroll:records:read_all": "See anyone's payroll, advances and payments (otherwise only your own)",
     "attendance:record:write": "Check people in and out and record attendance for them",
     "attendance:record:read_all": "See everyone's attendance",

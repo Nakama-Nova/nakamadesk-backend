@@ -117,6 +117,8 @@ class AdvanceResponse(BaseModel):
     kind: str
     notes: Optional[str] = None
     payment_id: Optional[UUID] = None
+    voided_at: Optional[datetime] = None
+    void_reason: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -148,6 +150,8 @@ class PaymentResponse(BaseModel):
     method: str
     reference: Optional[str] = None
     notes: Optional[str] = None
+    voided_at: Optional[datetime] = None
+    void_reason: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -6,13 +6,11 @@ A failure here is logged and never fails the request it describes. Reading data 
 recorded; the desktop reports which screens are opened.
 """
 
-import asyncio
 import json
 import logging
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import datetime, timezone
 
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
@@ -32,7 +30,6 @@ SECRET = re.compile(
 )
 NO_FIELDS = ("/auth/", "/assistant", "/activity/seen")  # nothing from these is kept
 MAX_BODY, MAX_KEPT = 20_000, 4_000
-KEEP_DAYS = 90
 
 
 def scrub(value, depth: int = 0):
@@ -122,39 +119,6 @@ def describe(request: Request, status: int, details=None):
         "latitude": lat if lon is not None else None,
         "longitude": lon if lat is not None else None,
     }
-
-
-def prune(db, now: Optional[datetime] = None) -> int:
-    """Delete activity lines older than KEEP_DAYS. Only this log: ledger, audit and card
-    scan records are never touched."""
-    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS)
-    gone = (
-        db.query(ActivityLog)
-        .filter(ActivityLog.at < cutoff)
-        .delete(synchronize_session=False)
-    )
-    db.commit()
-    return gone
-
-
-def _prune_once() -> None:
-    db = SessionLocal()
-    try:
-        gone = prune(db)
-        if gone:
-            logger.info("Removed %d activity lines older than %d days", gone, KEEP_DAYS)
-    finally:
-        db.close()
-
-
-async def prune_daily() -> None:
-    """Once when the server starts, then every day."""
-    while True:
-        try:
-            await run_in_threadpool(_prune_once)
-        except Exception:  # try again tomorrow
-            logger.exception("The old activity lines could not be removed")
-        await asyncio.sleep(24 * 60 * 60)
 
 
 def write(row: dict) -> None:

@@ -4,9 +4,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from app.core import activity
 from app.models.activity import ActivityLog
-from app.models.audit_log import AuditLog
 from app.models.bom import BillOfMaterials
 from app.models.design import Design, DesignProduct
 from app.models.item import Item
@@ -176,32 +174,29 @@ def test_a_private_file_is_not_given_to_just_anyone(client_as, db):
     assert c.get(path, follow_redirects=False).status_code in (302, 307, 503)
 
 
-def test_activity_older_than_90_days_goes_and_nothing_else(db):
+def test_activity_shows_90_days_and_deletes_nothing(client_as, db):
     now = datetime.now(timezone.utc)
     marker = uid()
-
-    def line(days):
-        return ActivityLog(
-            at=now - timedelta(days=days),
-            who=marker,
-            action="x",
-            method="POST",
-            path="/x",
-            status=200,
-        )
-
-    old_audit = AuditLog(
-        table_name=marker,
-        row_id="1",
-        action="UPDATE",
-        timestamp=now - timedelta(days=400),
+    db.add_all(
+        [
+            ActivityLog(
+                at=now - timedelta(days=days),
+                who=marker,
+                action="x",
+                method="POST",
+                path="/x",
+                status=200,
+            )
+            for days in (0, 89, 91, 400)
+        ]
     )
-    db.add_all([line(0), line(89), line(91), line(400), old_audit])
     db.commit()
-    assert activity.prune(db, now) >= 2
-    kept = db.query(ActivityLog).filter(ActivityLog.who == marker).all()
-    assert sorted((now - r.at).days for r in kept) == [0, 89]
-    assert db.query(AuditLog).filter(AuditLog.table_name == marker).count() == 1
+    c, _ = client_as("owner")
+    shown = c.get("/activity/", params={"q": marker}).json()
+    assert len(shown) == 2
+    old_day = (now - timedelta(days=400)).date().isoformat()
+    assert c.get("/activity/", params={"q": marker, "day": old_day}).json() == []
+    assert db.query(ActivityLog).filter(ActivityLog.who == marker).count() == 4
 
 
 def test_lists_are_whole_unless_a_page_is_asked_for(client_as, db):

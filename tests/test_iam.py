@@ -37,6 +37,8 @@ LEGACY_WORK = {
             "attendance:presence:mark",
         )
     },
+    "payroll:payment:void": {"owner"},
+    "payroll:advance:void": {"owner"},
     "attendance:record:write": OM | {"sales"},
     "attendance:record:read_all": OM | {"sales"},
     "attendance:presence:mark_self": {"owner"},

@@ -26,6 +26,12 @@ def _id():
     )
 
 
+def _voided_by():
+    return Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
 def _created():
     return Column(
         DateTime(timezone=True),
@@ -58,6 +64,9 @@ class PayrollPayment(Base):
     method = Column(String, nullable=False, default="cash", server_default="cash")
     reference = Column(String, nullable=True)
     notes = Column(Text, nullable=True)
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = _voided_by()
+    void_reason = Column(String, nullable=True)
     paid_by = Column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -115,6 +124,9 @@ class WorkerAdvance(Base):
     amount = Column(Numeric(12, 2), nullable=False)
     kind = Column(String, nullable=False)  # advance | recovery
     notes = Column(Text, nullable=True)
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = _voided_by()
+    void_reason = Column(String, nullable=True)
     payment_id = Column(
         UUID(as_uuid=True),
         ForeignKey("payroll_payments.id", ondelete="SET NULL"),

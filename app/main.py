@@ -69,7 +69,6 @@ from app.api import (
     uploads,
     wages,
 )
-from app.core import activity as activity_log
 from app.core import alerts_loop
 from app.core.activity import ActivityMiddleware
 from app.core.config import settings
@@ -83,15 +82,12 @@ from app.finance import api as finance_api
 
 @asynccontextmanager
 async def lifespan(_app):
-    """While the server runs, clear old activity lines and send the owner's alert mail
-    (not under tests)."""
-    tasks = []
-    if os.getenv("ENV") != "test":
-        tasks.append(asyncio.create_task(activity_log.prune_daily()))
-        if settings.ALERTS_ENABLED:
-            tasks.append(asyncio.create_task(alerts_loop.run()))
+    """While the server runs, send the owner's alert mail (not under tests)."""
+    task = None
+    if settings.ALERTS_ENABLED and os.getenv("ENV") != "test":
+        task = asyncio.create_task(alerts_loop.run())
     yield
-    for task in tasks:
+    if task:
         task.cancel()
 
 
