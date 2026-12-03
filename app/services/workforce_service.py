@@ -13,6 +13,7 @@ from app.schemas.attendance import AttendanceCreate, AttendanceUpdate
 from app.schemas.plant_unit import GeoAttendanceIn, GeoPointIn
 from app.schemas.wage import WagePaymentRequest
 from app.services import plant_unit_service, wage_service
+from app.services.profit_service import india_today
 from app.utils.paging import Page
 
 
@@ -104,7 +105,7 @@ def check_in(
     from fastapi import HTTPException
 
     now = datetime.now(timezone.utc)
-    today = now.date()
+    today = india_today()
 
     with uow:
         # the lock makes two quick taps on the phone one check-in, not two
@@ -264,33 +265,39 @@ def check_out_self(
     from fastapi import HTTPException
 
     location = _locate(uow, point)
-    today = datetime.now(timezone.utc).date()
-    open_row = (
-        uow.attendance.session.query(Attendance)
-        .filter(
-            Attendance.user_id == user.id,
-            Attendance.date == today,
-            Attendance.check_in.isnot(None),
-            Attendance.check_out.is_(None),
-        )
-        .first()
-    )
+    open_row = _open_check_in(uow, user.id)
     if not open_row:
         raise HTTPException(status_code=400, detail="You have not checked in today")
     return check_out(uow, open_row.id, user.id, location)
 
 
-def todays_record(uow: AbstractUnitOfWork, user_id: UUID) -> Optional[Attendance]:
-    """The person's attendance row for today (UTC), if there is one."""
+def _open_check_in(uow: AbstractUnitOfWork, user_id: UUID) -> Optional[Attendance]:
+    """
+    The check-in a person can still close: today's, or until 5:30 a.m. in India (while
+    the UTC date is still yesterday) the one left open by a shift that ran past midnight.
+    """
     return (
         uow.attendance.session.query(Attendance)
         .filter(
             Attendance.user_id == user_id,
-            Attendance.date == datetime.now(timezone.utc).date(),
+            Attendance.date.in_([india_today(), datetime.now(timezone.utc).date()]),
+            Attendance.check_in.isnot(None),
+            Attendance.check_out.is_(None),
         )
+        .order_by(Attendance.date.desc())
+        .first()
+    )
+
+
+def todays_record(uow: AbstractUnitOfWork, user_id: UUID) -> Optional[Attendance]:
+    """The person's attendance row for today in India, or a late shift still open."""
+    row = (
+        uow.attendance.session.query(Attendance)
+        .filter(Attendance.user_id == user_id, Attendance.date == india_today())
         .order_by(Attendance.created_at.desc())
         .first()
     )
+    return row or _open_check_in(uow, user_id)
 
 
 def mark_attendance(
@@ -383,7 +390,7 @@ def mark_present_at_location(
     The server checks the position, picks the plant unit and takes the wage from the
     person's own base_daily_wage; none of those come from the client. A position inside
     no unit is still recorded, as off_site, for the owner to review. The date is today
-    on the server. Everything else (one record a day, idempotent client_id, the wage
+    in India. Everything else (one record a day, idempotent client_id, the wage
     entry) is mark_attendance.
     """
     from fastapi import HTTPException
@@ -407,7 +414,7 @@ def mark_present_at_location(
     if place_check:  # a place manager may only mark people present at their own place
         place_check(location.plant_unit_id)
 
-    today = datetime.now(timezone.utc).date()
+    today = india_today()
     wage_service.refresh_current(uow.session, staff, today)
     create = AttendanceCreate(
         user_id=staff.id,

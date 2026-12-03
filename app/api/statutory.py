@@ -17,6 +17,7 @@ from app.iam.service import require
 from app.models.statutory import PtSlab, SalaryStructure
 from app.models.user import User
 from app.services import statutory_service as svc
+from app.services.profit_service import india_today
 
 router = APIRouter(prefix="/statutory", tags=["Statutory pay"])
 
@@ -102,7 +103,7 @@ def rates(
     """The statutory rates in force today (PF, ESI): what the month's figures are built from."""
     return [
         RateOut(key=k, value=v)
-        for k, v in sorted(svc.rates_on(db, date.today()).items())
+        for k, v in sorted(svc.rates_on(db, india_today()).items())
     ]
 
 
@@ -245,7 +246,7 @@ def set_structure(
         user_id=user_id,
         created_by=me.id,
         **body.model_dump(exclude={"effective_from"}),
-        effective_from=body.effective_from or date.today(),
+        effective_from=body.effective_from or india_today(),
     )
     db.add(row)
     db.commit()

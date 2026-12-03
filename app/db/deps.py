@@ -1,5 +1,3 @@
-from datetime import date
-
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
@@ -8,6 +6,7 @@ from app.db.session import SessionLocal
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.repositories.sqlalchemy_repo import SQLAlchemyUnitOfWork
+from app.services.profit_service import india_today
 
 
 def get_db():
@@ -47,7 +46,7 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="User not found")
     if not user.is_active:
         raise HTTPException(status_code=401, detail="Account is switched off")
-    if user.last_working_date and user.last_working_date < date.today():
+    if user.last_working_date and user.last_working_date < india_today():
         # offboarded: the account goes off the day after the last working day
         raise HTTPException(status_code=401, detail="Account is switched off")
     check_token_version(payload, user)

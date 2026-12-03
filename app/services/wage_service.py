@@ -37,6 +37,19 @@ CENT = Decimal("0.01")
 HOURS_IN_A_DAY = Decimal("8")
 
 
+def _today() -> date:
+    from app.services.profit_service import india_today  # it imports this module
+
+    return india_today()
+
+
+def _india_day(stamp) -> date:
+    """The day in India of a UTC stamp."""
+    from app.services.profit_service import IST_AHEAD
+
+    return (stamp + IST_AHEAD).date()
+
+
 def q(value) -> Decimal:
     return Decimal(value).quantize(CENT)
 
@@ -132,7 +145,7 @@ def set_user_rate(user: User, pay_type: str, amount, on: date) -> None:
 
 
 def baseline_date(user: User) -> date:
-    created = user.created_at.date() if user.created_at else date.today()
+    created = _india_day(user.created_at) if user.created_at else _today()
     return min(d for d in (user.joining_date, created) if d)
 
 
@@ -156,7 +169,7 @@ def seed_baseline(db: Session, user: User, actor_id=None) -> None:
 
 def refresh_current(db: Session, user: User, today: Optional[date] = None) -> None:
     """Move the user's own fields to the rate in force today (a dated raise arriving)."""
-    today = today or date.today()
+    today = today or _today()
     hist = load_history(db, user)
     if not hist:
         return
@@ -214,7 +227,7 @@ def record_rate_edit(
     """
     if not ({"base_daily_wage", "pay_type", "pay_amount"} & set(changes)):
         return
-    today = date.today()
+    today = _today()
     new_type = changes.get("pay_type") or old_pay_type or "daily"
     if changes.get("pay_amount") is not None:
         amount = Decimal(changes["pay_amount"])
@@ -324,9 +337,9 @@ def salaried_period(
         "unpaid_days": Decimal(0),
     }
     hist = load_history(db, user)
-    end = through or date.today()
+    end = through or _today()
     if cap_today:
-        end = min(end, date.today())
+        end = min(end, _today())
     if user.last_working_date:
         end = min(end, user.last_working_date)
     paid_to = last_paid_through(db, user.id)

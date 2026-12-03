@@ -36,7 +36,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -54,7 +54,7 @@ from app.models.order_payment import OrderPayment
 from app.models.payroll import PayrollPayment, WorkerAdvance
 from app.models.purchase import Purchase
 from app.models.sale import Sale
-from app.services.profit_service import IST_AHEAD
+from app.services.profit_service import IST_AHEAD, india_today
 
 ZERO = Decimal("0.00")
 CASH, BANK, CLEARING = "1000", "1010", "1090"
@@ -76,8 +76,8 @@ class Plan:
     lines: List[dict]
     fingerprint: str
     exceptions: List[str] = field(default_factory=list)
-    # a bill made after midnight in India: the fingerprint it had when the ledger still
-    # posted it on the day of its UTC stamp
+    # a record stamped after midnight in India: the fingerprint it had when the ledger
+    # still posted it on the day of its UTC stamp
     utc_day_fingerprint: Optional[str] = None
 
 
@@ -265,8 +265,21 @@ def plan_order_payment(
     )
 
 
-def _day(value) -> date:
-    return _utc_naive(value).date() if isinstance(value, datetime) else value
+def _day(stamp: datetime) -> date:
+    """The day in India of a purchase or a wage payment; its stamp is UTC. A date that
+    was picked arrives as midnight or noon, so it stays the day that was picked."""
+    return (_utc_naive(stamp) + IST_AHEAD).date()
+
+
+def _dated(stamp: datetime, fingerprint: Callable[[date], str]) -> dict:
+    """The date and fingerprints of a plan dated by a UTC stamp. Only a record whose
+    Indian day differs from its stamp's gets a new fingerprint."""
+    when, utc_day = _day(stamp), _utc_naive(stamp).date()
+    return {
+        "entry_date": when,
+        "fingerprint": fingerprint(when),
+        "utc_day_fingerprint": fingerprint(utc_day) if when != utc_day else None,
+    }
 
 
 def plan_purchase(purchase: Purchase) -> Optional[Plan]:
@@ -274,11 +287,13 @@ def plan_purchase(purchase: Purchase) -> Optional[Plan]:
     if purchase.status != "confirmed" or total <= 0:
         return None
     supplier = str(purchase.supplier_id) if purchase.supplier_id else None
-    when = _day(purchase.purchase_date or purchase.created_at)
     return Plan(
         source_type="purchase",
         source_id=str(purchase.id),
-        entry_date=when,
+        **_dated(
+            purchase.purchase_date or purchase.created_at,
+            lambda day: _fingerprint(str(purchase.id), total, str(day), supplier),
+        ),
         memo=f"Purchase {purchase.invoice_number or purchase.id}",
         lines=[
             {"account": PURCHASES, "debit": total},
@@ -289,7 +304,6 @@ def plan_purchase(purchase: Purchase) -> Optional[Plan]:
                 "party_id": supplier,
             },
         ],
-        fingerprint=_fingerprint(str(purchase.id), total, str(when), supplier),
     )
 
 
@@ -302,13 +316,13 @@ def plan_purchase_payment(purchase: Purchase) -> Optional[Plan]:
     status = purchase.payment_status or "pending"
     if status not in ("paid", "partial"):
         return None
-    when = _day(purchase.purchase_date or purchase.created_at)
+    stamp = purchase.purchase_date or purchase.created_at
     memo = f"Paid for purchase {purchase.invoice_number or purchase.id}"
     if status == "partial":  # how much was paid is not recorded
         return Plan(
             "purchase_payment",
             str(purchase.id),
-            when,
+            _day(stamp),
             memo,
             [],
             "",
@@ -318,7 +332,12 @@ def plan_purchase_payment(purchase: Purchase) -> Optional[Plan]:
     return Plan(
         source_type="purchase_payment",
         source_id=str(purchase.id),
-        entry_date=when,
+        **_dated(
+            stamp,
+            lambda day: _fingerprint(
+                str(purchase.id), total, str(day), supplier, "paid"
+            ),
+        ),
         memo=memo,
         lines=[
             {
@@ -329,7 +348,6 @@ def plan_purchase_payment(purchase: Purchase) -> Optional[Plan]:
             },
             {"account": CLEARING, "credit": total},
         ],
-        fingerprint=_fingerprint(str(purchase.id), total, str(when), supplier, "paid"),
         exceptions=["supplier_payment_unrecorded"],
     )
 
@@ -417,17 +435,18 @@ def plan_legacy_wage(wage: DailyWage) -> Optional[Plan]:
         or amount <= 0
     ):
         return None
-    when = _day(wage.paid_at)
     return Plan(
         source_type="daily_wage",
         source_id=str(wage.id),
-        entry_date=when,
+        **_dated(
+            wage.paid_at,
+            lambda day: _fingerprint(str(wage.id), amount, str(day)),
+        ),
         memo="Daily wage paid",
         lines=[
             {"account": WAGES, "debit": amount},
             {"account": CASH, "credit": amount},
         ],
-        fingerprint=_fingerprint(str(wage.id), amount, str(when)),
     )
 
 
@@ -472,7 +491,7 @@ def plan_machine(machine: Machine) -> Optional[Plan]:
         return Plan(
             "machine",
             str(machine.id),
-            date.today(),
+            india_today(),
             memo,
             [],
             "",
@@ -556,7 +575,7 @@ def _reverse_live(
 
 
 def _as_posted(live: FinanceEntry, plan: Plan, closed: Optional[date]) -> bool:
-    """Whether the live posting can stay. A bill posted on the day of its UTC stamp is
+    """Whether the live posting can stay. A record posted on the day of its UTC stamp is
     posted again on its Indian day, but closed books are left as they were filed."""
     if live.source_fingerprint == plan.fingerprint:
         return True
@@ -722,7 +741,7 @@ def _costs(session, result, user_id, date_from, date_to, dry_run):
     def rows(model, column):
         return _window(session.query(model), column, date_from, date_to).all()
 
-    purchases = rows(Purchase, Purchase.purchase_date)
+    purchases = rows(Purchase, Purchase.purchase_date + IST_AHEAD)
     run("purchase", purchases, plan_purchase)
     run("purchase_payment", purchases, plan_purchase_payment)
     run("expense", rows(Expense, Expense.spent_on), plan_expense)
@@ -731,7 +750,7 @@ def _costs(session, result, user_id, date_from, date_to, dry_run):
     # window and is not reversed; wages are never un-paid in the app today
     wages = _window(
         session.query(DailyWage).filter(DailyWage.payment_id.is_(None)),
-        DailyWage.paid_at,
+        DailyWage.paid_at + IST_AHEAD,
         date_from,
         date_to,
     ).all()

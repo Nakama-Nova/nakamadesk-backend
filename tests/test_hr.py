@@ -14,6 +14,7 @@ from app.models.hr import Holiday, UserWage
 from app.models.payroll import PayrollPayment, WorkerAdvance
 from app.models.user import User
 from app.services import wage_service
+from app.services.profit_service import india_today
 
 
 @pytest.fixture(autouse=True)
@@ -111,18 +112,18 @@ def d(n):
 
 def test_adding_a_rate_updates_the_user_and_keeps_history(client, db, owner):
     staff = make(db, base_daily_wage=Decimal("500"))
-    resp = add_rate(client, staff, "monthly", "31000", date.today(), "Fixed salary")
+    resp = add_rate(client, staff, "monthly", "31000", india_today(), "Fixed salary")
     assert resp.status_code == 201
     db.refresh(staff)
     assert staff.pay_type == "monthly"
     assert staff.pay_amount == Decimal("31000.00")
-    days = wage_service.days_in_month(date.today())
+    days = wage_service.days_in_month(india_today())
     assert staff.base_daily_wage == wage_service.q(Decimal(31000) / days)
 
-    add_rate(client, staff, "hourly", "75", date.today())
+    add_rate(client, staff, "hourly", "75", india_today())
     db.refresh(staff)
     assert staff.base_daily_wage == Decimal("600.00")  # hourly x 8
-    add_rate(client, staff, "weekly", "3500", date.today())
+    add_rate(client, staff, "weekly", "3500", india_today())
     db.refresh(staff)
     assert staff.base_daily_wage == Decimal("500.00")  # weekly / 7
 
@@ -136,12 +137,12 @@ def test_adding_a_rate_updates_the_user_and_keeps_history(client, db, owner):
 
 def test_a_dated_rate_applies_on_its_day_not_before(client, db, owner):
     staff = make(db, base_daily_wage=Decimal("500"), pay_amount=Decimal("500"))
-    tomorrow = date.today() + timedelta(days=1)
+    tomorrow = india_today() + timedelta(days=1)
     assert add_rate(client, staff, "daily", "650", tomorrow).status_code == 201
     db.refresh(staff)
     assert staff.base_daily_wage == Decimal("500.00")  # not yet
     hist = wage_service.load_history(db, staff)
-    assert wage_service.rate_on(hist, staff, date.today()).amount == Decimal("500")
+    assert wage_service.rate_on(hist, staff, india_today()).amount == Decimal("500")
     assert wage_service.rate_on(hist, staff, tomorrow).amount == Decimal("650")
     wage_service.refresh_current(db, staff, tomorrow)
     assert staff.base_daily_wage == Decimal("650.00")
@@ -197,7 +198,7 @@ def test_old_route_edit_writes_a_history_row_once(client, db, owner):
 
 def test_hourly_pay_is_rate_times_hours_and_past_days_do_not_move(client, db, owner):
     staff = make(db, base_daily_wage=Decimal("0"))
-    add_rate(client, staff, "hourly", "100", date.today())
+    add_rate(client, staff, "hourly", "100", india_today())
     db.refresh(staff)
     resp = client.post(f"/attendance/check-in?user_id={staff.id}")
     assert resp.status_code == 200
@@ -211,7 +212,7 @@ def test_hourly_pay_is_rate_times_hours_and_past_days_do_not_move(client, db, ow
     assert wage.amount == Decimal("900.00")
     assert summary_row(client, staff)["pending_daily"] == "900.00"
     # a raise from tomorrow leaves today's pay alone
-    add_rate(client, staff, "hourly", "150", date.today() + timedelta(days=1))
+    add_rate(client, staff, "hourly", "150", india_today() + timedelta(days=1))
     db.refresh(wage)
     assert wage.amount == Decimal("900.00")
     assert summary_row(client, staff)["pending_daily"] == "900.00"
@@ -276,7 +277,7 @@ def test_monthly_pay_counts_every_payable_day(client, db, owner):
 
 
 def test_summary_reports_payable_and_unpaid_days(client, db, owner):
-    start = date.today() - timedelta(days=3)
+    start = india_today() - timedelta(days=3)
     staff = make(db, joining_date=start)
     add_rate(client, staff, "monthly", "31000", start)
     mark(client, staff, start, "present")
@@ -328,7 +329,7 @@ def test_salaried_cannot_be_paid_into_the_future(client, db, owner):
         "/payroll/pay",
         json={
             "user_id": str(staff.id),
-            "through": str(date.today() + timedelta(days=3)),
+            "through": str(india_today() + timedelta(days=3)),
         },
     )
     assert resp.status_code == 400
@@ -562,7 +563,7 @@ def test_cancelling_leave_that_has_started_is_refused(client, db, owner):
     staff = make(db)
     kind = new_leave_type(client)
     act_as(staff)
-    req = ask(client, kind, date.today()).json()
+    req = ask(client, kind, india_today()).json()
     act_as(owner)
     client.post(f"/leave/requests/{req['id']}/approve", json={})
     act_as(staff)
@@ -954,7 +955,7 @@ def test_wage_history_permissions(client, db, owner):
     staff = make(db, base_daily_wage=Decimal("500"))
     act_as(make(db, "manager"))
     assert client.get(f"/people/users/{staff.id}/wages").status_code == 200
-    assert add_rate(client, staff, "daily", "900", date.today()).status_code == 403
+    assert add_rate(client, staff, "daily", "900", india_today()).status_code == 403
     act_as(make(db, "worker"))
     assert client.get(f"/people/users/{staff.id}/wages").status_code == 403
     act_as(make(db, "sales"))
@@ -1114,7 +1115,7 @@ def test_offboarding_with_a_future_last_day_keeps_the_account_until_then(
     client, db, owner
 ):
     staff = make(db)
-    last = date.today() + timedelta(days=5)
+    last = india_today() + timedelta(days=5)
     resp = client.post(
         f"/people/users/{staff.id}/offboard", json={"last_working_date": str(last)}
     )
@@ -1167,14 +1168,14 @@ def test_an_offboarded_person_is_locked_out_the_day_after(client, db):
     from app.core.security import create_access_token
 
     tag = uuid.uuid4().hex[:6]
-    staff = make(db, last_working_date=date.today() - timedelta(days=1))
+    staff = make(db, last_working_date=india_today() - timedelta(days=1))
     token = create_access_token(
         {"sub": str(staff.id), "username": staff.username, "tv": 0}
     )
     app.dependency_overrides.pop(get_current_user, None)
     resp = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 401
-    staff.last_working_date = date.today()
+    staff.last_working_date = india_today()
     db.commit()
     assert (
         client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code
@@ -1225,7 +1226,7 @@ def test_options_list_everything_the_screens_need(client, db, owner):
     kind = new_leave_type(client, name=f"Opt {uuid.uuid4().hex[:5]}", yearly_days=5)
     shift = new_shift(client, weekly_off=[6, 2])
     client.post(
-        "/holidays", json={"date": f"{date.today().year}-12-25", "name": "Christmas"}
+        "/holidays", json={"date": f"{india_today().year}-12-25", "name": "Christmas"}
     )
     act_as(make(db, "worker"))  # anyone signed in
     body = client.get("/people/options").json()

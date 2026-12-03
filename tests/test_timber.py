@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 
 from app.services import timber_service as svc
+from app.services.profit_service import india_today
 from tests.test_iam import act_as, make_user, seeded  # noqa: F401
 from tests.test_iam_place_scope import place_manager
 from tests.test_locations_stock import make_location, only_my_locations  # noqa: F401
@@ -161,7 +162,7 @@ def test_write_off_move_and_seasoning(client_as, db):
     ).json()
     assert (
         dried["seasoning"] == "air_dried"
-        and dried["seasoning_changed_on"] == date.today().isoformat()
+        and dried["seasoning_changed_on"] == india_today().isoformat()
     )
     gone = c.post(
         f"/timber/lots/{lot['id']}/write-off",

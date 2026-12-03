@@ -21,6 +21,7 @@ from app.models.hr import Holiday, LeaveRequest, LeaveType
 from app.models.user import User
 from app.schemas.hr import LeaveRequestCreate
 from app.services import wage_service
+from app.services.profit_service import india_today
 from app.utils.paging import Page
 
 ACTIVE = ("pending", "approved")
@@ -82,7 +83,7 @@ def _sum_days(
 
 
 def balances(db: Session, user_id: UUID, on: Optional[date] = None) -> List[dict]:
-    first, last = leave_year(on or date.today())
+    first, last = leave_year(on or india_today())
     out = []
     for t in (
         db.query(LeaveType)
@@ -249,7 +250,7 @@ def cancel(db: Session, actor: User, request_id: UUID) -> LeaveRequest:
             status_code=403, detail="Only the person who asked can cancel it"
         )
     if row.status == "approved":
-        if row.from_date <= date.today():
+        if row.from_date <= india_today():
             raise HTTPException(
                 status_code=409, detail="Leave that has started cannot be cancelled"
             )

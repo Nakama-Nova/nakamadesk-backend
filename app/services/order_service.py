@@ -53,7 +53,7 @@ def _generate_order_number(uow: AbstractUnitOfWork) -> str:
     it until commit. It also never falls behind the orders already there (those from
     before the counter, or written by an older release after a rollback).
     """
-    year = datetime.now(timezone.utc).year
+    year = india_today().year
     last_no = uow.session.execute(
         text(
             "INSERT INTO order_counters (year, last_no) "

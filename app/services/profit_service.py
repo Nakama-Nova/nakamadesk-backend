@@ -26,7 +26,7 @@ from app.models.timber import TimberLot
 from app.services.payroll_service import q
 
 ZERO = Decimal("0.00")
-IST_AHEAD = timedelta(hours=5, minutes=30)  # bills are stamped in UTC
+IST_AHEAD = timedelta(hours=5, minutes=30)  # the database keeps UTC stamps
 
 
 def india_today() -> date:
@@ -65,7 +65,7 @@ def materials_bought(db: Session, start: Optional[date], end: Optional[date]) ->
     """Raw-material purchases confirmed, by month."""
     return _by_month(
         db,
-        Purchase.purchase_date,
+        Purchase.purchase_date + IST_AHEAD,
         Purchase.total_amount,
         Purchase.status == "confirmed",
         start=start,
@@ -122,7 +122,7 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
     )
     legacy = _by_month(
         db,
-        DailyWage.paid_at,
+        DailyWage.paid_at + IST_AHEAD,
         DailyWage.amount,
         DailyWage.payment_status == "paid",
         DailyWage.payment_id.is_(None),
