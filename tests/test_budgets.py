@@ -214,10 +214,10 @@ def test_raw_material_spend_is_confirmed_purchases_only(client_as, db):
     owner, _ = client_as("owner")
     teak = material(db)
     purchase(db, teak, "5000.00", "1996-05-12T10:00:00")
-    purchase(db, teak, "250.50", "1996-05-31T23:30:00")  # last evening of the month
+    purchase(db, teak, "250.50", "1996-05-31T18:00:00")  # 23:30 IST, the 31st
     purchase(db, teak, "7000.00", "1996-05-14T10:00:00", status="pending")
     purchase(db, teak, "9000.00", "1996-06-01T00:00:00")  # next month
-    purchase(db, teak, "800.00", "1996-04-30T23:59:00")  # the month before
+    purchase(db, teak, "800.00", "1996-04-30T18:00:00")  # the month before
 
     s = set_budget(owner, "raw_materials", "10000", "1996-05-09").json()
     assert Decimal(s["spent"]) == Decimal("5250.50")

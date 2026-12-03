@@ -31,7 +31,7 @@ from app.models.purchase_item import PurchaseItem
 from app.models.raw_material import RawMaterial
 from app.schemas.budgets import BudgetIn, BudgetStatus
 from app.services import machine_service
-from app.services.profit_service import india_today
+from app.services.profit_service import IST_AHEAD, india_today
 
 CENT = Decimal("0.01")
 WARN_AT = Decimal("80")
@@ -73,8 +73,8 @@ def spent(session: Session, category: str, start: date, end: date) -> Decimal:
         .filter(
             Purchase.status == "confirmed",
             PurchaseItem.raw_material_id.isnot(None),
-            Purchase.purchase_date >= start,
-            Purchase.purchase_date < end,
+            Purchase.purchase_date + IST_AHEAD >= start,  # a UTC stamp
+            Purchase.purchase_date + IST_AHEAD < end,
         )
     ).quantize(CENT)
 
