@@ -21,7 +21,7 @@ from app.models.hr import Shift
 from app.models.payroll import PayrollPayment, WorkEntry, WorkerAdvance
 from app.models.user import User
 from app.schemas.money import AdvanceCreate, PayRequest, WorkEntryCreate
-from app.services import letter_service, wage_service
+from app.services import wage_service
 from app.utils.paging import Page
 
 CENT = Decimal("0.01")
@@ -468,6 +468,9 @@ def void_payment(
         entry.status, entry.payment_id = "pending", None
     for row in db.query(WorkerAdvance).filter(WorkerAdvance.payment_id == payment.id):
         _mark_voided(row, actor, reason)
+    # imported late: letters reach app.db.deps, which imports this module via profit
+    from app.services import letter_service
+
     letter_service.void_payslips(db, actor, payment.id, reason)
     _mark_voided(payment, actor, reason)
     db.commit()
