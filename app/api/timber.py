@@ -1,7 +1,6 @@
 """Timber depot: species and grades, lots in the yard, and what happens to them.
 Every lot route is place-aware: a depot manager sees and works only their own yard."""
 
-from datetime import date
 from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
@@ -48,7 +47,7 @@ def _out(db: Session, lot: TimberLot, with_ledger: bool = False) -> LotOut:
     out.m3 = svc.to_m3(lot.cft)
     out.permit_expired = bool(
         lot.permit_expiry
-        and lot.permit_expiry < date.today()
+        and lot.permit_expiry < india_today()
         and lot.status == "in_stock"
     )
     if with_ledger:

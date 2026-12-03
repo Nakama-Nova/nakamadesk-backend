@@ -7,7 +7,6 @@ the owner of everyone.
 """
 
 from datetime import date as Date
-from datetime import datetime, timezone
 from typing import List, Literal, Optional
 from uuid import UUID
 
@@ -19,6 +18,7 @@ from app.models.attendance import Attendance
 from app.models.user import User
 from app.schemas.attendance import AttendanceResponse
 from app.services import plant_unit_service, team_service
+from app.services.profit_service import india_today
 
 router = APIRouter(prefix="/team", tags=["Team"])
 
@@ -87,10 +87,10 @@ def team_attendance(
     db=Depends(get_db),
 ):
     """
-    Where each person under me stands on a day (default today, UTC): not in, in, out.
+    Where each person under me stands on a day (default today in India): not in, in, out.
     Empty when nobody reports to me. The owner sees every active person.
     """
-    day = on or datetime.now(timezone.utc).date()
+    day = on or india_today()
     ids = team_service.report_ids(db, user)
     if not ids:
         return []

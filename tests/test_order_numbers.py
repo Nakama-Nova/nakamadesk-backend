@@ -1,7 +1,6 @@
 """Order numbers: never issued twice, whatever was deleted and however many at once."""
 
 import concurrent.futures
-from datetime import datetime, timezone
 from uuid import UUID
 
 import pytest
@@ -16,6 +15,7 @@ from app.models.order import Order
 from app.repositories.sqlalchemy_repo import SQLAlchemyUnitOfWork
 from app.schemas.order import OrderCreate
 from app.services.order_service import create_order
+from app.services.profit_service import india_today
 from tests.test_public_api import checkout_body, make_item
 
 ORDER = {
@@ -84,7 +84,7 @@ def test_numbering_carries_on_from_orders_the_counter_never_saw(
 ):
     """Existing orders on the day this ships, or ones written by an older release."""
     highest = serial(new_order(auth_client)) + 500
-    year = datetime.now(timezone.utc).year
+    year = india_today().year
     db.add(
         Order(
             order_number=f"ORD-{year}-{highest:04d}",
