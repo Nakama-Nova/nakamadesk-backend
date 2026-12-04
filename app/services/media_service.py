@@ -70,16 +70,28 @@ def optimise_image(ext: str, data: bytes) -> Tuple[str, bytes, str]:
     return "webp", result, "image/webp"
 
 
-def max_read_size() -> int:
-    """Most bytes worth reading from an upload before it is surely too big."""
+def max_read_size(content_type: str = "") -> int:
+    """Most bytes worth reading from an upload before it is surely too big for its type."""
+    if content_type in ALLOWED:
+        return MAX_BYTES[ALLOWED[content_type][0]] + 1
     return max(MAX_BYTES.values()) + 1
+
+
+def _is_glb(data: bytes) -> bool:
+    """The 12-byte GLB header: magic, version, and a length that matches the file."""
+    return (
+        len(data) >= 12
+        and data[:4] == b"glTF"
+        and int.from_bytes(data[4:8], "little") in (1, 2)
+        and int.from_bytes(data[8:12], "little") == len(data)
+    )
 
 
 def validate(content_type: str, data: bytes) -> Tuple[str, str]:
     """
     Check an upload and return (kind, extension). The declared content type is
-    not trusted: images must really decode as that format and a .glb must start
-    with the glTF magic bytes.
+    not trusted: images must really decode as that format and a .glb must have a
+    whole glTF header.
     """
     if content_type not in ALLOWED:
         raise HTTPException(
@@ -98,13 +110,18 @@ def validate(content_type: str, data: bytes) -> Tuple[str, str]:
             with Image.open(io.BytesIO(data)) as img:
                 fmt = img.format
                 img.verify()
-        except (UnidentifiedImageError, OSError, ValueError):
+        except (
+            UnidentifiedImageError,
+            Image.DecompressionBombError,
+            OSError,
+            ValueError,
+        ):
             raise HTTPException(status_code=400, detail="Not a valid image") from None
         if fmt != _PIL_FORMAT[ext]:
             raise HTTPException(
                 status_code=400, detail="File content does not match its type"
             )
-    elif data[:4] != b"glTF":
+    elif not _is_glb(data):
         raise HTTPException(status_code=400, detail="Not a valid .glb file")
     return kind, ext
 
@@ -236,13 +253,14 @@ PRIVATE_KINDS = {
         False,
     ),
 }
+
+
 # What is allowed on the PUBLIC disk (what validate() above checks and limits).
-PUBLISHABLE_MAX = {
-    "image": MAX_BYTES["image"],
-    "render": MAX_BYTES["image"],
-    "glb": MAX_BYTES["glb"],
-}
-_CONTENT_TYPE = re.compile(r"^[a-z]+/[a-z0-9][a-z0-9.+-]*$")
+def publishable_max(kind: str) -> int:
+    return MAX_BYTES["glb" if kind == "glb" else "image"]
+
+
+_CONTENT_TYPE = re.compile(r"^[a-z]+/[a-z0-9][a-z0-9.+-]*\Z")
 
 
 def validate_private_upload(kind: str, filename: str, content_type: str, size: int):

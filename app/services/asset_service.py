@@ -61,7 +61,7 @@ def attach_private_asset(
     if visibility == "public":
         ext = Path(key).suffix.lower()
         content_type = PUBLIC_TYPES.get(ext, "")
-        cap = media_service.PUBLISHABLE_MAX[kind]
+        cap = media_service.publishable_max(kind)
         data = store.get_bytes(key, cap)
         if len(data) > cap:
             raise HTTPException(

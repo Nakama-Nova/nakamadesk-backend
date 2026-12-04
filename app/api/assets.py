@@ -30,10 +30,12 @@ def list_assets(
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """Owner and manager see every product's files; an artisan only a sculpture's (their own work)."""
-    if not iam.allowed(uow.session, current_user, "assets:file:read_all"):
-        item = uow.items.get_by_id(item_id)
-        if not item or item.item_type != "sculpture":
-            raise HTTPException(status_code=404, detail="Product not found")
+    item = uow.items.get_by_id(item_id)
+    if not item or (
+        item.item_type != "sculpture"
+        and not iam.allowed(uow.session, current_user, "assets:file:read_all")
+    ):
+        raise HTTPException(status_code=404, detail="Product not found")
     rows = (
         uow.session.query(ProductAsset)
         .filter(ProductAsset.item_id == item_id)
@@ -44,11 +46,11 @@ def list_assets(
 
 
 @router.post("/{item_id}/assets", response_model=AssetResponse, status_code=201)
-async def upload_asset(
+def upload_asset(  # not async: DB, Pillow and storage calls all block
     item_id: UUID,
     file: UploadFile = File(...),
     alt: Optional[str] = Form(None, max_length=200),
-    sort: int = Form(0),
+    sort: int = Form(0, ge=-(2**31), le=2**31 - 1),  # the column is 32-bit
     current_user: User = Depends(require("assets:file:write")),
     uow: AbstractUnitOfWork = Depends(get_uow),
     store: Optional[S3Store] = Depends(get_store_or_none),
@@ -56,7 +58,7 @@ async def upload_asset(
     """Upload a JPG/PNG/WebP photo (10 MB max) or a .glb model (25 MB max)."""
     if not uow.items.get_by_id(item_id):
         raise HTTPException(status_code=404, detail="Item not found")
-    data = await file.read(media_service.max_read_size())
+    data = file.file.read(media_service.max_read_size(file.content_type or ""))
     kind, ext = media_service.validate(file.content_type or "", data)
     content_type = file.content_type
     if (
