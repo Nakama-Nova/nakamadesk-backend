@@ -228,7 +228,9 @@ def test_delivery_pincode_allow_list(auth_client: TestClient, monkeypatch):
     item = make_item(auth_client)
     assert auth_client.get(
         "/public/delivery-check", params={"pincode": "110001"}
-    ).json()["serviceable"]  # no list configured yet: no restriction
+    ).json()[
+        "serviceable"
+    ]  # no list configured yet: no restriction
     monkeypatch.setattr(settings, "DELIVERY_PINCODES", ["574201"])
     yes = auth_client.get("/public/delivery-check", params={"pincode": "574201"})
     no = auth_client.get("/public/delivery-check", params={"pincode": "560001"})
