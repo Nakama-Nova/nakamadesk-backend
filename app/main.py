@@ -30,6 +30,7 @@ from app.api import (
     dashboard,
     demolition,
     designs,
+    events,
     expenses,
     health,
     iam,
@@ -172,6 +173,7 @@ app.include_router(letters.router)
 app.include_router(comments.router)
 app.include_router(site.router)
 app.include_router(notifications.router)
+app.include_router(events.router)
 app.include_router(assistant.router)
 app.include_router(app_updates.router)
 app.include_router(masters.suppliers)

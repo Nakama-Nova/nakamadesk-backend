@@ -32,7 +32,8 @@ services:
     # One worker keeps memory low (the Dockerfile default is 2). Raise API_WORKERS and API_MEM in
     # /opt/nakama/app.env when there is memory to spare.
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
-              "--workers", "${API_WORKERS:-1}", "--proxy-headers", "--forwarded-allow-ips", "*"]
+              "--workers", "${API_WORKERS:-1}", "--proxy-headers", "--forwarded-allow-ips", "*",
+              "--timeout-graceful-shutdown", "5"]
     depends_on:
       migrate: { condition: service_completed_successfully }
     # No volume: product photos and 3D models live in S3 (public/ prefix, served by /media), so

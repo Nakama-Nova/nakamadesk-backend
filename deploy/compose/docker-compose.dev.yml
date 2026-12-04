@@ -4,7 +4,7 @@
 services:
   api:
     # Reloads when you save a file under app/. One worker is enough on a laptop.
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/srv/app"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/srv/app", "--timeout-graceful-shutdown", "5"]
     environment:
       ENV: dev # API docs at /docs, and the dev-only relaxed secret check
     volumes:
