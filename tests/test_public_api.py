@@ -64,7 +64,7 @@ def png_bytes(color="red"):
     return buf.getvalue()
 
 
-GLB = b"glTF" + b"\x02\x00\x00\x00" + b"\x00" * 16
+GLB = b"glTF" + b"\x02\x00\x00\x00" + b"\x1c\x00\x00\x00" + b"\x00" * 16
 
 
 # ------------------------------------------------------------------ catalogue
@@ -228,9 +228,7 @@ def test_delivery_pincode_allow_list(auth_client: TestClient, monkeypatch):
     item = make_item(auth_client)
     assert auth_client.get(
         "/public/delivery-check", params={"pincode": "110001"}
-    ).json()[
-        "serviceable"
-    ]  # no list configured yet: no restriction
+    ).json()["serviceable"]  # no list configured yet: no restriction
     monkeypatch.setattr(settings, "DELIVERY_PINCODES", ["574201"])
     yes = auth_client.get("/public/delivery-check", params={"pincode": "574201"})
     no = auth_client.get("/public/delivery-check", params={"pincode": "560001"})

@@ -45,7 +45,7 @@ class RegisterRequest(BaseModel):
     visibility: Literal["public", "staff"] = "staff"
     content_type: str = Field(max_length=100)
     alt: Optional[str] = Field(default=None, max_length=200)
-    sort: int = 0
+    sort: int = Field(default=0, ge=-(2**31), le=2**31 - 1)  # the column is 32-bit
 
 
 @router.post(

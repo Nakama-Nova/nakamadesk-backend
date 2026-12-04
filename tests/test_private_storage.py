@@ -15,7 +15,7 @@ from app.services.object_store import get_store
 _png = io.BytesIO()
 Image.new("RGB", (8, 8), "red").save(_png, "PNG")
 PNG = _png.getvalue()
-GLB = b"glTF" + b"\x02\x00\x00\x00" + b"\x00" * 16
+GLB = b"glTF" + b"\x02\x00\x00\x00" + b"\x1c\x00\x00\x00" + b"\x00" * 16
 
 
 def make_item(client, **over):

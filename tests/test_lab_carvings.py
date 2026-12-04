@@ -175,7 +175,7 @@ def test_only_real_pictures_are_accepted(client, people):
     d = new_design(client, people)
     assert set_image(client, people, d, b"not a picture").status_code == 400
     assert set_image(client, people, d, b"hello", ctype="text/plain").status_code == 415
-    glb = b"glTF" + b"\x00" * 20
+    glb = b"glTF\x02\x00\x00\x00\x18\x00\x00\x00" + b"\x00" * 12
     assert (
         set_image(client, people, d, glb, ctype="model/gltf-binary").status_code == 415
     )
