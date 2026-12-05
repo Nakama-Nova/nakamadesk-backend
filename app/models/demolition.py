@@ -14,7 +14,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
 
@@ -213,3 +213,50 @@ class DemoPhoto(Base):
     longitude = Column(Numeric(9, 6), nullable=True)
     created_by = _by()
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class DemoAgreement(Base):
+    """The written agreement with a private party. The owner approves and signs it."""
+
+    __tablename__ = "demo_agreements"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft', 'pending', 'approved', 'signed', 'cancelled')",
+            name="ck_demo_agreement_status",
+        ),
+    )
+    id = _id()
+    building_id = _building()
+    number = Column(String, nullable=False, unique=True)
+    status = Column(String, nullable=False, default="draft", server_default="draft")
+    title = Column(String, nullable=False)
+    body = Column(Text, nullable=False)
+    revision = Column(Integer, nullable=False, default=1, server_default="1")
+    prepared_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    submitted_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    preparer_signature_key = Column(String, nullable=True)  # a copy, taken on submit
+    approved_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    approver_signature_key = Column(String, nullable=True)  # a copy, taken on approval
+    payload = Column(JSONB, nullable=True)  # letterhead and names as approved
+    return_note = Column(String, nullable=True)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    cancel_reason = Column(String, nullable=True)
+    signed_on = Column(Date, nullable=True)  # when both sides signed the printout
+    signed_files = Column(JSONB, nullable=False, default=list, server_default="[]")
+
+
+class UserSignature(Base):
+    """A person's own signature picture; only they can see or use it."""
+
+    __tablename__ = "user_signatures"
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    storage_key = Column(String, nullable=False)
+    uploaded_at = Column(DateTime(timezone=True), nullable=False, default=_now)
