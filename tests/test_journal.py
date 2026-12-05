@@ -98,3 +98,10 @@ def test_delete_rules(client, people):
     assert delete(client, people, "owner", theirs).status_code == 204
     r = client.get(f"/site/journal/{mine['id']}", headers=people["owner"]["h"])
     assert r.status_code == 404
+
+
+def test_the_admin_page_has_the_journal(client):
+    page = client.get("/site/admin").text
+    assert 'id="journal"' in page
+    script = page.split("// journal start")[1].split("// journal end")[0]
+    assert "innerHTML" not in script and "/site/journal" in script
