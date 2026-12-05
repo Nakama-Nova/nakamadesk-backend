@@ -28,6 +28,7 @@ from app.models.demolition import DemoAgreement
 from app.models.enums import UserRole
 from app.models.inventory_movement import InventoryMovement
 from app.models.item import Item
+from app.models.journal import JournalPost
 from app.models.order import Order
 from app.models.order_payment import OrderPayment
 from app.models.restoration import RestorationProject
@@ -199,6 +200,7 @@ def feed(db: Session, user: User, since: datetime, limit: int = 50) -> List[Dict
 
     events += _off_site_events(db, user, since, limit)
     events += _agreement_events(db, user, since, limit)
+    events += _journal_events(db, user, since, limit)
 
     events.sort(key=lambda e: e["created_at"])
     return events[-limit:]
@@ -235,6 +237,42 @@ def _agreement_events(
                 a.building_id,
             )
         )
+    return out
+
+
+def _journal_events(db: Session, user: User, since: datetime, limit: int) -> List[Dict]:
+    """A post waiting for my approval, and the decision on one I wrote."""
+    s = _naive(since)
+    out: List[Dict] = []
+
+    def add(post, kind, key, at, title, body):
+        out.append(
+            _event(f"journal:{post.id}:{key}:{at.isoformat()}", kind, title, body,
+                   at, "journal", post.id)
+        )  # fmt: skip
+
+    if iam.allowed(db, user, "site:journal:publish"):
+        waiting = db.query(JournalPost).filter(
+            JournalPost.draft_state == "submitted",
+            JournalPost.submitted_at > s,
+            or_(JournalPost.author_id.is_(None), JournalPost.author_id != user.id),
+        )
+        for p in waiting.limit(limit):
+            add(p, "journal_submitted", "submitted", p.submitted_at,
+                "Journal post waiting for approval", p.draft["title"])  # fmt: skip
+    decided = db.query(JournalPost).filter(
+        JournalPost.author_id == user.id,
+        JournalPost.decided_by != user.id,
+        JournalPost.decided_at > s,
+    )
+    for p in decided.limit(limit):
+        returned = p.draft_state == "returned"
+        if not returned and p.live is None:
+            continue  # taken down or changed since; nothing certain to say
+        title = (p.draft if returned else p.live)["title"]
+        body = f"{title}: {p.review_note}" if returned else f"{title} is on the website"
+        add(p, "journal_decided", "decided", p.decided_at,
+            "Journal post sent back" if returned else "Journal post approved", body)  # fmt: skip
     return out
 
 

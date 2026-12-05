@@ -168,6 +168,13 @@ The tracking link is `{STOREFRONT_URL}/track?order=<ORDER_NUMBER>`; the page ask
 - **Fail closed.** `ORDER_EMAILS_ENABLED=false`, or an empty `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` or `STOREFRONT_URL`: nothing is sent and a `skipped` row says why. In `ENV=dev` the tracking link is logged instead.
 - **Adding a kind later** (in production, ready, delivered, cancelled): one template function like `_payment_received`, one entry in `_KINDS`, and one `order_email_service.notify(background, order, "<kind>")` call where it happens.
 
+## 4c-4. Journal (website posts)
+Owners and managers write posts at `/site/admin`. A manager sends a post for approval; only the owner
+publishes, approves, sends back or takes down (`site:journal:write`, `site:journal:publish`). A manager's
+change to a live post stays hidden until approved. Saves and approvals quote the post's `version`, so a
+409 means someone changed it. Published posts are read from `GET /public/journal`; the website does not
+show them yet. Design: `docs/superpowers/specs/2026-12-04-journal-design.md`.
+
 ## 4d. Paying by cash or UPI (no payment gateway) and stock holds
 
 There is no online payment yet (no Razorpay account). The flow is: the shopper places an order (draft, nothing charged) -> staff **call to confirm it** and agree the advance -> the shopper pays **cash at the shop or by UPI** -> staff record it with `POST /orders/{id}/payments` (`method` `cash` or `upi`, with the UPI reference). A Razorpay version was built and tested in test mode and is parked on the branch `feature/razorpay-checkout`; it can be picked up once an account exists.

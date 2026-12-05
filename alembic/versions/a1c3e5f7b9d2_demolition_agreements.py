@@ -1,7 +1,7 @@
 """demolition agreements and signature pictures
 
 Revision ID: a1c3e5f7b9d2
-Revises: b2e8d6f4a1c3
+Revises: c3f9a1d7e5b2
 Create Date: 2026-12-05 12:00:00.000000
 
 Also grants people:signature:write to the manager (the owner has * already).
@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from alembic import op
 
 revision: str = "a1c3e5f7b9d2"
-down_revision: Union[str, Sequence[str], None] = "b2e8d6f4a1c3"
+down_revision: Union[str, Sequence[str], None] = "c3f9a1d7e5b2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
