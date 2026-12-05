@@ -119,6 +119,7 @@ PEOPLE_BOSS = PEOPLE_DESK + (
     "comments:comment:review",
     "site:content:manage",
     "site:stats:read",
+    "site:journal:write",
 )
 
 # HR: everyone may ask for leave; the manager runs leave, shifts, holidays and reads
