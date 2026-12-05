@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.db.deps import get_db
 from app.iam.service import Access, require_place
 from app.models.demolition import (
+    DemoAgreement,
     DemoBuilding,
     DemoCost,
     DemoDue,
@@ -306,6 +307,7 @@ def delete_building(
     """Remove a building entered by mistake: only while nothing at all is recorded on it."""
     row = _mine(db, acc, building_id, lock=True)
     used = (DemoDue, DemoPayment, DemoCost, DemoRecovered, DemoPhoto, CasualDay)
+    used += (DemoAgreement,)
     if any(db.query(m.id).filter(m.building_id == row.id).first() for m in used):
         raise HTTPException(
             status_code=409,

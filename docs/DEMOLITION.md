@@ -17,6 +17,16 @@ Not yet: tags, selling from the list on the counter bill, sending teak into the 
 depot, deposit and instalment reminders, phone entry on site. Money received is not yet in the
 profit report.
 
+## Agreements (private buildings)
+
+`POST /demolition/buildings/{id}/agreements` starts one from a template; rewrite it with
+`PUT /demolition/agreements/{id}`. Whoever drafts `submit`s it. The owner `approve`s (needs
+their uploaded signature, `PUT /demolition/my-signature`), `send-back`s, `reopen`s or
+`cancel`s. Print `/pdf`, sign on paper, upload to `/signed-copy`.
+`GET /demolition/agreements?status=pending` is the approval list. Right to approve:
+`demolition:agreement:approve` (owner). See
+[the design](superpowers/specs/2026-12-05-demolition-agreements-design.md).
+
 ## Pictures
 
 `POST /demolition/buildings/{id}/photos` (multipart `file`, `stage` before/during/after/item/paper,
