@@ -202,6 +202,8 @@ LEGACY_PEOPLE = {
     "people:user:invite": {"owner"},
     "comments:comment:review": OM,
     "site:content:manage": OM,
+    "site:journal:write": OM,
+    "site:journal:publish": {"owner"},
     "site:stats:read": OM,
 }
 

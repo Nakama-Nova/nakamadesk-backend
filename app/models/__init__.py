@@ -55,6 +55,7 @@ from app.models.invoice_counter import (  # noqa: F401
 )
 from app.models.item import Item  # noqa: F401
 from app.models.job_assignment import JobWorkerAssignment  # noqa: F401
+from app.models.journal import JournalPhoto, JournalPost  # noqa: E402,F401
 from app.models.labour import CasualDay, CasualPayment, CasualWorker  # noqa: E402,F401
 from app.models.letter import BusinessProfile, Letter  # noqa: F401
 from app.models.login_attempt import LoginAttempt  # noqa: F401
