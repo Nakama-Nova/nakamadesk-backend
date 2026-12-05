@@ -1,7 +1,7 @@
 from datetime import date
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -11,15 +11,35 @@ from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.money import ProfitReport
 from app.schemas.report import (
+    ComparisonResponse,
+    CustomerInsightResponse,
     GSTSummaryResponse,
     InventoryReportResponse,
+    ProductEarningResponse,
     ProfitLossResponse,
     SalesReportResponse,
+    StockCoverResponse,
     TopProductResponse,
 )
-from app.services import analytics_service, business_service, profit_service
+from app.services import (
+    analytics_service,
+    business_service,
+    insight_service,
+    profit_service,
+)
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
+
+ROWS = Query(20, ge=1, le=500)
+
+
+def _period(
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+):
+    if start_date and (end_date or profit_service.india_today()) < start_date:
+        raise HTTPException(422, "The period ends before it starts.")
+    return start_date, end_date
 
 
 @router.get("/sales", response_model=SalesReportResponse)
@@ -48,7 +68,8 @@ def get_sales_report(
 
 @router.get("/top-products", response_model=List[TopProductResponse])
 def get_top_products_report(
-    limit: int = Query(10),
+    limit: int = Query(10, ge=1, le=500),
+    period: tuple = Depends(_period),
     current_user: User = Depends(require("reports:report:read")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
@@ -59,13 +80,58 @@ def get_top_products_report(
 
     Args:
         limit (int): Number of top products to return.
+        period (tuple): Optional start_date and end_date; all time when left out.
         current_user (User): Authenticated user.
         uow (AbstractUnitOfWork): Unit of Work for database operations.
 
     Returns:
         List[TopProductResponse]: List of top-selling products and their performance.
     """
-    return analytics_service.get_top_products(uow, limit)
+    return analytics_service.get_top_products(uow, limit, *period)
+
+
+@router.get("/compare", response_model=ComparisonResponse)
+def compare_periods(
+    period: tuple = Depends(_period),
+    _: User = Depends(require("reports:report:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """A period (this month so far, unless given) against the same number of days before it."""
+    return insight_service.compare(uow, *period)
+
+
+@router.get("/product-earnings", response_model=List[ProductEarningResponse])
+def product_earnings(
+    limit: int = ROWS,
+    period: tuple = Depends(_period),
+    _: User = Depends(require("reports:report:read")),
+    db: Session = Depends(get_db),
+):
+    """What each product brought in, cost and earned, the biggest earner first."""
+    return insight_service.product_earnings(db, *period, limit)
+
+
+@router.get("/customers", response_model=CustomerInsightResponse)
+def customer_value(
+    quiet_days: int = Query(90, ge=1, le=3650),
+    limit: int = ROWS,
+    period: tuple = Depends(_period),
+    _: User = Depends(require("reports:report:read")),
+    db: Session = Depends(get_db),
+):
+    """Who spends the most, and which past buyers have not been back."""
+    return insight_service.customers(db, *period, quiet_days, limit)
+
+
+@router.get("/stock-cover", response_model=List[StockCoverResponse])
+def stock_cover(
+    window_days: int = Query(90, ge=7, le=730),
+    limit: int = ROWS,
+    _: User = Depends(require("reports:report:read")),
+    db: Session = Depends(get_db),
+):
+    """How many days each selling product's free stock will last, soonest to run out first."""
+    return insight_service.stock_cover(db, window_days, limit)
 
 
 @router.get("/inventory", response_model=List[InventoryReportResponse])
