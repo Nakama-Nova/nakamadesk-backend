@@ -5,6 +5,7 @@ approves or overwrites text they have not read.
 """
 
 import re
+import unicodedata
 from typing import List, Optional
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.iam import service as iam
 from app.models.journal import JournalPhoto, JournalPost
+from app.models.site_content import _now
 from app.models.user import User
 from app.schemas.journal import (
     JournalContentIn,
@@ -22,9 +24,16 @@ from app.schemas.journal import (
 )
 from app.services import audit, media_service
 from app.services.object_store import S3Store
+from app.services.site_service import today_india
 
 CHANGED = "This post changed since you opened it. Open it again."
 MAX_PHOTOS = 20
+# the posts that are files in the website's own code; a database post must not hide behind one
+RESERVED_SLUGS = {
+    "care-for-carved-wood",
+    "choosing-wood-for-furniture",
+    "how-a-made-to-order-piece-comes-together",
+}
 
 _TARGET = re.compile(r"\]\(\s*([^)\s]*)")
 _REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:", re.M)  # [name]: address
@@ -248,3 +257,87 @@ def remove(
     db.commit()
     for key, storage in files:
         media_service.delete(key, storage, store)
+
+
+# --------------------------------------------------------------------------- approval
+def make_slug(db: Session, title: str, post_id: UUID) -> str:
+    """The post's address, from the Latin letters and digits in its title."""
+    plain = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    base = "-".join(re.findall(r"[a-z0-9]+", plain.lower()))[:70].rstrip("-")
+    base = base or f"post-{post_id.hex[:8]}"
+    # ponytail: two posts with one title published in the same instant would hit the
+    # unique column and fail once; publishing again works
+    slug, n = base, 1
+    while (
+        slug in RESERVED_SLUGS
+        or db.query(JournalPost.id).filter(JournalPost.slug == slug).first()
+    ):
+        n += 1
+        slug = f"{base}-{n}"
+    return slug
+
+
+def _ready(post: JournalPost) -> dict:
+    """The draft, if it is complete enough to be shown."""
+    if post.draft is None:
+        raise HTTPException(status_code=409, detail="There are no changes waiting")
+    if not post.draft.get("summary"):
+        _refuse("Add a summary first")
+    return post.draft
+
+
+def _decide(user: User, post: JournalPost) -> None:
+    post.decided_at, post.decided_by = _now(), user.id
+
+
+def submit(db: Session, user: User, post_id: UUID, version: int) -> JournalPost:
+    post = get_locked(db, post_id, version)
+    require_edit(db, user, post)
+    _ready(post)
+    post.draft_state, post.submitted_at, post.review_note = "submitted", _now(), None
+    note(db, user, post, "submit")
+    db.commit()
+    return post
+
+
+def publish(db: Session, user: User, post_id: UUID, version: int) -> JournalPost:
+    """Show the draft to the public. For a manager's post this is the approval."""
+    post = get_locked(db, post_id, version)
+    draft = _ready(post)
+    check_content(db, post, draft)
+    if not post.slug:
+        post.slug = make_slug(db, draft["title"], post.id)
+    post.published_on = post.published_on or today_india()
+    post.live, post.draft, post.draft_state, post.review_note = draft, None, None, None
+    _decide(user, post)
+    note(db, user, post, "publish")
+    db.commit()
+    return post
+
+
+def send_back(
+    db: Session, user: User, post_id: UUID, version: int, reason: str
+) -> JournalPost:
+    post = get_locked(db, post_id, version)
+    if post.draft_state != "submitted":
+        raise HTTPException(
+            status_code=409, detail="This post was not sent for approval"
+        )
+    post.draft_state, post.review_note = "returned", reason
+    _decide(user, post)
+    note(db, user, post, "return")
+    db.commit()
+    return post
+
+
+def unpublish(db: Session, user: User, post_id: UUID, version: int) -> JournalPost:
+    """Take a post off the website. Its address and first date are kept."""
+    post = get_locked(db, post_id, version)
+    if post.live is None:
+        raise HTTPException(status_code=409, detail="This post is not on the website")
+    if post.draft is None:
+        post.draft, post.draft_state = post.live, "editing"
+    post.live = None
+    note(db, user, post, "unpublish")
+    db.commit()
+    return post

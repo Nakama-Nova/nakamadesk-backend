@@ -15,6 +15,8 @@ from app.schemas.journal import (
     JournalPostOut,
     JournalRow,
     JournalSaveIn,
+    ReturnIn,
+    VersionIn,
 )
 from app.services import journal_service as journal
 from app.services import media_service
@@ -23,6 +25,7 @@ from app.services.object_store import S3Store, get_store_or_none
 router = APIRouter(prefix="/site/journal", tags=["Journal"])
 
 WRITE = "site:journal:write"
+PUBLISH = "site:journal:publish"
 
 
 @router.get("", response_model=List[JournalRow])
@@ -86,3 +89,48 @@ def upload_photo(  # not async: DB, Pillow and storage calls all block
         db, user, post_id, file.content_type or "", data, alt, store
     )
     return journal.photo_out(photo)
+
+
+@router.post("/{post_id}/submit", response_model=JournalPostOut)
+def submit_post(
+    post_id: UUID,
+    body: VersionIn,
+    user: User = Depends(require(WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Send the draft to the owner for approval."""
+    return journal.to_out(db, user, journal.submit(db, user, post_id, body.version))
+
+
+@router.post("/{post_id}/publish", response_model=JournalPostOut)
+def publish_post(
+    post_id: UUID,
+    body: VersionIn,
+    user: User = Depends(require(PUBLISH)),
+    db: Session = Depends(get_db),
+):
+    """Publish the draft, or approve the one a manager sent."""
+    return journal.to_out(db, user, journal.publish(db, user, post_id, body.version))
+
+
+@router.post("/{post_id}/return", response_model=JournalPostOut)
+def return_post(
+    post_id: UUID,
+    body: ReturnIn,
+    user: User = Depends(require(PUBLISH)),
+    db: Session = Depends(get_db),
+):
+    """Send a submitted draft back with a note saying what to change."""
+    post = journal.send_back(db, user, post_id, body.version, body.note)
+    return journal.to_out(db, user, post)
+
+
+@router.post("/{post_id}/unpublish", response_model=JournalPostOut)
+def unpublish_post(
+    post_id: UUID,
+    body: VersionIn,
+    user: User = Depends(require(PUBLISH)),
+    db: Session = Depends(get_db),
+):
+    """Take a post off the website."""
+    return journal.to_out(db, user, journal.unpublish(db, user, post_id, body.version))
