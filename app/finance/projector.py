@@ -9,7 +9,7 @@ each record is posted once per version of that record.
   * record that should no longer count (a cancelled sale) -> its entry is reversed
 
 Covered: counter sales, billed orders and customer payments on orders; confirmed
-purchases and what is paid for them; expenses; pay-outs, old-style wage payments and
+purchases and what is paid for them; expenses; loans taken and repaid; pay-outs, old-style wage payments and
 staff advances; machine purchases and repairs.
 
 Rules (section 4 of the plan), all dated the day the record says:
@@ -22,6 +22,9 @@ Rules (section 4 of the plan), all dated the day the record says:
   Purchase confirmed       Dr raw material bought         Cr we owe suppliers
   Purchase marked paid     Dr we owe suppliers            Cr unmatched payments
   Expense (not voided)     Dr the category's account      Cr cash or bank/UPI
+  Money borrowed           Dr cash or bank/UPI            Cr loans to repay
+  Loan paid back           Dr loans to repay              Cr cash or bank/UPI
+                           (its interest is an expense, posted as one)
   Pay-out to staff         Dr wages (gross)               Cr cash or bank/UPI (net paid)
                                                              and staff advances (taken back)
   Old-style wage payment   Dr wages                       Cr cash
@@ -48,6 +51,7 @@ from app.finance.models import FinanceEntry
 from app.finance.schemas import ReverseIn
 from app.models.daily_wage import DailyWage
 from app.models.expense import Expense
+from app.models.loan import Loan, LoanRepayment
 from app.models.machine import Machine, MachineMaintenance
 from app.models.order import Order
 from app.models.order_payment import OrderPayment
@@ -61,7 +65,9 @@ CASH, BANK, CLEARING = "1000", "1010", "1090"
 OWED_BY_CUSTOMERS, ADVANCES, SALES, GST = "1100", "2100", "4000", "2300"
 STAFF_ADVANCES, MACHINES, OWED_TO_SUPPLIERS = "1300", "1400", "2000"
 PURCHASES, WAGES, REPAIRS = "5000", "5100", "5200"
+LOANS = "2400"
 OTHER_COSTS, UNSORTED = "5400", "5900"
+AGAIN = "#"  # marks the fingerprint of a version posted once more
 LOCK_KEY = 7420011  # keeps two runs from posting the same record at once
 
 BANK_METHODS = {"upi", "card", "bank", "cheque", "online", "netbanking", "neft", "imps"}
@@ -386,6 +392,49 @@ def plan_expense(expense: Expense) -> Optional[Plan]:
     )
 
 
+def _plan_loan_money(
+    source_type: str, row, day: date, amount: Decimal, memo: str, borrowed: bool
+) -> Optional[Plan]:
+    if row.voided_at is not None or amount <= 0:
+        return None
+    account, problem = method_account(row.method)
+    debit, credit = (account, LOANS) if borrowed else (LOANS, account)
+    return Plan(
+        source_type=source_type,
+        source_id=str(row.id),
+        entry_date=day,
+        memo=memo,
+        lines=[
+            {"account": debit, "debit": amount},
+            {"account": credit, "credit": amount},
+        ],
+        fingerprint=_fingerprint(str(row.id), amount, str(day), row.method),
+        exceptions=[problem] if problem else [],
+    )
+
+
+def plan_loan(loan: Loan) -> Optional[Plan]:
+    return _plan_loan_money(
+        "loan",
+        loan,
+        loan.taken_on,
+        _money(loan.amount),
+        f"Borrowed from {loan.lender_name}",
+        borrowed=True,
+    )
+
+
+def plan_loan_repayment(row: LoanRepayment, loan: Loan) -> Optional[Plan]:
+    return _plan_loan_money(
+        "loan_repayment",
+        row,
+        row.paid_on,
+        _money(row.principal),
+        f"Paid back to {loan.lender_name}",
+        borrowed=False,
+    )
+
+
 def plan_payout(pay: PayrollPayment) -> Optional[Plan]:
     gross = _money(pay.gross_daily) + _money(pay.gross_extras)
     net = _money(pay.net_paid)
@@ -574,13 +623,30 @@ def _reverse_live(
                 raise
 
 
+def _free_fingerprint(session: Session, plan: Plan) -> str:
+    """The ledger keeps every posting and allows each fingerprint once. A record that is
+    back to a version posted before (and since reversed) gets a numbered one."""
+    used = (
+        session.query(FinanceEntry.id)
+        .filter(
+            FinanceEntry.kind == "posting",
+            FinanceEntry.source_type == plan.source_type,
+            FinanceEntry.source_id == plan.source_id,
+            FinanceEntry.source_fingerprint.startswith(plan.fingerprint),
+        )
+        .count()
+    )
+    return f"{plan.fingerprint}{AGAIN}{used}" if used else plan.fingerprint
+
+
 def _as_posted(live: FinanceEntry, plan: Plan, closed: Optional[date]) -> bool:
     """Whether the live posting can stay. A record posted on the day of its UTC stamp is
     posted again on its Indian day, but closed books are left as they were filed."""
-    if live.source_fingerprint == plan.fingerprint:
+    posted = live.source_fingerprint.split(AGAIN)[0]
+    if posted == plan.fingerprint:
         return True
     return (
-        live.source_fingerprint == plan.utc_day_fingerprint
+        posted == plan.utc_day_fingerprint
         and closed is not None
         and live.entry_date <= closed
     )
@@ -632,7 +698,7 @@ def _apply(
                 created_by=user_id,
                 source_type=plan.source_type,
                 source_id=plan.source_id,
-                source_fingerprint=plan.fingerprint,
+                source_fingerprint=_free_fingerprint(session, plan),
             )
             result.posted += 1
         except HTTPException as e:
@@ -745,6 +811,19 @@ def _costs(session, result, user_id, date_from, date_to, dry_run):
     run("purchase", purchases, plan_purchase)
     run("purchase_payment", purchases, plan_purchase_payment)
     run("expense", rows(Expense, Expense.spent_on), plan_expense)
+    run("loan", rows(Loan, Loan.taken_on), plan_loan)
+    repayments = rows(LoanRepayment, LoanRepayment.paid_on)
+    loans = {
+        loan.id: loan
+        for loan in session.query(Loan).filter(
+            Loan.id.in_({r.loan_id for r in repayments} or [None])
+        )
+    }
+    run(
+        "loan_repayment",
+        repayments,
+        lambda r: plan_loan_repayment(r, loans[r.loan_id]),
+    )
     run("payroll_payment", rows(PayrollPayment, PayrollPayment.paid_on), plan_payout)
     # ponytail: a wage flipped back to unpaid with its paid_at cleared drops out of the
     # window and is not reversed; wages are never un-paid in the app today

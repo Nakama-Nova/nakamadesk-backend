@@ -17,6 +17,7 @@ CHART = [
     ("2100", "Customer advances", "liability", "credit"),
     ("2200", "Wages owed", "liability", "credit"),
     ("2300", "GST payable", "liability", "credit"),
+    ("2400", "Loans to repay", "liability", "credit"),
     ("3000", "Owner's capital and drawings", "equity", "credit"),
     ("4000", "Sales", "income", "credit"),
     ("5000", "Raw material bought", "expense", "debit"),
