@@ -4,6 +4,7 @@ publishing. Every change locks the row and quotes the version the person saw, so
 approves or overwrites text they have not read.
 """
 
+import re
 from typing import List, Optional
 from uuid import UUID
 
@@ -20,8 +21,14 @@ from app.schemas.journal import (
     JournalRow,
 )
 from app.services import audit, media_service
+from app.services.object_store import S3Store
 
 CHANGED = "This post changed since you opened it. Open it again."
+MAX_PHOTOS = 20
+
+_TARGET = re.compile(r"\]\(\s*([^)\s]*)")
+_REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:", re.M)  # [name]: address
+_SITE_PATH = re.compile(r"/(?![/\\])")  # one slash: not //host or /\host
 
 
 def can_publish(db: Session, user: User) -> bool:
@@ -112,6 +119,72 @@ def list_rows(db: Session, user: User) -> List[JournalRow]:
     ]
 
 
+def _is_image(body: str, close: int) -> bool:
+    """Whether the "[...]" ending at `close` is written as a picture, "![...]"."""
+    depth = 0
+    for i in range(close, -1, -1):
+        depth += {"]": 1, "[": -1}.get(body[i], 0)
+        if depth == 0:
+            return i > 0 and body[i - 1] == "!"
+    return False
+
+
+def _refuse(detail: str):
+    raise HTTPException(status_code=422, detail=detail)
+
+
+def check_content(db: Session, post: JournalPost, content: dict) -> None:
+    """Pictures must be this post's own; links must be https or a page of the site."""
+    photos = photos_of(db, post.id)
+    urls = {media_service.url(p.storage_key) for p in photos}
+    cover = content.get("cover_photo_id")
+    if cover and cover not in {str(p.id) for p in photos}:
+        _refuse("The cover must be one of this post's photos")
+    body = content.get("body", "")
+    if _REFERENCE.search(body):
+        _refuse("Write links as [words](address), not as numbered references")
+    for m in _TARGET.finditer(body):
+        target = m.group(1)
+        if _is_image(body, m.start()):
+            if target not in urls:
+                _refuse(f"Not one of this post's photos: {target[:200]}")
+        elif not (target.startswith("https://") or _SITE_PATH.match(target)):
+            _refuse(f"A link must start https:// or / : {target[:200]}")
+
+
+def add_photo(
+    db: Session,
+    user: User,
+    post_id: UUID,
+    content_type: str,
+    data: bytes,
+    alt: Optional[str],
+    store: Optional[S3Store],
+) -> JournalPhoto:
+    post = get_locked(db, post_id, None)
+    require_edit(db, user, post)
+    if len(photos_of(db, post.id)) >= MAX_PHOTOS:
+        raise HTTPException(
+            status_code=409, detail=f"A post holds up to {MAX_PHOTOS} photos"
+        )
+    kind, ext = media_service.validate(content_type, data)
+    if kind != "image":
+        raise HTTPException(status_code=415, detail="Only JPG, PNG or WebP pictures")
+    ext, data, _ = media_service.optimise_image(ext, data)
+    key, storage = media_service.save_public(post.id, ext, data, store)
+    try:
+        photo = JournalPhoto(post_id=post.id, storage_key=key, storage=storage, alt=alt)
+        db.add(photo)
+        db.flush()
+        audit.record(db, user.id, "journal_photos", photo.id, "create")
+        db.commit()
+    except Exception:
+        db.rollback()
+        media_service.delete(key, storage, store)  # no orphan file
+        raise
+    return photo
+
+
 def _content(data: JournalContentIn) -> dict:
     return data.model_dump(mode="json", exclude={"version"})
 
@@ -135,6 +208,7 @@ def create(db: Session, user: User, data: JournalContentIn) -> JournalPost:
     )
     db.add(post)
     db.flush()
+    check_content(db, post, post.draft)
     note(db, user, post, "create")
     db.commit()
     return post
@@ -145,7 +219,9 @@ def save(
 ) -> JournalPost:
     post = get_locked(db, post_id, version)
     require_edit(db, user, post)
-    post.draft = _content(data)
+    content = _content(data)
+    check_content(db, post, content)
+    post.draft = content
     post.draft_state = "editing"
     post.review_note = None
     note(db, user, post, "update")
@@ -153,7 +229,13 @@ def save(
     return post
 
 
-def remove(db: Session, user: User, post_id: UUID, version: int) -> None:
+def remove(
+    db: Session,
+    user: User,
+    post_id: UUID,
+    version: int,
+    store: Optional[S3Store],
+) -> None:
     post = get_locked(db, post_id, version)
     require_edit(db, user, post)
     if post.published_on and not can_publish(db, user):
@@ -161,5 +243,8 @@ def remove(db: Session, user: User, post_id: UUID, version: int) -> None:
             status_code=403, detail="Only the owner can delete a published post"
         )
     note(db, user, post, "delete")
+    files = [(ph.storage_key, ph.storage) for ph in photos_of(db, post.id)]
     db.delete(post)
     db.commit()
+    for key, storage in files:
+        media_service.delete(key, storage, store)
