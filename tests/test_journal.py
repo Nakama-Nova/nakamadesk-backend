@@ -105,3 +105,9 @@ def test_the_admin_page_has_the_journal(client):
     assert 'id="journal"' in page
     script = page.split("// journal start")[1].split("// journal end")[0]
     assert "innerHTML" not in script and "/site/journal" in script
+
+
+def test_typed_text_never_becomes_an_address_in_the_preview(client):
+    page = client.get("/site/admin").text
+    script = page.split("// journal start")[1].split("// journal end")[0]
+    assert ".href" not in script and ".src = target" not in script

@@ -226,10 +226,12 @@ function jinline(parent, text) {
     parent.append(text.slice(at, m.index));
     at = re.lastIndex;
     const [all, bang, label, target, bold, italic] = m;
+    const photo = jphotos.find((p) => p.url === target);
     if (bold) parent.append(jel("strong", bold));
     else if (italic) parent.append(jel("em", italic));
-    else if (bang && jphotos.some((p) => p.url === target)) { const i = jel("img"); i.src = target; i.alt = label; parent.append(i); }
-    else if (!bang && /^(https:\/\/|\/(?![\/\\]))/.test(target)) { const a = jel("a", label); a.href = target; a.target = "_blank"; a.rel = "noopener noreferrer"; parent.append(a); }
+    else if (bang && photo) { const i = jel("img"); i.src = photo.url; i.alt = label; parent.append(i); }
+    // A typed address is shown, not made clickable: the approver reads where it goes.
+    else if (!bang && /^(https:\/\/|\/(?![\/\\]))/.test(target)) parent.append(jel("u", label), " (" + target + ")");
     else parent.append(all);
   }
   parent.append(text.slice(at));
