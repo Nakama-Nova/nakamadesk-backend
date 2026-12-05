@@ -37,8 +37,13 @@ RESERVED_SLUGS = {
     "how-a-made-to-order-piece-comes-together",
 }
 
+# What the text may contain, judged by the characters any Markdown reader needs, so there is
+# nothing to disagree about: a link is "](address)" or "<address>", a named reference needs
+# "]:", and a picture starts "![" and must be exactly "![words](one of the post's photos)".
 _TARGET = re.compile(r"\]\(\s*([^)\s]*)")
-_REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:", re.M)  # [name]: address
+_PICTURE = re.compile(r"!\[[^\[\]`\\<]*\]\(([^()\s]+)\)")
+_AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*|[^<>\s]+@[^<>\s]+)>")
+_ENTITY = re.compile(r"&(#|\w+;)")  # "&#47;" would turn into "/" after the check
 _SITE_PATH = re.compile(r"/(?![/\\])")  # one slash: not //host or /\host
 
 
@@ -130,16 +135,6 @@ def list_rows(db: Session, user: User) -> List[JournalRow]:
     ]
 
 
-def _is_image(body: str, close: int) -> bool:
-    """Whether the "[...]" ending at `close` is written as a picture, "![...]"."""
-    depth = 0
-    for i in range(close, -1, -1):
-        depth += {"]": 1, "[": -1}.get(body[i], 0)
-        if depth == 0:
-            return i > 0 and body[i - 1] == "!"
-    return False
-
-
 def _refuse(detail: str):
     raise HTTPException(status_code=422, detail=detail)
 
@@ -152,14 +147,20 @@ def check_content(db: Session, post: JournalPost, content: dict) -> None:
     if cover and cover not in {str(p.id) for p in photos}:
         _refuse("The cover must be one of this post's photos")
     body = content.get("body", "")
-    if _REFERENCE.search(body):
-        _refuse("Write links as [words](address), not as numbered references")
-    for m in _TARGET.finditer(body):
-        target = m.group(1)
-        if _is_image(body, m.start()):
-            if target not in urls:
-                _refuse(f"Not one of this post's photos: {target[:200]}")
-        elif not (target.startswith("https://") or _SITE_PATH.match(target)):
+    if "]:" in body:
+        _refuse('Write links as [words](address); "]:" is not allowed')
+    for picture in _PICTURE.finditer(body):
+        if picture.group(1) not in urls:
+            _refuse(f"Not one of this post's photos: {picture.group(1)[:200]}")
+    rest = _PICTURE.sub("", body)
+    if "![" in rest:
+        _refuse("Add pictures with the photo's 'Insert in text' button")
+    for target in _TARGET.findall(rest):
+        allowed = target.startswith("https://") or _SITE_PATH.match(target)
+        if not allowed or _ENTITY.search(target):
+            _refuse(f"A link must start https:// or / : {target[:200]}")
+    for target in _AUTOLINK.findall(rest):
+        if not target.startswith("https://"):
             _refuse(f"A link must start https:// or / : {target[:200]}")
 
 

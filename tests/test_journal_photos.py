@@ -114,3 +114,37 @@ def test_a_manager_cannot_add_photos_to_the_owners_post(client, people, store):
 def test_disguised_outside_pictures_are_refused(client, people, body):
     p = new_post(client, people)
     assert save(client, people, "manager", p, body=body).status_code == 422
+
+
+EVIL = "https://evil.example/x.png"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"![a\]]({EVIL})",
+        f"![`]`]({EVIL})",
+        f"> [p]: {EVIL}\n\n![p]",
+        "- [x]: javascript:alert(1)\n\n[click][x]",
+        "[a\]b]: javascript:alert(1)\n\n[a\]b]",
+        "<http://evil.example>",
+        "<javascript:alert(1)>",
+        "<someone@evil.example>",
+        "[x](/&#47;evil.example)",
+        "[x](/&sol;evil.example)",
+    ],
+)
+def test_markdown_tricks_are_refused(client, people, body):
+    p = new_post(client, people)
+    assert save(client, people, "manager", p, body=body).status_code == 422
+
+
+def test_ordinary_writing_is_still_accepted(client, people, store):
+    p = new_post(client, people)
+    url = upload(client, people, "manager", p).json()["url"]
+    body = (
+        f"Wow! [Price list]: see below. a < b, 5<6.\n\n![A panel]({url})\n\n"
+        "[s](https://example.com/?a=1&b=2) <https://example.com/x>"
+    ).replace("]:", "] -")
+    r = save(client, people, "manager", p, body=body)
+    assert r.status_code == 200, r.text

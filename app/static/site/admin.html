@@ -149,7 +149,7 @@ async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}), Authorization: "Bearer " + token } });
   if (r.status === 401) { location.reload(); }
   const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(typeof (j && j.detail) === "string" ? j.detail : (Array.isArray(j && j.detail) && j.detail[0] ? j.detail[0].msg : "Something went wrong"));
+  if (!r.ok) throw Object.assign(new Error(typeof (j && j.detail) === "string" ? j.detail : (Array.isArray(j && j.detail) && j.detail[0] ? j.detail[0].msg : "Something went wrong")), { status: r.status });
   return j;
 }
 function preview() { $("preview").textContent = $("msg").value + ($("url").value ? "  \u203a " + ($("lbl").value || "Learn more") : ""); }
@@ -237,7 +237,7 @@ function jinline(parent, text) {
 function jrender() {
   const view = $("jview"); view.replaceChildren(jel("h2", $("jt").value || "(no title)"));
   const cover = jphotos.find((p) => p.id === jcover);
-  if (cover) { const i = jel("img"); i.src = cover.url; i.alt = cover.alt || ""; view.append(i); }
+  if (cover) { const i = jel("img"); i.src = cover.url; i.alt = cover.alt || ""; view.append(i, jel("small", "Cover description, shown publicly: " + (cover.alt || "(none)"))); }
   let list = null, para = null;
   for (const line of $("jb").value.split("\n")) {
     const head = line.match(/^(#{1,3})\s+(.*)/), item = line.match(/^\s*(?:([-*])|\d+\.)\s+(.*)/);
@@ -257,10 +257,10 @@ function jdrawPhotos(editable) {
   const box = $("jphotos"); box.replaceChildren();
   for (const p of jphotos) {
     const row = jel("div"); row.className = "photo";
-    const i = jel("img"); i.src = p.url; i.alt = p.alt || ""; row.append(i);
+    const i = jel("img"); i.src = p.url; i.alt = p.alt || ""; row.append(i, jel("span", "Description: " + (p.alt || "(none)")));
     if (editable) {
       row.append(jbutton(p.id === jcover ? "Cover (remove)" : "Use as cover", () => { jcover = p.id === jcover ? null : p.id; jdrawPhotos(true); jtouch(); }));
-      row.append(jbutton("Insert in text", () => jinsert("\n\n![" + (p.alt || "").replace(/[\[\]]/g, "") + "](" + p.url + ")\n\n", "")));
+      row.append(jbutton("Insert in text", () => jinsert("\n\n![" + (p.alt || "").replace(/[\[\]`\\<]/g, "") + "](" + p.url + ")\n\n", "")));
     }
     box.append(row);
   }
@@ -302,13 +302,14 @@ function jfields() {
 }
 async function jlist() {
   let rows;
-  try { rows = await api("/site/journal"); } catch (e) { $("journal").hidden = true; return; }
+  try { rows = await api("/site/journal"); }
+  catch (e) { if (e.status === 403) $("journal").hidden = true; else jsay("jmsg", "Could not refresh the list: " + e.message, "err"); return; }
   const box = $("jlist"); box.replaceChildren();
   if (!rows.length) box.append(jel("p", "No posts yet."));
   for (const r of rows) {
     const row = jel("div"); row.className = "row";
     row.append(jel("span", r.title + " (" + JSTATUS[r.status] + ")"));
-    row.append(jbutton("Open", async () => { if (!jleave()) return; try { jsay("jdone", ""); jopen(await api("/site/journal/" + r.id)); } catch (e) { jsay("jmsg", e.message, "err"); } }));
+    row.append(jbutton("Open", async () => { if (jbusy || !jleave()) return; try { jsay("jdone", ""); jopen(await api("/site/journal/" + r.id)); } catch (e) { jsay("jmsg", e.message, "err"); } }));
     box.append(row);
   }
 }
@@ -343,8 +344,8 @@ $("jdelete").onclick = () => {
   if (!confirm("Delete this post and its photos for good?")) return;
   jrun("", async () => { await api("/site/journal/" + jpost.id + "?version=" + jpost.version, { method: "DELETE" }); jpost = null; jdirty = false; $("jedit").hidden = true; jsay("jmsg", "Post deleted.", "ok"); });
 };
-$("jnew").onclick = () => { if (jleave()) { jsay("jdone", ""); jsay("jmsg", ""); jopen(null); } };
-$("jclose").onclick = () => { if (jleave()) { jdirty = false; $("jedit").hidden = true; } };
+$("jnew").onclick = () => { if (!jbusy && jleave()) { jsay("jdone", ""); jsay("jmsg", ""); jopen(null); } };
+$("jclose").onclick = () => { if (!jbusy && jleave()) { jdirty = false; $("jedit").hidden = true; } };
 for (const id of ["jt", "js", "jb", "jg"]) $(id).addEventListener("input", jtouch);
 for (const b of $("jtools").children) b.onclick = () => jinsert(...b.dataset.md.split("|"));
 $("jfile").onchange = () => {
