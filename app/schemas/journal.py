@@ -1,5 +1,6 @@
 """Journal posts, as staff and the public see them."""
 
+import datetime as dt
 from datetime import date, datetime
 from typing import List, Optional
 from uuid import UUID
@@ -64,3 +65,18 @@ class JournalRow(BaseModel):
     version: int
     mine: bool
     updated_at: datetime
+
+
+class PublicJournalCard(BaseModel):
+    slug: str
+    title: str
+    summary: str
+    date: dt.date
+    tags: List[str]
+    cover_url: Optional[str]
+    cover_alt: Optional[str]
+    minutes: int
+
+
+class PublicJournalPost(PublicJournalCard):
+    body: str

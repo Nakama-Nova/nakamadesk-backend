@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.ratelimit import public_rate_limit
 from app.db.deps import get_db, get_uow
 from app.repositories.base import AbstractUnitOfWork
+from app.schemas.journal import PublicJournalCard, PublicJournalPost
 from app.schemas.public import (
     BrevoWebhookEvent,
     CheckoutRequest,
@@ -34,6 +35,7 @@ from app.schemas.public import (
 )
 from app.services import (
     comment_service,
+    journal_service,
     newsletter_service,
     public_service,
     site_service,
@@ -129,6 +131,21 @@ def announcement(db: Session = Depends(get_db)):
 def banner(db: Session = Depends(get_db)):
     """The feature banner for the home page, or null when there is none right now."""
     return site_service.public_banner(db)
+
+
+@router.get("/journal", response_model=List[PublicJournalCard])
+def journal_list(
+    limit: int = Query(50, ge=1, le=50),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Published Journal posts, newest first."""
+    return journal_service.public_list(db, limit, offset)
+
+
+@router.get("/journal/{slug}", response_model=PublicJournalPost)
+def journal_post(slug: str, db: Session = Depends(get_db)):
+    return journal_service.public_post(db, slug)
 
 
 @router.post(

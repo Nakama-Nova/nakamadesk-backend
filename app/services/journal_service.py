@@ -21,6 +21,8 @@ from app.schemas.journal import (
     JournalPhotoOut,
     JournalPostOut,
     JournalRow,
+    PublicJournalCard,
+    PublicJournalPost,
 )
 from app.services import audit, media_service
 from app.services.object_store import S3Store
@@ -341,3 +343,52 @@ def unpublish(db: Session, user: User, post_id: UUID, version: int) -> JournalPo
     note(db, user, post, "unpublish")
     db.commit()
     return post
+
+
+# --------------------------------------------------------------------------- public
+def _cards(db: Session, posts: List[JournalPost]) -> List[PublicJournalCard]:
+    wanted = [p.live["cover_photo_id"] for p in posts if p.live.get("cover_photo_id")]
+    covers = {
+        str(ph.id): ph
+        for ph in db.query(JournalPhoto).filter(JournalPhoto.id.in_(wanted))
+    }
+    out = []
+    for p in posts:
+        cover = covers.get(p.live.get("cover_photo_id"))
+        out.append(
+            PublicJournalCard(
+                slug=p.slug,
+                title=p.live["title"],
+                summary=p.live["summary"],
+                date=p.published_on,
+                tags=p.live["tags"],
+                cover_url=media_service.url(cover.storage_key) if cover else None,
+                cover_alt=cover.alt if cover else None,
+                minutes=max(1, round(len(p.live["body"].split()) / 200)),
+            )
+        )
+    return out
+
+
+def _live(db: Session):
+    return db.query(JournalPost).filter(JournalPost.live.isnot(None))
+
+
+def public_list(db: Session, limit: int, offset: int) -> List[PublicJournalCard]:
+    posts = (
+        _live(db)
+        .order_by(JournalPost.published_on.desc(), JournalPost.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return _cards(db, posts)
+
+
+def public_post(db: Session, slug: str) -> PublicJournalPost:
+    post = _live(db).filter(JournalPost.slug == slug).first()
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    return PublicJournalPost(
+        **_cards(db, [post])[0].model_dump(), body=post.live["body"]
+    )
