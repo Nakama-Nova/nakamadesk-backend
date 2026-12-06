@@ -23,9 +23,16 @@ from app.models.demolition import (
 )
 from app.models.labour import CasualDay
 from app.models.plant_unit import PlantUnit
+from app.services import (
+    demo_agreement_service,
+    demo_sale_service,
+    demo_statement_pdf,
+    letter_service,
+    media_service,
+)
 from app.services import demo_photo_service as photos_svc
-from app.services import demo_sale_service, media_service
 from app.services import demolition_service as svc
+from app.services.labour_service import today
 from app.services.object_store import S3Store, get_store_or_none
 from app.utils.paging import Page
 
@@ -335,6 +342,37 @@ def statement(
     for key, model in rows.items():
         out[key] = [model.model_validate(r) for r in out[key]]
     return {"building": BuildingOut.model_validate(b), **out}
+
+
+@router.get("/buildings/{building_id}/statement.pdf")
+def statement_pdf(
+    building_id: UUID,
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """The statement to print, ending with the signature lines (and the caller's own picture)."""
+    b = _mine(db, acc, building_id)
+    try:
+        picture = demo_agreement_service.get_signature(db, acc.user.id, store)
+    except HTTPException:  # none uploaded: the line is left to sign by hand
+        picture = None
+    pdf = demo_statement_pdf.render(
+        b,
+        svc.statement(db, b),
+        letter_service.get_profile(db),
+        acc.user.full_name or acc.user.username,
+        picture,
+        today(),
+    )
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{b.code}-statement.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post("/buildings/{building_id}/dues", response_model=DueOut, status_code=201)

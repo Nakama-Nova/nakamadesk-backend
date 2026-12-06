@@ -27,6 +27,14 @@ their uploaded signature, `PUT /demolition/my-signature`), `send-back`s, `reopen
 `demolition:agreement:approve` (owner). See
 [the design](superpowers/specs/2026-12-05-demolition-agreements-design.md).
 
+## Printing the statement
+
+`GET /demolition/buildings/{id}/statement.pdf` (right `demolition:building:read`, place-aware) prints
+the building on the letterhead: details, money, instalments, payments, costs (with coolies),
+what came out, the result, and at the end the signature lines. The caller's own uploaded
+signature picture goes under "Prepared by" when they have one; the other line is left to sign
+by hand.
+
 ## Pictures
 
 `POST /demolition/buildings/{id}/photos` (multipart `file`, `stage` before/during/after/item/paper,
