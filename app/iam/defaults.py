@@ -53,6 +53,8 @@ SALES_BOSS = SALES_DESK + (
     "purchases:purchase:cancel",
 )
 
+BOARD = ("tasks:task:work",)  # every role that does the shop's work
+
 FLOOR_VIEW = ("items:item:read", "attendance:record:read_own")
 PRODUCTION_BOSS = (
     "production:job:create",
@@ -175,6 +177,7 @@ SYSTEM_ROLES = {
             *TIMBER_BOSS,
             *STATUTORY_BOSS,
             *LABOUR_BOSS,
+            *BOARD,
         ),
     ),
     "accountant": (
@@ -191,11 +194,12 @@ SYSTEM_ROLES = {
             *DOCS_DESK,
             *PEOPLE_DESK,
             *LEAVE_SELF,
+            *BOARD,
         ),
     ),
-    "achari": ("Achari", _allow(*ACHARI, *TIMBER_VIEW, *LEAVE_SELF)),
-    "worker": ("Worker", _allow(*FLOOR_VIEW, "lab:part:read", *LEAVE_SELF)),
-    "artisan": ("Artisan", _allow(*FLOOR_VIEW, *ARTISAN, *LEAVE_SELF)),
+    "achari": ("Achari", _allow(*ACHARI, *TIMBER_VIEW, *LEAVE_SELF, *BOARD)),
+    "worker": ("Worker", _allow(*FLOOR_VIEW, "lab:part:read", *LEAVE_SELF, *BOARD)),
+    "artisan": ("Artisan", _allow(*FLOOR_VIEW, *ARTISAN, *LEAVE_SELF, *BOARD)),
 }
 
 

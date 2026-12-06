@@ -65,6 +65,7 @@ from app.api import (
     statutory,
     stock_locations,
     sync,
+    tasks,
     team,
     timber,
     tools,
@@ -143,6 +144,7 @@ app.include_router(statutory.router)
 app.include_router(timber.router)
 app.include_router(pos.router)
 app.include_router(team.router)
+app.include_router(tasks.router)
 app.include_router(leave.router)
 app.include_router(shifts.shifts)
 app.include_router(shifts.holidays)

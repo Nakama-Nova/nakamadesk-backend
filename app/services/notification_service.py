@@ -12,6 +12,10 @@ Who is told what:
   artisan         finished or failed 3D scans (their own work)
   anyone with people reporting to them (the owner: everyone)
                   a person checked in or out away from every plant unit
+  everyone with the task board
+                  a task given to them, a comment on their task, and (to whoever
+                  made it; for blocked or review the assignee's manager too) a task
+                  blocked, ready for review or done
 Everyone else gets nothing.
 """
 
@@ -31,6 +35,7 @@ from app.models.order import Order
 from app.models.order_payment import OrderPayment
 from app.models.restoration import RestorationProject
 from app.models.scan_job import ScanJob
+from app.models.task import Task, TaskEvent
 from app.models.user import User
 from app.services import plant_unit_service, team_service
 
@@ -198,6 +203,7 @@ def feed(db: Session, user: User, since: datetime, limit: int = 50) -> List[Dict
 
     events += _off_site_events(db, user, since, limit)
     events += _journal_events(db, user, since, limit)
+    events += _task_events(db, user, since, limit)
 
     events.sort(key=lambda e: e["created_at"])
     return events[-limit:]
@@ -236,6 +242,62 @@ def _journal_events(db: Session, user: User, since: datetime, limit: int) -> Lis
         body = f"{title}: {p.review_note}" if returned else f"{title} is on the website"
         add(p, "journal_decided", "decided", p.decided_at,
             "Journal post sent back" if returned else "Journal post approved", body)  # fmt: skip
+    return out
+
+
+def _task_events(db: Session, user: User, since: datetime, limit: int) -> List[Dict]:
+    """What other people did to work that is mine, that I gave out, or that I manage."""
+    if not iam.allowed(db, user, "tasks:task:work"):
+        return []
+    my_people = db.query(User.id).filter(User.reports_to_id == user.id)
+    mine = or_(Task.assignee_id == user.id, Task.created_by == user.id)
+    moved = TaskEvent.kind == "status"
+    rows = (
+        db.query(TaskEvent, Task)
+        .join(Task, Task.id == TaskEvent.task_id)
+        .filter(
+            TaskEvent.created_at > _naive(since),
+            or_(TaskEvent.actor_id.is_(None), TaskEvent.actor_id != user.id),
+            or_(
+                and_(
+                    TaskEvent.kind.in_(("created", "assigned")),
+                    TaskEvent.to_user_id == user.id,
+                ),
+                and_(TaskEvent.kind == "comment", mine),
+                and_(
+                    moved,
+                    TaskEvent.to_status.in_(("blocked", "review", "done")),
+                    Task.created_by == user.id,
+                ),
+                and_(
+                    moved,
+                    TaskEvent.to_status.in_(("blocked", "review")),
+                    Task.assignee_id.in_(my_people),
+                ),
+            ),
+        )
+        .order_by(TaskEvent.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    titles = {
+        "blocked": "Task blocked",
+        "review": "Task ready for review",
+        "done": "Task done",
+    }
+    out = []
+    for e, task in rows:
+        if e.kind == "comment":
+            kind, title, body = "task_comment", "New comment", f"{task.title}: {e.note}"
+        elif e.kind == "status":
+            kind, title = f"task_{e.to_status}", titles[e.to_status]
+            body = f"{task.title}: {e.note}" if e.note else task.title
+        else:
+            kind, title, body = "task_assigned", "New task for you", task.title
+        out.append(
+            _event(f"task:{e.id}", kind, title, body[:200], e.created_at, "tasks",
+                   task.id)
+        )  # fmt: skip
     return out
 
 
