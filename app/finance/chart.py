@@ -20,6 +20,7 @@ CHART = [
     ("2400", "Loans to repay", "liability", "credit"),
     ("3000", "Owner's capital and drawings", "equity", "credit"),
     ("4000", "Sales", "income", "credit"),
+    ("4100", "Demolition income", "income", "credit"),
     ("5000", "Raw material bought", "expense", "debit"),
     ("5100", "Wages", "expense", "debit"),
     ("5200", "Repairs and maintenance", "expense", "debit"),
