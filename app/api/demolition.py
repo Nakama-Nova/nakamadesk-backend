@@ -29,6 +29,7 @@ from app.services import (
     demo_statement_pdf,
     letter_service,
     media_service,
+    report_pdf,
 )
 from app.services import demo_photo_service as photos_svc
 from app.services import demolition_service as svc
@@ -344,6 +345,17 @@ def statement(
     return {"building": BuildingOut.model_validate(b), **out}
 
 
+def _pdf(content: bytes, name: str) -> Response:
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{name}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/buildings/{building_id}/statement.pdf")
 def statement_pdf(
     building_id: UUID,
@@ -353,26 +365,48 @@ def statement_pdf(
 ):
     """The statement to print, ending with the signature lines (and the caller's own picture)."""
     b = _mine(db, acc, building_id)
-    try:
-        picture = demo_agreement_service.get_signature(db, acc.user.id, store)
-    except HTTPException:  # none uploaded: the line is left to sign by hand
-        picture = None
-    pdf = demo_statement_pdf.render(
-        b,
-        svc.statement(db, b),
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = demo_statement_pdf.statement(
+        b, svc.statement(db, b), letter_service.get_profile(db), who, picture, today()
+    )
+    return _pdf(pdf, f"{b.code}-statement.pdf")
+
+
+@router.get("/buildings.pdf")
+def buildings_pdf(
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """Every building I may see on one page: agreed, paid, balance and cash result."""
+    q = acc.narrow(db.query(DemoBuilding), DemoBuilding.place_id)
+    rows = q.order_by(DemoBuilding.code).limit(report_pdf.MAX_ROWS).all()
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = demo_statement_pdf.buildings(
+        [(b, svc.statement(db, b)) for b in rows],
         letter_service.get_profile(db),
-        acc.user.full_name or acc.user.username,
+        who,
         picture,
         today(),
     )
-    return Response(
-        content=pdf,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'inline; filename="{b.code}-statement.pdf"',
-            "Cache-Control": "no-store",
-        },
+    return _pdf(pdf, "demolition-buildings.pdf")
+
+
+@router.get("/for-sale.pdf")
+def for_sale_pdf(
+    acc: Access = Depends(require_place(WRITE)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """The recovered items not yet sold, to print for the yard or the counter."""
+    rows = demo_sale_service.for_sale(
+        db, None, scope=lambda x: acc.narrow(x, DemoBuilding.place_id)
+    )[: report_pdf.MAX_ROWS]
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = demo_statement_pdf.for_sale(
+        rows, letter_service.get_profile(db), who, picture, today()
     )
+    return _pdf(pdf, "demolition-unsold.pdf")
 
 
 @router.post("/buildings/{building_id}/dues", response_model=DueOut, status_code=201)

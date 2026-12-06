@@ -27,13 +27,21 @@ their uploaded signature, `PUT /demolition/my-signature`), `send-back`s, `reopen
 `demolition:agreement:approve` (owner). See
 [the design](superpowers/specs/2026-12-05-demolition-agreements-design.md).
 
-## Printing the statement
+## Printing
 
-`GET /demolition/buildings/{id}/statement.pdf` (right `demolition:building:read`, place-aware) prints
-the building on the letterhead: details, money, instalments, payments, costs (with coolies),
-what came out, the result, and at the end the signature lines. The caller's own uploaded
-signature picture goes under "Prepared by" when they have one; the other line is left to sign
-by hand.
+Every printout is on the letterhead and ends with signature lines: "Checked by" to sign by
+hand, and "Prepared by" with the caller's own uploaded signature picture when they have one
+(shared maker: `app/services/report_pdf.py`).
+
+- `GET /demolition/buildings/{id}/statement.pdf` (right `demolition:building:read`,
+  place-aware): details, money, instalments, payments, costs (with coolies), what came out,
+  the result; the signature block is for the owner or department representative.
+- `GET /demolition/buildings.pdf` (read, place-aware): every building, one line each: agreed,
+  paid, balance, cash result.
+- `GET /demolition/for-sale.pdf` (right to sell, place-aware): the recovered items not yet
+  sold, with their estimated worth.
+- Timber depot (see TIMBER_DEPOT.md): `GET /timber/lots.pdf` (same filters as the lot list) and
+  `GET /timber/lots/{id}/ledger.pdf`.
 
 ## Pictures
 

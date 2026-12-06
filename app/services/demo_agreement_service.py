@@ -54,6 +54,16 @@ def get_signature(db: Session, user_id, store=None) -> bytes:
     raise HTTPException(status_code=404, detail="No signature uploaded yet")
 
 
+def printer(db: Session, user, store=None):
+    """(name, signature picture or None) of whoever prints a report: the picture is theirs only,
+    and without one the line is left to sign by hand."""
+    try:
+        picture = get_signature(db, user.id, store)
+    except HTTPException:
+        picture = None
+    return (user.full_name or user.username), picture
+
+
 def save_signature(db: Session, user_id, data: bytes, content_type: str, store=None):
     kind, _ = media_service.validate(content_type, data)
     if kind != "image":
