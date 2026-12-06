@@ -190,6 +190,10 @@ class ReconciliationMonth(BaseModel):
     report_expenses: Decimal = Decimal("0.00")
     ledger_expenses: Decimal = Decimal("0.00")
     expenses_difference: Decimal = Decimal("0.00")
+    # clearing fees and recovered goods sold without a bill
+    report_other_income: Decimal = Decimal("0.00")
+    ledger_other_income: Decimal = Decimal("0.00")
+    other_income_difference: Decimal = Decimal("0.00")
 
 
 class Reconciliation(BaseModel):

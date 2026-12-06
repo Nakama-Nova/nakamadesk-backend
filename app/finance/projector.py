@@ -9,7 +9,8 @@ each record is posted once per version of that record.
   * record that should no longer count (a cancelled sale) -> its entry is reversed
 
 Covered: counter sales, billed orders and customer payments on orders; confirmed
-purchases and what is paid for them; expenses; loans taken and repaid; pay-outs, old-style wage payments and
+purchases and what is paid for them; expenses; loans taken and repaid; demolition fees
+and recovered goods sold without a bill; pay-outs, old-style wage payments and
 staff advances; machine purchases and repairs.
 
 Rules (section 4 of the plan), all dated the day the record says:
@@ -22,6 +23,9 @@ Rules (section 4 of the plan), all dated the day the record says:
   Purchase confirmed       Dr raw material bought         Cr we owe suppliers
   Purchase marked paid     Dr we owe suppliers            Cr unmatched payments
   Expense (not voided)     Dr the category's account      Cr cash or bank/UPI
+  Clearing fee received    Dr cash or bank/UPI            Cr demolition income
+  Recovered goods sold     Dr unmatched payments          Cr demolition income (and GST payable)
+                           (no bill, so no record of how it was paid)
   Money borrowed           Dr cash or bank/UPI            Cr loans to repay
   Loan paid back           Dr loans to repay              Cr cash or bank/UPI
                            (its interest is an expense, posted as one)
@@ -50,6 +54,7 @@ from app.finance import service
 from app.finance.models import FinanceEntry
 from app.finance.schemas import ReverseIn
 from app.models.daily_wage import DailyWage
+from app.models.demolition import DemoBuilding, DemoPayment, DemoRecovered
 from app.models.expense import Expense
 from app.models.loan import Loan, LoanRepayment
 from app.models.machine import Machine, MachineMaintenance
@@ -66,6 +71,7 @@ OWED_BY_CUSTOMERS, ADVANCES, SALES, GST = "1100", "2100", "4000", "2300"
 STAFF_ADVANCES, MACHINES, OWED_TO_SUPPLIERS = "1300", "1400", "2000"
 PURCHASES, WAGES, REPAIRS = "5000", "5100", "5200"
 LOANS = "2400"
+DEMOLITION_INCOME = "4100"
 OTHER_COSTS, UNSORTED = "5400", "5900"
 AGAIN = "#"  # marks the fingerprint of a version posted once more
 LOCK_KEY = 7420011  # keeps two runs from posting the same record at once
@@ -435,6 +441,62 @@ def plan_loan_repayment(row: LoanRepayment, loan: Loan) -> Optional[Plan]:
     )
 
 
+def plan_demo_fee(pay: DemoPayment, building: DemoBuilding) -> Optional[Plan]:
+    """A fee the other party paid us for clearing their building. A price we pay, a
+    deposit and its refund are not income."""
+    amount = _money(pay.amount)
+    if (
+        pay.voided_at is not None
+        or amount <= 0
+        or pay.purpose != "price"
+        or building.direction != "they_pay"
+    ):
+        return None
+    account, problem = method_account(pay.method)
+    return Plan(
+        source_type="demo_fee",
+        source_id=str(pay.id),
+        entry_date=pay.paid_on,
+        memo=f"Clearing fee: {building.name}",
+        lines=[
+            {"account": account, "debit": amount},
+            {"account": DEMOLITION_INCOME, "credit": amount},
+        ],
+        fingerprint=_fingerprint(str(pay.id), amount, str(pay.paid_on), pay.method),
+        exceptions=[problem] if problem else [],
+    )
+
+
+def plan_demo_sale(
+    item: DemoRecovered, building: Optional[DemoBuilding]
+) -> Optional[Plan]:
+    """Recovered goods sold without a bill (one sold on a counter bill is in that bill).
+    The sale records no payment method, so the money waits in the clearing account."""
+    amount, tax = _money(item.sold_amount), _money(item.sold_tax)
+    if (
+        item.state != "sold"
+        or item.state_before is not None
+        or item.sold_on is None
+        or amount <= 0
+    ):
+        return None
+    what = item.description or item.kind
+    lines = [
+        {"account": CLEARING, "debit": amount + tax},
+        {"account": DEMOLITION_INCOME, "credit": amount},
+    ]
+    if tax > 0:
+        lines.append({"account": GST, "credit": tax})
+    return Plan(
+        source_type="demo_sale",
+        source_id=str(item.id),
+        entry_date=item.sold_on,
+        memo=f"Sold {what}" + (f" from {building.name}" if building else ""),
+        lines=lines,
+        fingerprint=_fingerprint(str(item.id), amount, tax, str(item.sold_on)),
+    )
+
+
 def plan_payout(pay: PayrollPayment) -> Optional[Plan]:
     gross = _money(pay.gross_daily) + _money(pay.gross_extras)
     net = _money(pay.net_paid)
@@ -729,6 +791,7 @@ def project(
             _sales(session, result, user_id, date_from, date_to, dry_run)
             _order_payments(session, result, user_id, date_from, date_to, dry_run)
             _costs(session, result, user_id, date_from, date_to, dry_run)
+            _demolition_income(session, result, user_id, date_from, date_to, dry_run)
         finally:
             session.rollback()
             lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
@@ -797,6 +860,30 @@ def _order_payments(session, result, user_id, date_from, date_to, dry_run):
             payment, order, sales.get(order.sale_id)
         )
     _apply(session, "order_payment", plans, result, user_id, dry_run)
+
+
+def _demolition_income(session, result, user_id, date_from, date_to, dry_run):
+    fees = _window(
+        session.query(DemoPayment, DemoBuilding).join(
+            DemoBuilding, DemoBuilding.id == DemoPayment.building_id
+        ),
+        DemoPayment.paid_on,
+        date_from,
+        date_to,
+    ).all()
+    plans = {str(p.id): plan_demo_fee(p, b) for p, b in fees}
+    _apply(session, "demo_fee", plans, result, user_id, dry_run)
+
+    sold = _window(
+        session.query(DemoRecovered, DemoBuilding).join(
+            DemoBuilding, DemoBuilding.id == DemoRecovered.building_id
+        ),
+        DemoRecovered.sold_on,
+        date_from,
+        date_to,
+    ).all()
+    plans = {str(i.id): plan_demo_sale(i, b) for i, b in sold}
+    _apply(session, "demo_sale", plans, result, user_id, dry_run)
 
 
 def _costs(session, result, user_id, date_from, date_to, dry_run):
