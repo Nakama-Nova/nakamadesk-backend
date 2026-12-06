@@ -23,9 +23,17 @@ from app.models.demolition import (
 )
 from app.models.labour import CasualDay
 from app.models.plant_unit import PlantUnit
+from app.services import (
+    demo_agreement_service,
+    demo_sale_service,
+    demo_statement_pdf,
+    letter_service,
+    media_service,
+    report_pdf,
+)
 from app.services import demo_photo_service as photos_svc
-from app.services import demo_sale_service, media_service
 from app.services import demolition_service as svc
+from app.services.labour_service import today
 from app.services.object_store import S3Store, get_store_or_none
 from app.utils.paging import Page
 
@@ -335,6 +343,70 @@ def statement(
     for key, model in rows.items():
         out[key] = [model.model_validate(r) for r in out[key]]
     return {"building": BuildingOut.model_validate(b), **out}
+
+
+def _pdf(content: bytes, name: str) -> Response:
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{name}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/buildings/{building_id}/statement.pdf")
+def statement_pdf(
+    building_id: UUID,
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """The statement to print, ending with the signature lines (and the caller's own picture)."""
+    b = _mine(db, acc, building_id)
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = demo_statement_pdf.statement(
+        b, svc.statement(db, b), letter_service.get_profile(db), who, picture, today()
+    )
+    return _pdf(pdf, f"{b.code}-statement.pdf")
+
+
+@router.get("/buildings.pdf")
+def buildings_pdf(
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """Every building I may see on one page: agreed, paid, balance and cash result."""
+    q = acc.narrow(db.query(DemoBuilding), DemoBuilding.place_id)
+    rows = q.order_by(DemoBuilding.code).limit(report_pdf.MAX_ROWS).all()
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = demo_statement_pdf.buildings(
+        [(b, svc.statement(db, b)) for b in rows],
+        letter_service.get_profile(db),
+        who,
+        picture,
+        today(),
+    )
+    return _pdf(pdf, "demolition-buildings.pdf")
+
+
+@router.get("/for-sale.pdf")
+def for_sale_pdf(
+    acc: Access = Depends(require_place(WRITE)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """The recovered items not yet sold, to print for the yard or the counter."""
+    rows = demo_sale_service.for_sale(
+        db, None, scope=lambda x: acc.narrow(x, DemoBuilding.place_id)
+    )[: report_pdf.MAX_ROWS]
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = demo_statement_pdf.for_sale(
+        rows, letter_service.get_profile(db), who, picture, today()
+    )
+    return _pdf(pdf, "demolition-unsold.pdf")
 
 
 @router.post("/buildings/{building_id}/dues", response_model=DueOut, status_code=201)

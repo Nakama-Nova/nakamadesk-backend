@@ -58,3 +58,13 @@ A sale line is either a product (`item_id`) or timber (`timber_lot_id`):
   the line, charges included.
 - A bill with a timber return, or whose offcut has been sold or used, cannot be deleted.
 - Not done: offline timber sales, returning part of one piece without measuring it, e-way bill.
+
+## Printing
+
+Both end with signature lines ("Counted and checked by / Yard manager", and "Prepared by" with
+the printer's own signature picture if uploaded), on the letterhead.
+
+- `GET /timber/lots.pdf`: the stock list with the same filters as `GET /timber/lots` (place,
+  species, status, seasoning, `q`) but no page limit (3000 lots at most), with totals by
+  species. Right `timber:lot:read`, only the yards you may see.
+- `GET /timber/lots/{id}/ledger.pdf`: one lot's details and every movement, oldest first.
