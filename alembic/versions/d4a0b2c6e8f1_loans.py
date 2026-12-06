@@ -1,7 +1,7 @@
 """Money borrowed and paid back, and its account in the ledger
 
 Revision ID: d4a0b2c6e8f1
-Revises: c3f9a1d7e5b2
+Revises: a1c3e5f7b9d2
 Create Date: 2026-12-05 23:00:00.000000
 """
 
@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "d4a0b2c6e8f1"
-down_revision: Union[str, Sequence[str], None] = "c3f9a1d7e5b2"
+down_revision: Union[str, Sequence[str], None] = "a1c3e5f7b9d2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

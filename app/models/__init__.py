@@ -21,12 +21,14 @@ from app.models.customer_account import (  # noqa: F401
 from app.models.customer_comment import CustomerComment  # noqa: F401
 from app.models.daily_wage import DailyWage  # noqa: F401
 from app.models.demolition import (  # noqa: E402,F401
+    DemoAgreement,
     DemoBuilding,
     DemoCost,
     DemoDue,
     DemoPayment,
     DemoPhoto,  # noqa: E402,F401
     DemoRecovered,
+    UserSignature,
 )
 from app.models.design import Design, DesignProduct  # noqa: F401
 from app.models.expense import Expense  # noqa: F401
