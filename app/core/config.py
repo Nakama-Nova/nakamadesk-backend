@@ -130,6 +130,8 @@ class Settings:
     # --- The ledger ------------------------------------------------------------
     # Post new and changed records into the accounts every few minutes by itself.
     FINANCE_AUTO_POST: bool = os.getenv("FINANCE_AUTO_POST", "true").lower() == "true"
+    # Firebase service account (JSON, base64). Empty: no push, phones check by themselves.
+    FCM_SERVICE_ACCOUNT: str = os.getenv("FCM_SERVICE_ACCOUNT") or ""
 
     # --- AI assistant (the chat box in the apps) ------------------------------
     # Answers staff questions by reading the same API the apps use, with the asker's own

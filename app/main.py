@@ -75,7 +75,7 @@ from app.api import (
     uploads,
     wages,
 )
-from app.core import alerts_loop, finance_loop
+from app.core import alerts_loop, finance_loop, push_loop
 from app.core.activity import ActivityMiddleware
 from app.core.config import settings
 from app.core.middleware import (
@@ -96,6 +96,8 @@ async def lifespan(_app):
             tasks.append(asyncio.create_task(alerts_loop.run()))
         if settings.FINANCE_AUTO_POST:
             tasks.append(asyncio.create_task(finance_loop.run()))
+        if settings.FCM_SERVICE_ACCOUNT:
+            tasks.append(asyncio.create_task(push_loop.run()))
     yield
     for task in tasks:
         task.cancel()
