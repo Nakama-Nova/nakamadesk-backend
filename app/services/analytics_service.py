@@ -4,6 +4,8 @@ from io import BytesIO
 from typing import List, Optional
 
 import pandas as pd
+from openpyxl.drawing.image import Image
+from openpyxl.styles import Font
 from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 
@@ -19,6 +21,8 @@ from app.schemas.report import (
     SalesReportResponse,
     TopProductResponse,
 )
+from app.services import brand
+from app.services.letter_service import get_profile
 from app.services.profit_service import IST_AHEAD, _in_range
 
 
@@ -262,6 +266,22 @@ def get_gst_summary(
     )
 
 
+SHEET_HEAD = 7  # rows above the table taken by the letterhead
+
+
+def _sheet_letterhead(sheet, head) -> None:
+    logo = Image(brand.LOGO_PATH)
+    logo.height, logo.width = 110, round(110 * brand.LOGO_RATIO)
+    sheet.add_image(logo, "A1")
+    lines = [head["name"], head.get("tagline"), *brand.contact_lines(head)]
+    for row, line in enumerate((x for x in lines if x), 1):
+        cell = sheet.cell(row=row, column=2, value=line)
+        cell.font = Font(bold=row == 1, size=16 if row == 1 else 10, color="5A2A06")
+        cell.data_type = "s"  # typed by the owner: never a formula
+    for column, width in zip("ABCDEFG", (20, 14, 24, 16, 12, 12, 16)):
+        sheet.column_dimensions[column].width = width
+
+
 def export_sales_to_excel(
     uow: AbstractUnitOfWork,
     start_date: Optional[date] = None,
@@ -299,10 +319,21 @@ def export_sales_to_excel(
             }
         )
 
-    df = pd.DataFrame(data)
+    # named columns, so a period with no sales still has its headings under the letterhead
+    columns = [
+        "Invoice No",
+        "Date",
+        "Customer",
+        "Taxable Value",
+        "CGST",
+        "SGST",
+        "Total Amount",
+    ]
+    df = pd.DataFrame(data, columns=columns)
     output = BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        df.to_excel(writer, index=False, sheet_name="Sales Report")
+        df.to_excel(writer, index=False, sheet_name="Sales Report", startrow=SHEET_HEAD)
+        _sheet_letterhead(writer.sheets["Sales Report"], get_profile(uow.session))
 
     output.seek(0)
     return output
