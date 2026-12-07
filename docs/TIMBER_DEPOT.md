@@ -41,10 +41,17 @@ or write-off. Migration `f6c2e4a8b0d3`.
 needs `timber:master:write`; `GET /timber/prices.pdf` prints it. `GET /sales/timber-lots` sends each
 lot's rates, so the counter can fill them in. Migration `a7d3f5b9c1e4`.
 
+**E-way bill.** `GET /sales/{id}/eway` says whether a timber bill needs one (worth more than
+Rs 50,000; Rs 1,00,000 within Maharashtra and Tamil Nadu; `EWAY_STATE_LIMITS` changes these) and
+gives the figures to enter on ewaybillgst.gov.in. `PUT` keeps the vehicle, distance, destination
+state and the 12-digit number. States come from the first two digits of the GSTINs. A sale to
+another state is warned about: bills only charge CGST and SGST. The upload file is not made yet.
+Migration `b8d4a6c0e2f5`.
+
 **Not done yet**
 - Lots do not yet move the raw-material totals or the BOM issue to production; an issue is a
   ledger entry with the job named in the note.
-- E-way bills, valuation into the ledger, and the desktop depot screen
+- The e-way upload file and valuation into the ledger
   (which would also be where sawing is entered).
 - The permit is a number and an expiry date; the depot's statutory in/out register for the forest
   office is a report still to build, and its format depends on the state.

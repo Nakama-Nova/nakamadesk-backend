@@ -10,6 +10,7 @@ from app.models.sale import Sale
 from app.models.sale import Sale as SaleRow
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.sale import (
+    EwayIn,
     ReturnCreate,
     ReturnResponse,
     SaleCreate,
@@ -20,6 +21,7 @@ from app.schemas.sale import (
     SaleUpdate,
 )
 from app.services import (
+    eway,
     pos_service,
     sale_returns_service,
     stock_location_service,
@@ -260,6 +262,40 @@ def create_sale_return(
     """Take goods back from a bill: a credit note, the refund and (optionally) stock."""
     _in_place(acc, uow, sale_id)
     return sale_returns_service.create_return(uow, sale_id, data, acc.user.id)
+
+
+def _bill(acc: Access, uow, sale_id: UUID) -> Sale:
+    sale = uow.session.get(Sale, sale_id)
+    if not sale:
+        raise HTTPException(status_code=404, detail="Sale not found")
+    acc.check(sale.location_id)
+    return sale
+
+
+@router.get("/{sale_id}/eway")
+def get_eway(
+    sale_id: UUID,
+    acc: Access = Depends(require_place("sales:sale:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Whether this bill's timber needs an e-way bill, and the figures to enter for one."""
+    return eway.summary(uow.session, _bill(acc, uow, sale_id))
+
+
+@router.put("/{sale_id}/eway")
+def save_eway(
+    sale_id: UUID,
+    body: EwayIn,
+    acc: Access = Depends(require_place("sales:sale:create")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Keep the vehicle, distance, destination state and the e-way bill number. Only what
+    is sent changes."""
+    sale = _bill(acc, uow, sale_id)
+    for key, value in body.model_dump(exclude_unset=True).items():
+        setattr(sale, f"eway_{key}" if key != "eway_bill_no" else key, value)
+    uow.commit()
+    return eway.summary(uow.session, sale)
 
 
 @router.get("/{sale_id}/returns", response_model=List[ReturnResponse])

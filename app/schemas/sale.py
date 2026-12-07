@@ -229,6 +229,24 @@ class ReturnLineIn(BaseModel):
     offcut: Optional[OffcutIn] = None  # timber that came back cut: what was measured
 
 
+class EwayIn(BaseModel):
+    """What goes with the goods. Spaces and dashes are taken out of the numbers."""
+
+    vehicle_no: Optional[str] = Field(default=None, pattern=r"^[A-Z0-9]{6,12}$")
+    distance_km: Optional[int] = Field(default=None, ge=1, le=4000)
+    eway_bill_no: Optional[str] = Field(default=None, pattern=r"^\d{12}$")
+    to_state: Optional[str] = Field(
+        default=None, pattern=r"^(0[1-9]|[12]\d|3[0-8])$"
+    )  # GST state code
+
+    @field_validator("vehicle_no", "eway_bill_no", mode="before")
+    @classmethod
+    def tidy(cls, v):
+        if isinstance(v, str):
+            v = v.replace(" ", "").replace("-", "").upper()
+        return v or None
+
+
 class ReturnCreate(BaseModel):
     """Goods handed back from a bill. restock=False for damaged goods."""
 
