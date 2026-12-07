@@ -46,6 +46,20 @@ class GradeOut(GradeIn):
     model_config = ConfigDict(from_attributes=True)
 
 
+class PriceIn(BaseModel):
+    species_id: UUID
+    grade_id: Optional[UUID] = None  # left out: any grade
+    form: Form
+    unit: Literal["cft", "rft", "piece", "kg"]
+    rate: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+
+class PriceOut(PriceIn):
+    id: UUID
+    species: str
+    grade: Optional[str] = None
+
+
 class Measures(BaseModel):
     form: Form
     length_ft: Decimal = Field(gt=0, le=100, max_digits=8, decimal_places=2)

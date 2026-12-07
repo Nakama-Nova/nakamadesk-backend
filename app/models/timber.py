@@ -13,6 +13,7 @@ from sqlalchemy import (
     Numeric,
     Sequence,
     String,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -153,3 +154,34 @@ class TimberMovement(Base):
     note = Column(String, nullable=True)
     created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class TimberPrice(Base):
+    """The rate we ask for a wood, before GST. No grade: every grade without its own rate."""
+
+    __tablename__ = "timber_prices"
+    __table_args__ = (
+        UniqueConstraint(
+            "species_id",
+            "grade_id",
+            "form",
+            "unit",
+            name="uq_timber_prices_what",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint("form IN ('log', 'sawn')", name="ck_timber_prices_form"),
+        CheckConstraint(
+            "unit IN ('cft', 'rft', 'piece', 'kg')", name="ck_timber_prices_unit"
+        ),
+        CheckConstraint("rate > 0", name="ck_timber_prices_rate"),
+    )
+    id = _id()
+    species_id = Column(
+        UUID(as_uuid=True), ForeignKey("timber_species.id"), nullable=False
+    )
+    grade_id = Column(UUID(as_uuid=True), ForeignKey("timber_grades.id"), nullable=True)
+    form = Column(String, nullable=False)
+    unit = Column(String, nullable=False)
+    rate = Column(Numeric(12, 2), nullable=False)
+    updated_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now)

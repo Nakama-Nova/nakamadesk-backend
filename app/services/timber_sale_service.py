@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.sale_item import SaleItem
-from app.models.timber import TimberLot, TimberSpecies
+from app.models.timber import TimberLot, TimberPrice, TimberSpecies
 from app.services import timber_service as timber
 
 
@@ -214,6 +214,9 @@ def lots_for_sale(db: Session, place_id, q=None) -> list:
         .all()
     )
     needle = (q or "").strip().lower()
+    rates: dict = {}  # (species, grade or None, form) -> {unit: rate}
+    for p in db.query(TimberPrice).all():
+        rates.setdefault((p.species_id, p.grade_id, p.form), {})[p.unit] = p.rate
     out = []
     for lot, species, grade in rows:
         words = _words(db, lot, "", Decimal(0), 0).split(" (")[0]
@@ -236,6 +239,11 @@ def lots_for_sale(db: Session, place_id, q=None) -> list:
                 "cft": lot.cft,
                 "cft_per_piece": timber.q3(Decimal(str(lot.cft)) / lot.pieces),
                 "bay": lot.bay,
+                # unit -> rate before GST; the lot's grade beats the any-grade rate
+                "prices": {
+                    **rates.get((lot.species_id, None, lot.form), {}),
+                    **rates.get((lot.species_id, lot.grade_id, lot.form), {}),
+                },
             }
         )
     return out

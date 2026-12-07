@@ -163,3 +163,39 @@ def ledger(
         printed_on,
         left_lines=("Counted and checked by", "Yard manager"),
     )
+
+
+UNIT_WORDS = {"cft": "cubic foot", "rft": "running foot", "piece": "piece", "kg": "kg"}
+
+
+def prices(rows: list, letterhead: dict, printed_by, signature, printed_on) -> bytes:
+    """rows: PriceOut, already in the order to print."""
+    table = [
+        [
+            safe(p.species),
+            safe(p.grade, "Any grade"),
+            "Logs" if p.form == "log" else "Sawn",
+            f"per {UNIT_WORDS[p.unit]}",
+            money(p.rate),
+        ]
+        for p in rows
+    ]
+    return rp.render(
+        "Timber price list",
+        "Timber price list",
+        [("Rates", "Before GST")],
+        [
+            (
+                "Rates",
+                ["Species", "Grade", "Kind", "Sold", "Rate"],
+                table,
+                [45, 30, 20, 35, 30],
+                (4,),
+            )
+        ],
+        letterhead,
+        printed_by,
+        signature,
+        printed_on,
+        left_lines=("Approved by",),
+    )
