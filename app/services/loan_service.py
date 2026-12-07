@@ -108,6 +108,43 @@ def borrow(db: Session, data, user_id) -> dict:
     return view(db, loan)
 
 
+def update(db: Session, loan_id, data, user_id) -> dict:
+    """Put right a loan typed wrong. Payments already made stay, so the new terms must
+    still hold them; the ledger reverses the old entry and posts the corrected one."""
+    _not_future(data.taken_on)
+    loan = _locked(db, Loan, loan_id, "Loan")
+    if loan.voided_at is not None:
+        raise HTTPException(status_code=409, detail="This loan was undone")
+    paid = _live_repayments(db, loan.id)
+    if paid and data.taken_on > paid[0].paid_on:
+        raise HTTPException(
+            status_code=422, detail="Money was paid back before that day"
+        )
+    repaid = sum((r.principal for r in paid), ZERO)
+    if data.amount < repaid:
+        raise HTTPException(
+            status_code=422, detail=f"{repaid} has already been paid back"
+        )
+    new = data.model_dump()
+    old = {k: getattr(loan, k) for k, v in new.items() if getattr(loan, k) != v}
+    for key, value in new.items():
+        setattr(loan, key, value)
+    for row in paid:  # the interest expenses name the lender
+        if row.expense_id:
+            db.get(Expense, row.expense_id).payee = loan.lender_name
+    audit.record(
+        db,
+        user_id,
+        "loans",
+        loan.id,
+        "update",
+        old=old,
+        new={k: new[k] for k in old},
+    )
+    db.commit()
+    return view(db, loan)
+
+
 def repay(db: Session, loan_id, data, user_id) -> dict:
     _not_future(data.paid_on)
     loan = _locked(db, Loan, loan_id, "Loan")

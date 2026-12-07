@@ -199,3 +199,58 @@ def test_a_record_changed_back_to_how_it_was_is_posted_again(db):
     }
     again = post_year(db)  # and it settles: nothing left to do
     assert (again.posted, again.reversed) == (0, 0)
+
+
+def correct(client, loan, **change):
+    keys = (
+        "lender_name",
+        "taken_on",
+        "amount",
+        "method",
+        "source",
+        "interest_type",
+        "rate",
+        "rate_basis",
+        "compound_every",
+        "months",
+        "gold_grams",
+        "reference",
+        "note",
+    )
+    return client.put(
+        f"/finance/loans/{loan['id']}", json={**{k: loan[k] for k in keys}, **change}
+    )
+
+
+def test_a_loan_typed_wrong_is_corrected_and_the_ledger_follows(auth_client, db):
+    loan = borrow(auth_client, "50000.00").json()
+    paid = repay(auth_client, loan["id"], principal="10000", interest="500").json()
+    post_year(db)
+    r = correct(auth_client, loan, amount="45000.00", lender_name="Right Name")
+    assert r.status_code == 200, r.text
+    assert D(r.json()["owed"]) == D("35000.00")
+    db.expire_all()
+    interest = db.get(Expense, uuid.UUID(paid["repayments"][0]["expense_id"]))
+    assert interest.payee == "Right Name"
+    post_year(db)
+    entry = live_entry(db, "loan", loan["id"])
+    assert entry.memo == "Borrowed from Right Name"
+    assert lines(db, entry) == {
+        ("1000", D("45000.00"), D("0.00")),
+        ("2400", D("0.00"), D("45000.00")),
+    }
+
+
+def test_a_correction_cannot_contradict_what_was_paid_back(auth_client, client_as):
+    loan = borrow(auth_client, "50000.00").json()
+    repay(auth_client, loan["id"], principal="10000", on="1951-04-01")
+    assert correct(auth_client, loan, amount="9999.00").status_code == 422
+    assert correct(auth_client, loan, taken_on="1951-04-02").status_code == 422
+    manager, _ = client_as("manager")
+    assert correct(manager, loan).status_code == 403
+
+
+def test_an_undone_loan_cannot_be_corrected(auth_client):
+    loan = borrow(auth_client, "100.00").json()
+    auth_client.post(f"/finance/loans/{loan['id']}/void", json={"reason": "twice"})
+    assert correct(auth_client, loan).status_code == 409

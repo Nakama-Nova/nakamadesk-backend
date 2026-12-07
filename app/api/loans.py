@@ -147,6 +147,18 @@ def borrow(
     return svc.borrow(db, body, user.id)
 
 
+@router.put("/{loan_id}", response_model=LoanOut)
+def update_loan(
+    loan_id: UUID,
+    body: LoanIn,
+    user: User = Depends(require(WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Correct a loan typed wrong: send all of it again. Repayments already recorded
+    stay, so the amount cannot go below what has been paid back."""
+    return svc.update(db, loan_id, body, user.id)
+
+
 @router.post("/{loan_id}/repayments", response_model=LoanOut, status_code=201)
 def repay(
     loan_id: UUID,
