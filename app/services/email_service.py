@@ -20,6 +20,7 @@ import boto3
 from botocore.config import Config
 
 from app.core.config import settings
+from app.services import brand
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ class EmailNotConfigured(RuntimeError):
     """SMTP settings are missing in production."""
 
 
-def _send_ses(to: str, subject: str, body: str) -> None:
+def _send_ses(to: str, subject: str, body: str, page: str) -> None:
     if (
         "@localhost" in settings.EMAIL_FROM
     ):  # the placeholder default: SES would refuse it anyway
@@ -44,7 +45,10 @@ def _send_ses(to: str, subject: str, body: str) -> None:
         "Content": {
             "Simple": {
                 "Subject": {"Data": subject, "Charset": "UTF-8"},
-                "Body": {"Text": {"Data": body, "Charset": "UTF-8"}},
+                "Body": {
+                    "Text": {"Data": body, "Charset": "UTF-8"},
+                    "Html": {"Data": page, "Charset": "UTF-8"},
+                },
             }
         },
     }
@@ -59,8 +63,10 @@ def _send_ses(to: str, subject: str, body: str) -> None:
 
 
 def send(to: str, subject: str, body: str) -> None:
+    head = brand.letterhead()
+    text = brand.text_email(body, head)
     if settings.EMAIL_PROVIDER == "ses":
-        _send_ses(to, subject, body)
+        _send_ses(to, subject, text, brand.html_email(brand.paragraphs(body), head))
         return
     if not settings.SMTP_HOST:
         if settings.IS_PROD:
@@ -75,7 +81,15 @@ def send(to: str, subject: str, body: str) -> None:
     if settings.EMAIL_REPLY_TO:
         msg["Reply-To"] = settings.EMAIL_REPLY_TO
     msg["Subject"] = subject
-    msg.set_content(body)
+    msg.set_content(text)
+    # the logo travels inside the message, so it shows even when this server is off
+    msg.add_alternative(
+        brand.html_email(brand.paragraphs(body), head, "cid:logo"), subtype="html"
+    )
+    with open(brand.LOGO_PATH, "rb") as f:
+        msg.get_payload()[1].add_related(
+            f.read(), maintype="image", subtype="jpeg", cid="<logo>"
+        )
     with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
         smtp.starttls()
         if settings.SMTP_USER:

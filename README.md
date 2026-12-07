@@ -78,6 +78,7 @@ All settings are environment variables, read in `app/core/config.py` and `app/co
 | `SECRET_KEY` | JWT signing key. Outside `dev` and `test` the app **refuses to start** if it is missing, the dev default, or shorter than 32 characters |
 | `ENV` | `dev` (default), `test`, or anything else for production. Production also hides `/docs` |
 | `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT settings (HS256; 60 minutes unless set) |
+| `EMAIL_LOGO_URL` | Where HTML emails load the logo from. Default: `https://api.vrikshastudios.com/public/logo.jpg` |
 | `CORS_ORIGINS` | Website origins allowed to call the API from a browser, comma separated. Empty means none |
 | `DELIVERY_PINCODES` | Pincodes the shop delivers to, comma separated. Empty means no restriction |
 | `PUBLIC_RATE_LIMIT` | Public calls per IP per minute (default 20) |

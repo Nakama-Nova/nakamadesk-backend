@@ -68,13 +68,14 @@ from app.api import (
     statutory,
     stock_locations,
     sync,
+    tasks,
     team,
     timber,
     tools,
     uploads,
     wages,
 )
-from app.core import alerts_loop, finance_loop
+from app.core import alerts_loop, finance_loop, push_loop
 from app.core.activity import ActivityMiddleware
 from app.core.config import settings
 from app.core.middleware import (
@@ -95,6 +96,8 @@ async def lifespan(_app):
             tasks.append(asyncio.create_task(alerts_loop.run()))
         if settings.FINANCE_AUTO_POST:
             tasks.append(asyncio.create_task(finance_loop.run()))
+        if settings.FCM_SERVICE_ACCOUNT:
+            tasks.append(asyncio.create_task(push_loop.run()))
     yield
     for task in tasks:
         task.cancel()
@@ -153,6 +156,7 @@ app.include_router(statutory.router)
 app.include_router(timber.router)
 app.include_router(pos.router)
 app.include_router(team.router)
+app.include_router(tasks.router)
 app.include_router(leave.router)
 app.include_router(shifts.shifts)
 app.include_router(shifts.holidays)

@@ -50,6 +50,7 @@ TOPICS = {
     "purchases": ("purchases:purchase:read", ("purchases", "purchase_items")),
     "attendance": ("attendance:record:read_own", ("attendance",)),
     "scans": ("scans:job:work", ("scan_jobs",)),
+    "tasks": ("tasks:task:work", ("tasks", "task_events")),
 }
 _TOPIC_OF = {table: topic for topic, (_, tables) in TOPICS.items() for table in tables}
 

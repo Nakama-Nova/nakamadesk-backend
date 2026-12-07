@@ -129,8 +129,8 @@ def test_zero_tax_sale_prints_plain_bill(auth_client: TestClient):
         "/sales/", json={"items": [{"item_id": item["id"], "quantity": 1}]}
     ).json()
     text = _pdf_text(auth_client, sale["invoice_number"])
-    assert "Bill:" in text
-    assert "Vriksha Furnitures" in text
+    assert "Bill no." in text
+    assert "Vriksha Studios" in text
     assert "Nakama" not in text
     assert "CGST" not in text
 
@@ -150,7 +150,7 @@ def test_taxed_sale_still_prints_tax_invoice(auth_client: TestClient):
         "/sales/", json={"items": [{"item_id": item["id"], "quantity": 1}]}
     ).json()
     text = _pdf_text(auth_client, sale["invoice_number"])
-    assert "Invoice:" in text
+    assert "Invoice no." in text
     assert "CGST" in text
 
 
