@@ -1,7 +1,7 @@
 """Timber depot: species and grades, lots in the yard, and what happens to them.
 Every lot route is place-aware: a depot manager sees and works only their own yard."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
@@ -28,6 +28,7 @@ from app.schemas.timber import (
     ConvertOut,
     GradeIn,
     GradeOut,
+    LicenceIn,
     LotIn,
     LotOut,
     MeasureOut,
@@ -41,7 +42,13 @@ from app.schemas.timber import (
     SummaryRow,
     TakeIn,
 )
-from app.services import demo_agreement_service, letter_service, report_pdf, timber_pdf
+from app.services import (
+    demo_agreement_service,
+    letter_service,
+    report_pdf,
+    timber_pdf,
+    timber_register,
+)
 from app.services import timber_service as svc
 from app.services.labour_service import today
 from app.services.object_store import S3Store, get_store_or_none
@@ -256,6 +263,64 @@ def prices_pdf(
         _prices(db), letter_service.get_profile(db), who, picture, today()
     )
     return _pdf(pdf, "timber-price-list.pdf")
+
+
+# ---------------------------------------------------------------- forest register
+def _yard(db: Session, acc: Access, place_id: UUID) -> PlantUnit:
+    acc.check(place_id)
+    yard = db.get(PlantUnit, place_id)
+    if not yard:
+        raise HTTPException(status_code=404, detail="Yard not found")
+    return yard
+
+
+@router.get("/yards/{place_id}/licence", response_model=LicenceIn)
+def get_licence(
+    place_id: UUID,
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+):
+    return LicenceIn(licence_no=_yard(db, acc, place_id).timber_licence_no)
+
+
+@router.put("/yards/{place_id}/licence", response_model=LicenceIn)
+def set_licence(
+    place_id: UUID,
+    body: LicenceIn,
+    acc: Access = Depends(require_place(MASTER)),
+    db: Session = Depends(get_db),
+):
+    """The yard's timber licence number, printed on its register."""
+    _yard(db, acc, place_id).timber_licence_no = body.licence_no
+    db.commit()
+    return body
+
+
+@router.get("/register.pdf")
+def register_pdf(
+    place_id: UUID,
+    start_date: date,
+    end_date: date,
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """One yard's register for a period, to show the forest department."""
+    if end_date < start_date:
+        raise HTTPException(status_code=422, detail="The period ends before it starts")
+    yard = _yard(db, acc, place_id)
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = timber_register.pdf(
+        db,
+        yard,
+        start_date,
+        end_date,
+        letter_service.get_profile(db),
+        who,
+        picture,
+        today(),
+    )
+    return _pdf(pdf, f"timber-register-{start_date}-to-{end_date}.pdf")
 
 
 # ---------------------------------------------------------------- lots
