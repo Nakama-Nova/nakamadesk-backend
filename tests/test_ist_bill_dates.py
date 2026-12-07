@@ -84,10 +84,12 @@ def test_the_reports_count_a_night_bill_on_the_indian_day(client, people, db):
         assert D(str(loss["total_revenue"])) == total * bills
         assert D(str(loss["total_cost"])) == D(200) * bills
 
-    sheet = pd.read_excel(BytesIO(report(client, h, "export/sales", day).content))
+    sheet = pd.read_excel(
+        BytesIO(report(client, h, "export/sales", day).content), header=7
+    )
     assert list(sheet["Date"]) == [str(day)]
     assert pd.read_excel(
-        BytesIO(report(client, h, "export/sales", before).content)
+        BytesIO(report(client, h, "export/sales", before).content), header=7
     ).empty
 
     listed = client.get(f"/sales/?date={day}", headers=h).json()
@@ -326,6 +328,7 @@ def test_the_bill_and_credit_note_pdfs_print_the_indian_day(
     bill = pdf_text(client, h, f"/invoices/{sale['invoice_number']}/pdf")
     credit = pdf_text(client, h, "/returns/CN-IST-1947/pdf")
 
-    assert str(day) in bill and str(before) not in bill
-    assert credit.count(str(day)) >= 2  # its own date and the bill's
-    assert str(before) not in credit
+    day, before = f"{day:%d %b %Y}", f"{before:%d %b %Y}"  # as the paper writes it
+    assert day in bill and before not in bill
+    assert credit.count(day) >= 2  # its own date and the bill's
+    assert before not in credit

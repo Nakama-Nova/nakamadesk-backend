@@ -14,7 +14,7 @@ Four letters the shop issues, each numbered once and printed as an A4 PDF on the
 - **Void.** Owner only, with a reason. The row stays; its PDF gets a VOID watermark and the reason.
 - **Letterhead.** `business_profile` (one row, owner edits through `PUT /letters/profile`); defaults apply until saved. GSTIN prints only when filled in.
 - **Visibility.** A user who may not see a kind gets 404 for its letters, and the list leaves them out.
-- The logo is `app/assets/logo.jpg` (cropped from `docs/brand/logo.jpg`; `docs/` is not shipped to Vercel).
+- The logo is `app/assets/logo.jpg` (the same file as `docs/brand/logo.jpg`). Letters, bills, credit notes, ID cards, the sales sheet, HTML emails and the server's web pages all use it, with the letterhead's address and contacts (`app/services/brand.py`). SMTP mail carries the logo inside the message; SES and Brevo mail load it from `EMAIL_LOGO_URL` (default: this server's `GET /public/logo.jpg`).
 - Money prints as `Rs. 1,23,456.50` with the amount in words (Indian grouping), as in the temple donation receipts.
 
 Endpoints: `GET/PUT /letters/profile`, `POST /letters/quotation | order-confirmation | purchase-receipt | completion-certificate`, `GET /letters`, `GET /letters/{id}`, `GET /letters/{id}/pdf`, `POST /letters/{id}/void`.

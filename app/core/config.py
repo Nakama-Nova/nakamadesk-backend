@@ -37,6 +37,10 @@ class Settings:
     SMTP_USER: str = os.getenv("SMTP_USER", "")
     SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD", "")
     EMAIL_FROM: str = os.getenv("EMAIL_FROM") or "Vriksha Studios <no-reply@localhost>"
+    # The logo shown at the top of HTML emails (this server's GET /public/logo.jpg).
+    EMAIL_LOGO_URL: str = os.getenv(
+        "EMAIL_LOGO_URL", "https://api.vrikshastudios.com/public/logo.jpg"
+    )
     # Where a shopper's reply goes, if different from the sender (e.g. info@).
     EMAIL_REPLY_TO: str = os.getenv("EMAIL_REPLY_TO", "")
     # EMAIL_PROVIDER=ses sends through Amazon SES with the server's AWS role: no password to store,

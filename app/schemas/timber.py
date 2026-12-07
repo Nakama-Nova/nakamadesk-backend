@@ -119,6 +119,7 @@ class LotOut(BaseModel):
     received_on: date
     status: str
     notes: Optional[str] = None
+    source_lot_id: Optional[UUID] = None
     movements: List[MovementOut] = []
     model_config = ConfigDict(from_attributes=True)
 
@@ -134,6 +135,32 @@ class TakeIn(BaseModel):
     note: str = Field(
         min_length=3, max_length=200
     )  # which job, or why it is written off
+
+
+class SawnIn(BaseModel):
+    """One size that came off the saw."""
+
+    pieces: int = Field(gt=0, le=100000)
+    length_ft: Decimal = Field(gt=0, le=100, max_digits=8, decimal_places=2)
+    width_in: Decimal = Field(gt=0, le=10000, max_digits=8, decimal_places=2)
+    thickness_in: Decimal = Field(gt=0, le=10000, max_digits=8, decimal_places=2)
+    grade_id: Optional[UUID] = None  # left out: the log's grade
+    bay: Optional[str] = Field(default=None, max_length=60)
+
+
+class ConvertIn(BaseModel):
+    pieces: int = Field(gt=0, le=100000)  # logs put on the saw
+    outputs: List[SawnIn] = Field(min_length=1, max_length=20)
+    note: Optional[str] = Field(default=None, max_length=120)
+
+
+class ConvertOut(BaseModel):
+    source: LotOut
+    lots: List[LotOut]
+    taken_cft: Decimal
+    sawn_cft: Decimal
+    waste_cft: Decimal
+    yield_percent: Decimal
 
 
 class AdjustIn(BaseModel):

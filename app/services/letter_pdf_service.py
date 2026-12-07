@@ -16,6 +16,7 @@ from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.platypus import (
     KeepTogether,
     Paragraph,
@@ -25,10 +26,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-LOGO_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "logo.jpg"
-)
-LOGO_RATIO = 456 / 600  # width / height of the cropped logo
+from app.services.brand import LOGO_PATH, LOGO_RATIO, contact_lines
 
 BROWN = colors.HexColor("#5A2A06")
 GOLD = colors.HexColor("#BF830B")
@@ -551,20 +549,24 @@ BODIES = {
 
 
 # -------------------------------------------------------------------- page
-def _page(letter):
-    head = letter.payload["letterhead"]
-    voided = letter.status == "void"
+FOOT = (
+    "System generated document, no signature required unless a signature line is shown."
+)
+
+
+def _page(head, number, voided=False, foot=FOOT):
+    """The letterhead and footer, drawn on every page of every document."""
 
     def draw(canvas, doc):
         width, height = A4
         canvas.saveState()
-        top = height - 12 * mm
-        logo_h = 26 * mm
+        top = height - 9 * mm
+        logo_h = 31 * mm
         text_x = 18 * mm
         if os.path.exists(LOGO_PATH):
             canvas.drawImage(LOGO_PATH, 18 * mm, top - logo_h, width=logo_h * LOGO_RATIO, height=logo_h, mask="auto")  # fmt: skip
             text_x += logo_h * LOGO_RATIO + 6 * mm
-        y = top - 7 * mm
+        y = top - 9 * mm
         canvas.setFillColor(BROWN)
         canvas.setFont("Helvetica-Bold", 18)
         canvas.drawString(text_x, y, head["name"])
@@ -575,14 +577,14 @@ def _page(letter):
             canvas.drawString(text_x, y, head["tagline"])
         canvas.setFillColor(MUTED)
         canvas.setFont("Helvetica", 8.5)
-        contact = [head.get("address"), "   ".join(x for x in (head.get("phone"), head.get("email")) if x)]  # fmt: skip
-        if head.get("gstin"):
-            contact.append(f"GSTIN: {head['gstin']}")
-        for line in contact:
-            for part in (line or "").splitlines():
-                if part.strip():
-                    y -= 4.2 * mm
-                    canvas.drawString(text_x, y, part.strip())
+        lines = [
+            part
+            for line in contact_lines(head)
+            for part in simpleSplit(line, "Helvetica", 8.5, width - 18 * mm - text_x)
+        ]
+        for line in lines[:4]:  # what fits above the rule
+            y -= 4.2 * mm
+            canvas.drawString(text_x, y, line)
         canvas.setStrokeColor(GOLD)
         canvas.setLineWidth(1.2)
         canvas.line(18 * mm, height - 42 * mm, width - 18 * mm, height - 42 * mm)
@@ -594,8 +596,8 @@ def _page(letter):
         canvas.setFont("Helvetica", 7.5)
         note = head.get("footer_note") or ""
         canvas.drawString(18 * mm, 13.5 * mm, note[:120])
-        canvas.drawString(18 * mm, 9.5 * mm, getattr(letter, "foot", "System generated document, no signature required unless a signature line is shown."))  # fmt: skip
-        canvas.drawRightString(width - 18 * mm, 13.5 * mm, letter.number)
+        canvas.drawString(18 * mm, 9.5 * mm, foot)
+        canvas.drawRightString(width - 18 * mm, 13.5 * mm, number)
         canvas.drawRightString(width - 18 * mm, 9.5 * mm, f"Page {doc.page}")
         if voided:
             canvas.translate(width / 2, height / 2)
@@ -608,9 +610,8 @@ def _page(letter):
     return draw
 
 
-def render(letter) -> bytes:
-    """The PDF of a letter, from its stored snapshot."""
-    p = letter.payload
+def document(head, number, title, story, subject="", voided=False) -> bytes:
+    """An A4 PDF on the letterhead: the title, then `story`."""
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf,
@@ -619,14 +620,32 @@ def render(letter) -> bytes:
         rightMargin=18 * mm,
         topMargin=48 * mm,
         bottomMargin=24 * mm,
-        title=f"{letter.number} {letter.subject}",
-        author=p["letterhead"]["name"],
+        title=f"{number} {subject}".strip(),
+        author=head["name"],
     )
-    story = [P(TITLES[letter.kind], "title"), Spacer(1, 10)]
-    if letter.status == "void":
+    page = _page(head, number, voided)
+    doc.build(
+        [P(title, "title"), Spacer(1, 10)] + story,
+        onFirstPage=page,
+        onLaterPages=page,
+    )
+    return buf.getvalue()
+
+
+def render(letter) -> bytes:
+    """The PDF of a letter, from its stored snapshot."""
+    p = letter.payload
+    voided = letter.status == "void"
+    story = []
+    if voided:
         reason = safe(letter.void_reason, "no reason given")
         story += [P(f"VOID: this letter was cancelled. Reason: {reason}", "void"), Spacer(1, 8)]  # fmt: skip
     story += BODIES[letter.kind](letter, p)
-    page = _page(letter)
-    doc.build(story, onFirstPage=page, onLaterPages=page)
-    return buf.getvalue()
+    return document(
+        p["letterhead"],
+        letter.number,
+        TITLES[letter.kind],
+        story,
+        letter.subject,
+        voided,
+    )

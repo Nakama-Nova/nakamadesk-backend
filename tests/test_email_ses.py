@@ -45,7 +45,9 @@ def test_ses_gets_the_message_exactly_as_the_app_wrote_it(ses):
     assert call["Destination"] == {"ToAddresses": ["shopper@example.com"]}
     simple = call["Content"]["Simple"]
     assert simple["Subject"]["Data"] == "Your code: 123456"
-    assert simple["Body"]["Text"]["Data"] == "Your code is 123456."
+    text = simple["Body"]["Text"]["Data"]  # then the shop's name and contacts
+    assert text.startswith("Your code is 123456.\n\n-- \nVriksha Studios\n")
+    assert "/public/logo.jpg" in simple["Body"]["Html"]["Data"]
     assert simple["Subject"]["Charset"] == simple["Body"]["Text"]["Charset"] == "UTF-8"
     assert "ReplyToAddresses" not in call
 
@@ -66,7 +68,7 @@ def test_a_non_ascii_name_and_message_are_sent_untouched(ses):
     email_service.send("shopper@example.com", "ನಿಮ್ಮ ಕೋಡ್", "ನಮಸ್ಕಾರ")
     simple = ses.calls[0]["Content"]["Simple"]
     assert simple["Subject"]["Data"] == "ನಿಮ್ಮ ಕೋಡ್"
-    assert simple["Body"]["Text"]["Data"] == "ನಮಸ್ಕಾರ"
+    assert simple["Body"]["Text"]["Data"].startswith("ನಮಸ್ಕಾರ\n")
 
 
 def test_with_the_placeholder_sender_production_raises_and_nothing_is_sent(

@@ -81,7 +81,10 @@ if [ -z "${NAKAMA_SKIP_TIMERS:-}" ]; then
   install -m 755 "$D/deploy/aws/db-backup.sh" /usr/local/bin/nakama-db-backup
   install -m 644 "$D/deploy/aws/nakama-db-backup.service" /etc/systemd/system/
   install -m 644 "$D/deploy/aws/nakama-db-backup.timer" /etc/systemd/system/
+  install -m 755 "$D/deploy/aws/drive-backup.sh" /usr/local/bin/nakama-drive-backup
+  install -m 644 "$D/deploy/aws/nakama-drive-backup.service" /etc/systemd/system/
+  install -m 644 "$D/deploy/aws/nakama-drive-backup.timer" /etc/systemd/system/
   systemctl daemon-reload
-  systemctl enable --now nakama-pull-deploy.timer nakama-db-backup.timer >/dev/null
+  systemctl enable --now nakama-pull-deploy.timer nakama-db-backup.timer nakama-drive-backup.timer >/dev/null
 fi
 echo "release $TAG is live"

@@ -11,7 +11,7 @@ from tests.test_demolition import building, post
 from tests.test_iam import act_as, make_user, seeded  # noqa: F401
 from tests.test_labour import mark, worker
 from tests.test_locations_stock import make_location, only_my_locations  # noqa: F401
-from tests.test_timber import receive, setup_masters
+from tests.test_timber import logs, plank, receive, saw, setup_masters
 
 D = Decimal
 
@@ -190,3 +190,60 @@ def test_a_bill_after_midnight_counts_on_that_day(client_as, db):
         moved(before, lines(c), "timber", "income", "Billed") == 1667
     )  # one piece of the lot
     assert D(profit(c)["sales"]) - D(p0["sales"]) == 1667
+
+
+def test_sawing_logs_is_not_buying_them_again(client_as, db):
+    c, _ = client_as("owner")
+    yard = make_location(db, "Yard")
+    species, grade = setup_masters(c)
+    p0 = profit(c)
+    lot = logs(c, species, grade, yard)  # 40,000 for 40 cft
+    r = saw(c, lot, [plank(6)])
+    assert r.status_code == 201, r.text
+    p1 = profit(c)
+    assert D(p1["purchases"]) - D(p0["purchases"]) == 40000
+    stock = D(p1["timber_stock_value"]) - D(p0["timber_stock_value"])
+    assert stock == 40000  # the waste's cost stays on the planks
+
+
+def test_planks_sawn_from_our_own_logs_still_count_as_demolition(client_as, db):
+    c, _ = client_as("owner")
+    yard = make_location(db, "Yard")
+    species, grade = setup_masters(c)
+    item = found(c, building(c, yard))
+    p0, before = profit(c), lines(c)
+    log = c.post(
+        f"/demolition/recovered/{item['id']}/to-timber",
+        json={
+            "species_id": species["id"],
+            "place_id": str(yard.id),
+            "form": "log",
+            "pieces": 2,
+            "length_ft": "10",
+            "girth_in": "48",
+        },
+    )
+    assert log.status_code == 201, log.text
+    lot_id = log.json().get("timber_lot_id") or log.json()["id"]
+    r = saw(c, {"id": lot_id}, [plank(6)])
+    assert r.status_code == 201, r.text
+    sale = c.post(
+        "/sales/",
+        json={
+            "items": [
+                {
+                    "timber_lot_id": r.json()["lots"][0]["id"],
+                    "quantity": 1,
+                    "unit": "piece",
+                    "rate": "3000",
+                    "gst_percent": "18",
+                }
+            ],
+            "location_id": str(yard.id),
+        },
+    )
+    assert sale.status_code == 200, sale.text
+    after = lines(c)
+    assert moved(before, after, "demolition", "income", "Billed") == 3000
+    assert moved(before, after, "timber", "income", "Billed") == 0
+    assert D(profit(c)["purchases"]) == D(p0["purchases"])
