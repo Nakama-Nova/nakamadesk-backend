@@ -1,7 +1,7 @@
 """timber lots remember the log they were sawn from
 
 Revision ID: f6c2e4a8b0d3
-Revises: e5b1c3d7f9a2
+Revises: b8e4f6a0c2d5
 """
 
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "f6c2e4a8b0d3"
-down_revision: Union[str, Sequence[str], None] = "e5b1c3d7f9a2"
+down_revision: Union[str, Sequence[str], None] = "b8e4f6a0c2d5"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
