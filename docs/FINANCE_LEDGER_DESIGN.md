@@ -69,6 +69,10 @@ These are written to **reproduce today's profit report exactly**, so the shadow 
 | **Purchase marked paid** | We owe suppliers | Unmatched payments | The app has no supplier-payment record (section 7) |
 | **Expense** | The category's account | Cash or Bank and UPI | By the payment method; **voided** expenses are reversed |
 | **Payroll pay-out** | Wages (gross daily plus extras) | Cash or Bank and UPI (net paid), Staff advances (advance taken back) | One entry per pay-out |
+| **Clearing fee received** (demolition, the other party pays us) | Cash or Bank and UPI | Demolition income (4100) | Not a price we pay, a deposit or its refund |
+| **Recovered goods sold without a bill** | Unmatched payments (the sale records no payment method) | Demolition income (4100), GST payable if there is tax | Goods sold on a counter bill are in that bill |
+| **Money borrowed** (`/finance/loans`) | Cash or Bank and UPI | Loans to repay (2400) | Not income |
+| **Loan paid back** | Loans to repay | Cash or Bank and UPI | The principal only; interest is written as an expense and posts as one |
 | **Staff advance given** | Staff advances | Cash | Advance taken back during a pay-out is already inside that pay-out |
 | **Old-style wage payment** (`/wages/pay`, no pay-out) | Wages | Cash | |
 | **Machine bought** | Machines (at cost) | Unmatched payments | On the purchase date; **not** part of the profit comparison |
@@ -98,6 +102,11 @@ Every line can carry the **location** (the Shop, a plant unit) so profit and spe
 | `POST /finance/entries/{id}/reverse` | owner | Reverse an entry, with a reason |
 | `PUT /finance/entries/{id}` | owner | Correct a manual entry: the old one is reversed and the corrected one posted, in one step |
 | `POST /finance/sync` | owner | Run the projector now |
+| `GET /finance/loans` | owner, manager, accountant | Money borrowed, paid back and still owed |
+| `PUT /finance/loans/{id}` | owner | Correct a loan typed wrong |
+| `POST /finance/loans`, `/{id}/repayments`, `/{id}/void`, `/repayments/{id}/void` | owner | Record a loan or a repayment, or undo one |
+
+The server also runs the projector by itself, half a minute after it starts and every five minutes after that (`FINANCE_AUTO_POST=false` stops it). Posting by itself does not end the shadow month: section 8 still applies.
 
 The read-only **accountant** role for your CA (built) can use every `GET` route above and nothing else.
 

@@ -10,6 +10,7 @@ Who is told what:
                   finished or failed 3D scans (a manager not for restoration scans)
   sales           new website orders
   artisan         finished or failed 3D scans (their own work)
+  whoever may approve    a demolition agreement waiting for approval (its drafter: the answer)
   anyone with people reporting to them (the owner: everyone)
                   a person checked in or out away from every plant unit
   everyone with the task board
@@ -27,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.iam import service as iam
 from app.models.attendance import Attendance
+from app.models.demolition import DemoAgreement
 from app.models.enums import UserRole
 from app.models.inventory_movement import InventoryMovement
 from app.models.item import Item
@@ -202,11 +204,46 @@ def feed(db: Session, user: User, since: datetime, limit: int = 50) -> List[Dict
             )
 
     events += _off_site_events(db, user, since, limit)
+    events += _agreement_events(db, user, since, limit)
     events += _journal_events(db, user, since, limit)
     events += _task_events(db, user, since, limit)
 
     events.sort(key=lambda e: e["created_at"])
     return events[-limit:]
+
+
+def _agreement_events(
+    db: Session, user: User, since: datetime, limit: int
+) -> List[Dict]:
+    """An agreement waiting for my approval, or mine approved or sent back."""
+    approver = iam.allowed(db, user, "demolition:agreement:approve")
+    q = db.query(DemoAgreement).filter(DemoAgreement.updated_at > since)
+    if not approver:
+        q = q.filter(DemoAgreement.prepared_by == user.id)
+    out: List[Dict] = []
+    for a in q.order_by(DemoAgreement.updated_at.desc()).limit(limit):
+        if approver:
+            if a.status != "pending" or a.submitted_by == user.id:
+                continue
+            key, title = "pending", f"Agreement {a.number} is waiting for your approval"
+        elif a.status == "approved":
+            key, title = "approved", f"Agreement {a.number} was approved"
+        elif a.status == "draft" and a.return_note:
+            key, title = "returned", f"Agreement {a.number} was sent back"
+        else:
+            continue
+        out.append(
+            _event(
+                f"agreement:{a.id}:{a.revision}:{key}",
+                f"agreement_{key}",
+                title,
+                a.return_note if key == "returned" else a.title,
+                a.updated_at,
+                "demolition",
+                a.building_id,
+            )
+        )
+    return out
 
 
 def _journal_events(db: Session, user: User, since: datetime, limit: int) -> List[Dict]:

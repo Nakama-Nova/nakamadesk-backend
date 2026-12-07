@@ -7,7 +7,9 @@ For each month in the window:
     the ledger holds in the Sales account.
   * Customer money: all the order payments recorded, against what the ledger took in
     from them.
-A month agrees only when both differences are zero. The run also says how much is still
+  * Other income: clearing fees and recovered goods sold without a bill, against the
+    demolition income account.
+A month agrees only when every difference is zero. The run also says how much is still
 to post or reverse (a dry run of the projector) and lists the records it could not post
 cleanly.
 """
@@ -163,6 +165,20 @@ def reconcile(
                 FinanceAccount.type == "expense",
             ),
         ),
+        # income is credit minus debit, so the sign is flipped
+        "other_income": (
+            reported("other_income"),
+            {
+                m: -v
+                for m, v in _ledger_costs(
+                    session,
+                    date_from,
+                    date_to,
+                    ["demo_fee", "demo_sale"],
+                    FinanceAccount.code == projector.DEMOLITION_INCOME,
+                ).items()
+            },
+        ),
     }
     report_sales = reported("sales")
 
@@ -203,6 +219,7 @@ def reconcile(
             m.purchases_difference,
             m.wages_difference,
             m.expenses_difference,
+            m.other_income_difference,
         )
     )
     return Reconciliation(

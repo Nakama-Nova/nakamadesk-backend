@@ -10,6 +10,8 @@ ACTIONS = {
     "demolition:building:write": "Add buildings, their costs and the list of what came out",
     "demolition:building:delete": "Delete a demolition building with nothing recorded",
     "demolition:money:write": "Record demolition instalments, payments and deposits",
+    "demolition:agreement:approve": "Approve and sign demolition agreements, or cancel them (owner)",
+    "people:signature:write": "Upload your own signature picture for letters",
     "labour:casual:read": "See casual labour (coolies), their days and what is owed",
     "labour:casual:mark": "Mark which coolies worked on a day",
     "labour:casual:write": "Add coolies and change their rate",

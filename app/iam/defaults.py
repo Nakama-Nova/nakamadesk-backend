@@ -118,6 +118,7 @@ DOCS_BOSS = DOCS_DESK + (
 PEOPLE_DESK = ("people:user:read",)
 PEOPLE_BOSS = PEOPLE_DESK + (
     "people:user:read_pay",
+    "people:signature:write",
     "comments:comment:review",
     "site:content:manage",
     "site:stats:read",

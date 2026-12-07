@@ -21,12 +21,16 @@ from app.models.customer_account import (  # noqa: F401
 from app.models.customer_comment import CustomerComment  # noqa: F401
 from app.models.daily_wage import DailyWage  # noqa: F401
 from app.models.demolition import (  # noqa: E402,F401
+    DemoAgreement,
     DemoBuilding,
     DemoCost,
     DemoDue,
+    DemoPartner,
+    DemoPartnerMoney,
     DemoPayment,
     DemoPhoto,  # noqa: E402,F401
     DemoRecovered,
+    UserSignature,
 )
 from app.models.design import Design, DesignProduct  # noqa: F401
 from app.models.expense import Expense  # noqa: F401
@@ -58,6 +62,7 @@ from app.models.job_assignment import JobWorkerAssignment  # noqa: F401
 from app.models.journal import JournalPhoto, JournalPost  # noqa: E402,F401
 from app.models.labour import CasualDay, CasualPayment, CasualWorker  # noqa: E402,F401
 from app.models.letter import BusinessProfile, Letter  # noqa: F401
+from app.models.loan import Loan, LoanRepayment  # noqa: F401
 from app.models.login_attempt import LoginAttempt  # noqa: F401
 from app.models.machine import (  # noqa: F401
     Machine,

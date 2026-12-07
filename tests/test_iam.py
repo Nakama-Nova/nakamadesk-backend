@@ -196,6 +196,7 @@ LEGACY_PEOPLE = {
     "access:reader:manage": {"owner"},  # new, owner only
     "people:user:read": OMS,
     "people:user:read_pay": OM,
+    "people:signature:write": OM,
     "people:user:create": {"owner"},
     "people:user:update": {"owner"},
     "people:user:reset_password": {"owner"},
@@ -494,6 +495,7 @@ DEMOLITION_TABLE = {
         "demolition:building:write",
         "demolition:money:write",
         "demolition:building:delete",
+        "demolition:agreement:approve",
     )
 }
 
