@@ -1,7 +1,7 @@
 """timber price list
 
 Revision ID: a7d3f5b9c1e4
-Revises: f6c2e4a8b0d3
+Revises: a7d3e5f9b1c4
 """
 
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "a7d3f5b9c1e4"
-down_revision: Union[str, Sequence[str], None] = "f6c2e4a8b0d3"
+down_revision: Union[str, Sequence[str], None] = "a7d3e5f9b1c4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
