@@ -2,7 +2,16 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import Column, DateTime, ForeignKey, Numeric, String, func, text
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -44,7 +53,15 @@ class Sale(Base):
     sub_total = Column(Numeric(10, 2), default=0.0)
     tax_total = Column(Numeric(10, 2), default=0.0)
     discount = Column(Numeric(10, 2), default=0.0)
+    # GST state code the goods go to; empty on bills from before IGST
+    place_of_supply = Column(String, nullable=True)
     total_amount = Column(Numeric(10, 2), default=0.0)
+
+    # e-way bill: what the portal asks for the vehicle, and the number it gave back
+    eway_bill_no = Column(String, nullable=True)
+    eway_vehicle_no = Column(String, nullable=True)
+    eway_distance_km = Column(Integer, nullable=True)
+    eway_to_state = Column(String, nullable=True)  # GST state code, if not the buyer's
 
     payment_status = Column(String, default="pending")  # pending, paid, partial
     payment_method = Column(String, nullable=True)  # cash, upi, card, online

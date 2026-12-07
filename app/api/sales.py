@@ -1,7 +1,9 @@
+import re
 from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from app.db.deps import get_uow
 from app.iam import service as iam
@@ -10,6 +12,7 @@ from app.models.sale import Sale
 from app.models.sale import Sale as SaleRow
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.sale import (
+    EwayIn,
     ReturnCreate,
     ReturnResponse,
     SaleCreate,
@@ -20,6 +23,8 @@ from app.schemas.sale import (
     SaleUpdate,
 )
 from app.services import (
+    eway,
+    gst,
     pos_service,
     sale_returns_service,
     stock_location_service,
@@ -90,6 +95,15 @@ def create_sale(
     ):  # a resent bill is not a new sale
         pos_service.require_open_till(uow.session, place)
     return create_sale_transaction(uow, sale_data, acc.user.id)
+
+
+@router.get("/tax-state")
+def tax_state(
+    _: Access = Depends(require_place("sales:sale:create")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """The shop's GST state, so the counter can show IGST before the bill is saved."""
+    return {"shop_state": gst.shop_state(uow.session)}
 
 
 @router.get("/timber-lots")
@@ -260,6 +274,58 @@ def create_sale_return(
     """Take goods back from a bill: a credit note, the refund and (optionally) stock."""
     _in_place(acc, uow, sale_id)
     return sale_returns_service.create_return(uow, sale_id, data, acc.user.id)
+
+
+def _bill(acc: Access, uow, sale_id: UUID) -> Sale:
+    sale = uow.session.get(Sale, sale_id)
+    if not sale:
+        raise HTTPException(status_code=404, detail="Sale not found")
+    acc.check(sale.location_id)
+    return sale
+
+
+@router.get("/{sale_id}/eway")
+def get_eway(
+    sale_id: UUID,
+    acc: Access = Depends(require_place("sales:sale:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Whether this bill's timber needs an e-way bill, and the figures to enter for one."""
+    return eway.summary(uow.session, _bill(acc, uow, sale_id))
+
+
+@router.get("/{sale_id}/eway/file")
+def get_eway_file(
+    sale_id: UUID,
+    acc: Access = Depends(require_place("sales:sale:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """The JSON file to upload on ewaybillgst.gov.in, or a list of what is still missing."""
+    sale = _bill(acc, uow, sale_id)
+    data, missing = eway.upload_file(uow.session, sale)
+    if missing:
+        raise HTTPException(status_code=400, detail=" ".join(missing))
+    name = re.sub(r"[^A-Za-z0-9-]", "-", sale.invoice_number)
+    return JSONResponse(
+        data,
+        headers={"Content-Disposition": f'attachment; filename="eway-{name}.json"'},
+    )
+
+
+@router.put("/{sale_id}/eway")
+def save_eway(
+    sale_id: UUID,
+    body: EwayIn,
+    acc: Access = Depends(require_place("sales:sale:create")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Keep the vehicle, distance, destination state and the e-way bill number. Only what
+    is sent changes."""
+    sale = _bill(acc, uow, sale_id)
+    for key, value in body.model_dump(exclude_unset=True).items():
+        setattr(sale, f"eway_{key}" if key != "eway_bill_no" else key, value)
+    uow.commit()
+    return eway.summary(uow.session, sale)
 
 
 @router.get("/{sale_id}/returns", response_model=List[ReturnResponse])

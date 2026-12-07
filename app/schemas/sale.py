@@ -130,6 +130,9 @@ class SalePaymentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+STATE_CODE = r"^(0[1-9]|[12]\d|3[0-8])$"  # GST state codes
+
+
 class SaleCreate(BaseModel):
     """
     Schema for creating a new sales transaction.
@@ -143,6 +146,8 @@ class SaleCreate(BaseModel):
     # Where it was sold. Left out, the Shop is used when there is exactly one.
     location_id: Optional[UUID] = None
     discount: Decimal = Field(default=Decimal("0.00"), ge=0)
+    # GST state code the goods go to. Left out: the buyer's GSTIN, else the shop's state.
+    place_of_supply: Optional[str] = Field(default=None, pattern=STATE_CODE)
     payment_method: Optional[str] = None
     payment_status: str = "pending"
     order_status: str = "completed"
@@ -164,6 +169,7 @@ class SaleItemResponse(BaseModel):
     gst_percent: Decimal = Decimal("0.00")
     cgst_amount: Decimal = Decimal("0.00")
     sgst_amount: Decimal = Decimal("0.00")
+    igst_amount: Optional[Decimal] = Decimal("0.00")
     total_price: Decimal = Decimal("0.00")
     timber_lot_id: Optional[UUID] = None
     timber_unit: Optional[str] = None
@@ -190,6 +196,7 @@ class SaleResponse(BaseModel):
     user_id: Optional[UUID] = None
     location_id: Optional[UUID] = None
     order_type: str
+    place_of_supply: Optional[str] = None
     sub_total: Decimal
     tax_total: Decimal
     discount: Decimal
@@ -229,6 +236,22 @@ class ReturnLineIn(BaseModel):
     offcut: Optional[OffcutIn] = None  # timber that came back cut: what was measured
 
 
+class EwayIn(BaseModel):
+    """What goes with the goods. Spaces and dashes are taken out of the numbers."""
+
+    vehicle_no: Optional[str] = Field(default=None, pattern=r"^[A-Z0-9]{6,12}$")
+    distance_km: Optional[int] = Field(default=None, ge=1, le=4000)
+    eway_bill_no: Optional[str] = Field(default=None, pattern=r"^\d{12}$")
+    to_state: Optional[str] = Field(default=None, pattern=STATE_CODE)
+
+    @field_validator("vehicle_no", "eway_bill_no", mode="before")
+    @classmethod
+    def tidy(cls, v):
+        if isinstance(v, str):
+            v = v.replace(" ", "").replace("-", "").upper()
+        return v or None
+
+
 class ReturnCreate(BaseModel):
     """Goods handed back from a bill. restock=False for damaged goods."""
 
@@ -252,6 +275,7 @@ class ReturnItemResponse(BaseModel):
     taxable_value: Decimal
     cgst_amount: Decimal
     sgst_amount: Decimal
+    igst_amount: Decimal = Decimal("0.00")
     amount: Decimal
 
     model_config = ConfigDict(from_attributes=True)

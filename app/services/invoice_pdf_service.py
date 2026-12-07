@@ -7,7 +7,7 @@ from sqlalchemy.orm import object_session
 
 from app.models.order import Order
 from app.models.sale import Sale
-from app.services import letter_service
+from app.services import gst, letter_service
 from app.services.letter_pdf_service import (
     P,
     _grid,
@@ -49,25 +49,28 @@ def render_invoice_pdf(sale: Sale) -> bytes:
     db = object_session(sale)
     # A shop that is not GST-registered charges no tax (tax_total == 0), so the
     # document is a plain "Bill" with no CGST/SGST columns. Once items carry a
-    # GST rate, the same code prints the full tax invoice.
+    # GST rate, the same code prints the full tax invoice. Goods going to another
+    # state carry IGST in place of CGST and SGST.
+    away = any(line.igst_amount for line in sale.items)
     has_tax = bool(sale.tax_total)
     label = "Invoice" if has_tax else "Bill"
     customer_name = sale.customer.name if sale.customer else "Walk-in Customer"
     # safe(): Paragraph parses markup and the name can come from the public checkout,
     # so "<img src=http://...>" must be text, not a request from this server.
+    about = [
+        (f"{label} no.", safe(sale.invoice_number)),
+        ("Date", _india_date(sale.invoice_date)),
+        ("Customer", safe(customer_name)),
+    ]
+    if away:
+        about.append(("Place of supply", gst.place_name(sale.place_of_supply)))
     story = [
-        _kv(
-            [
-                (f"{label} no.", safe(sale.invoice_number)),
-                ("Date", _india_date(sale.invoice_date)),
-                ("Customer", safe(customer_name)),
-            ]
-        ),
+        _kv(about),
         Spacer(1, 10),
     ]
 
     rows = []
-    total_cgst = total_sgst = lines_total = Decimal("0")
+    total_cgst = total_sgst = total_igst = lines_total = Decimal("0")
     for number, line in enumerate(sale.items or [], 1):
         name = line.item.name if line.item else line.description or "Unknown Item"
         qty = str(line.quantity)
@@ -75,17 +78,23 @@ def render_invoice_pdf(sale: Sale) -> bytes:
             qty = f"{line.timber_qty:g} {line.timber_unit}"
         cgst = line.cgst_amount or Decimal("0")
         sgst = line.sgst_amount or Decimal("0")
+        igst = line.igst_amount or Decimal("0")
         shown = _figure if has_tax else money
         row = [str(number), safe(name), qty, shown(line.price_at_sale or 0)]
         if has_tax:
-            row += [_figure(cgst), _figure(sgst)]
+            row += [_figure(igst)] if away else [_figure(cgst), _figure(sgst)]
         row.append(shown(line.total_price or 0))
         rows.append(row)
         total_cgst += cgst
         total_sgst += sgst
+        total_igst += igst
         lines_total += line.total_price or Decimal("0")
 
-    if has_tax:
+    if has_tax and away:
+        header = ["#", "Item", "Qty", "Price Rs.", "IGST Rs.", "Total Rs."]
+        widths = [8 * mm, 66 * mm, 22 * mm, 23 * mm, 22 * mm, 27 * mm]
+        right = (2, 3, 4, 5)
+    elif has_tax:
         header = ["#", "Item", "Qty", "Price Rs.", "CGST Rs.", "SGST Rs.", "Total Rs."]
         widths = [8 * mm, 44 * mm, 22 * mm, 23 * mm, 22 * mm, 22 * mm, 27 * mm]
         right = (2, 3, 4, 5, 6)
@@ -98,7 +107,9 @@ def render_invoice_pdf(sale: Sale) -> bytes:
     # the bill's own total is authoritative (it already has the discount taken off)
     total = sale.total_amount if sale.total_amount is not None else lines_total
     totals = []
-    if has_tax:
+    if has_tax and away:
+        totals.append(("IGST total", money(total_igst)))
+    elif has_tax:
         totals += [("CGST total", money(total_cgst)), ("SGST total", money(total_sgst))]
     if (sale.discount or 0) > 0:
         totals.append(("Discount", "- " + money(sale.discount)))
@@ -139,33 +150,42 @@ def render_credit_note_pdf(ret, profile: dict) -> bytes:
     sale = ret.sale
     sold_on = _india_date(sale.invoice_date) if sale.invoice_date else ""
     customer = sale.customer.name if sale.customer else "Walk-in Customer"
+    away = any(line.igst_amount for line in ret.items)
     rows = [
         [
             safe(line.item_name or "Item"),
             str(line.quantity),
             _figure(line.taxable_value),
-            _figure(line.cgst_amount),
-            _figure(line.sgst_amount),
+            *(
+                [_figure(line.igst_amount)]
+                if away
+                else [_figure(line.cgst_amount), _figure(line.sgst_amount)]
+            ),
             _figure(line.amount),
         ]
         for line in ret.items
     ]
+    about = [
+        ("Credit note no.", safe(ret.credit_note_number)),
+        ("Date", _india_date(ret.created_at)),
+        ("Against bill", f"{safe(sale.invoice_number)} dated {sold_on}"),
+        ("Customer", safe(customer)),
+    ]
+    if away:
+        about.append(("Place of supply", gst.place_name(sale.place_of_supply)))
+    taxes = ["IGST Rs."] if away else ["CGST Rs.", "SGST Rs."]
+    widths = [54 * mm, 14 * mm, 28 * mm, 21 * mm, 21 * mm, 28 * mm]
+    if away:
+        widths = [75 * mm, 14 * mm, 28 * mm, 21 * mm, 28 * mm]
     refund = Decimal(ret.refund_amount)
     story = [
-        _kv(
-            [
-                ("Credit note no.", safe(ret.credit_note_number)),
-                ("Date", _india_date(ret.created_at)),
-                ("Against bill", f"{safe(sale.invoice_number)} dated {sold_on}"),
-                ("Customer", safe(customer)),
-            ]
-        ),
+        _kv(about),
         Spacer(1, 10),
         _grid(
-            ["Item", "Qty", "Taxable Rs.", "CGST Rs.", "SGST Rs.", "Refund Rs."],
+            ["Item", "Qty", "Taxable Rs.", *taxes, "Refund Rs."],
             rows,
-            [54 * mm, 14 * mm, 28 * mm, 21 * mm, 21 * mm, 28 * mm],
-            right_cols=(1, 2, 3, 4, 5),
+            widths,
+            right_cols=tuple(range(1, len(widths))),
         ),
         Spacer(1, 4),
         _totals([("Total refunded", money(refund))]),

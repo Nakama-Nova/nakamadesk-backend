@@ -40,6 +40,8 @@ class SaleItem(Base):
     gst_percent = Column(Numeric(10, 2), default=0.0)
     cgst_amount = Column(Numeric(10, 2), default=0.0)
     sgst_amount = Column(Numeric(10, 2), default=0.0)
+    # instead of the two above when the goods go to another state
+    igst_amount = Column(Numeric(10, 2), default=0.0, server_default="0")
     total_price = Column(Numeric(10, 2), default=0.0)
     # a timber line: pieces taken from one lot, billed by unit (cft, rft, piece or kg)
     timber_lot_id = Column(

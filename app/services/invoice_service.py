@@ -83,6 +83,7 @@ def format_invoice_response(sale: Sale) -> InvoiceResponse:
                 gst_percent=si.gst_percent,
                 cgst_amount=si.cgst_amount,
                 sgst_amount=si.sgst_amount,
+                igst_amount=si.igst_amount,
                 total_price=si.total_price,
             )
         )

@@ -41,10 +41,23 @@ or write-off. Migration `f6c2e4a8b0d3`.
 needs `timber:master:write`; `GET /timber/prices.pdf` prints it. `GET /sales/timber-lots` sends each
 lot's rates, so the counter can fill them in. Migration `a7d3f5b9c1e4`.
 
+**E-way bill.** `GET /sales/{id}/eway` says whether a timber bill needs one (worth more than
+Rs 50,000; Rs 1,00,000 within Maharashtra and Tamil Nadu; `EWAY_STATE_LIMITS` changes these) and
+gives the figures to enter on ewaybillgst.gov.in. `PUT` keeps the vehicle, distance, destination
+state and the 12-digit number. `GET /sales/{id}/eway/file` makes the JSON for the portal's bulk
+upload (road transport only; cft goes as cubic metres), or says what is missing, including a
+destination that disagrees with the tax the bill charged.
+Migration `b8d4a6c0e2f5`.
+
+**IGST.** A bill records the GST state the goods go to (`place_of_supply`: sent by the counter,
+else the buyer's GSTIN, else the shop's). Another state than the shop's GSTIN puts the whole tax in
+`igst_amount`; returns, PDFs, the GST summary and the sales export follow. Bills saved earlier are
+unchanged. `GET /sales/tax-state` gives the counter the shop's state. Migration `c9e5b7d1f3a6`.
+
 **Not done yet**
 - Lots do not yet move the raw-material totals or the BOM issue to production; an issue is a
   ledger entry with the job named in the note.
-- E-way bills, valuation into the ledger, and the desktop depot screen
+- Valuation into the ledger
   (which would also be where sawing is entered).
 - The permit is a number and an expiry date; the depot's statutory in/out register for the forest
   office is a report still to build, and its format depends on the state.
@@ -72,7 +85,7 @@ A sale line is either a product (`item_id`) or timber (`timber_lot_id`):
   the return line. Untick restock for damaged wood. The refund is the share of what was paid for
   the line, charges included.
 - A bill with a timber return, or whose offcut has been sold or used, cannot be deleted.
-- Not done: offline timber sales, returning part of one piece without measuring it, e-way bill.
+- Not done: offline timber sales, returning part of one piece without measuring it.
 
 ## Printing
 

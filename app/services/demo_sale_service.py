@@ -207,7 +207,8 @@ def sold_from_depot(db: Session, items: list):
         )
         for line, sale in lines:
             back = sale.returned_quantities.get(line.id, 0)
-            net = line.total_price - line.cgst_amount - line.sgst_amount
+            tax = line.cgst_amount + line.sgst_amount + (line.igst_amount or 0)
+            net = line.total_price - tax
             sold += _q(net * (line.quantity - back) / line.quantity)
         lot = db.get(TimberLot, item.timber_lot_id)
         if lot and lot.received_cft:

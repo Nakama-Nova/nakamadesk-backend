@@ -23,6 +23,7 @@ from app.schemas.sale import SaleCreate, SalePaymentCreate
 from app.services import (
     audit,
     demo_sale_service,
+    gst,
     inventory_service,
     owner_alerts,
     reservation_service,
@@ -231,6 +232,13 @@ def build_sale(
         sub_total += base
         tax_total += tax
         sale_items.append(sale_item)
+
+    customer = (
+        uow.session.get(Customer, sale_data.customer_id)
+        if sale_data.customer_id
+        else None
+    )
+    gst.apply(uow.session, new_sale, sale_items, sale_data.place_of_supply, customer)
 
     discount = to_decimal(sale_data.discount)
     if discount < 0 or discount > sub_total + tax_total:

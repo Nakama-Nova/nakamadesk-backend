@@ -93,6 +93,7 @@ def product_earnings(db: Session, start: Optional[date], end: Optional[date], li
         func.coalesce(SaleItem.total_price, 0)
         - func.coalesce(SaleItem.cgst_amount, 0)
         - func.coalesce(SaleItem.sgst_amount, 0)
+        - func.coalesce(SaleItem.igst_amount, 0)
     ) * (1 - func.coalesce(discount_share, 0))
     sold = (
         db.query(SaleItem.item_id, func.sum(SaleItem.quantity), func.sum(net))

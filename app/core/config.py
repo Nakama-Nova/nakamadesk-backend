@@ -23,6 +23,13 @@ class Settings:
     DELIVERY_PINCODES: list = [
         v.strip() for v in os.getenv("DELIVERY_PINCODES", "").split(",") if v.strip()
     ]
+    # E-way bill: states whose own limit differs from Rs 50,000, as "code:rupees" (GST state
+    # codes; 27 Maharashtra, 33 Tamil Nadu).
+    EWAY_STATE_LIMITS: dict = dict(
+        pair.strip().split(":")
+        for pair in os.getenv("EWAY_STATE_LIMITS", "27:100000,33:100000").split(",")
+        if ":" in pair
+    )
     # Storefront origins allowed to call the API from a browser (CORS).
     CORS_ORIGINS: list = [
         v.strip() for v in os.getenv("CORS_ORIGINS", "").split(",") if v.strip()

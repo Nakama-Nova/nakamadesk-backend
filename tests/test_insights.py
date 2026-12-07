@@ -116,6 +116,18 @@ def test_product_earnings_after_discount_and_returns(auth_client: TestClient, db
     assert float(row["margin_pct"]) == 55.56
 
 
+def test_product_earnings_leave_out_igst(auth_client: TestClient, db, shop_gstin):
+    shop_gstin("29ABCDE1234F1Z5")  # Karnataka; the goods go to Tamil Nadu
+    item = _item(auth_client, db, gst_percent=18)
+    _sell(auth_client, db, item, 1, place_of_supply="33", on=datetime(1974, 6, 5, 6))
+
+    rows = auth_client.get(
+        "/reports/product-earnings?start_date=1974-06-01&end_date=1974-06-30"
+    ).json()
+
+    assert float(_row(rows, "item_id", item)["revenue"]) == 1000
+
+
 def test_product_without_a_cost_has_no_earnings_figure(auth_client: TestClient, db):
     item = _item(auth_client, db, cost=0)
     _sell(auth_client, db, item, 1, on=datetime(1973, 1, 5, 6))

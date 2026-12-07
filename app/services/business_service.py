@@ -91,6 +91,7 @@ def _bills(db: Session, book: _Book, start, end):
                 Decimal(line.total_price or 0)
                 - Decimal(line.cgst_amount or 0)
                 - Decimal(line.sgst_amount or 0)
+                - Decimal(line.igst_amount or 0)
             )
             book.put(book.income, who, "Billed", net * keep)
             if who == "timber":
