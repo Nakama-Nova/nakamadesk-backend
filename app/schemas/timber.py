@@ -46,6 +46,17 @@ class GradeOut(GradeIn):
     model_config = ConfigDict(from_attributes=True)
 
 
+class LicenceIn(BaseModel):
+    """A yard's timber licence number; blank takes it off."""
+
+    licence_no: Optional[str] = Field(default=None, max_length=60)
+
+    @field_validator("licence_no")
+    @classmethod
+    def tidy(cls, v):
+        return (v or "").strip() or None
+
+
 class PriceIn(BaseModel):
     species_id: UUID
     grade_id: Optional[UUID] = None  # left out: any grade

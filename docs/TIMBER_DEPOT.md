@@ -96,3 +96,16 @@ the printer's own signature picture if uploaded), on the letterhead.
   species, status, seasoning, `q`) but no page limit (3000 lots at most), with totals by
   species. Right `timber:lot:read`, only the yards you may see.
 - `GET /timber/lots/{id}/ledger.pdf`: one lot's details and every movement, oldest first.
+
+## Forest register
+
+`GET /timber/register.pdf?place_id=&start_date=&end_date=` prints one yard's register: timber
+received (with permit and supplier), logs sawn, sawn timber produced, timber sent out (sales with
+buyer, vehicle and e-way bill; production; other yards), then returns, offcuts and corrections.
+It is read from the lot ledger, so nothing is entered twice. Right `timber:lot:read`.
+
+The yard's licence number: `GET` / `PUT /timber/yards/{place_id}/licence` with
+`{"licence_no": "..."}`; changing it needs `timber:master:write`.
+
+This is one common layout, not any state's printed form. Transit permits are not generated; the
+permit number kept on each lot is shown.

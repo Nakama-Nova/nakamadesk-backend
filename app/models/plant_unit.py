@@ -61,6 +61,7 @@ class PlantUnit(Base):
     # Drawn on the map: a GeoJSON Polygon (see services/geo_polygon). When set, this is
     # the unit's area and the circle above is only its centre point for lists and maps.
     boundary = Column(JSON, nullable=True)
+    timber_licence_no = Column(String, nullable=True)  # for the forest register
     has_till = Column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
