@@ -45,13 +45,15 @@ lot's rates, so the counter can fill them in. Migration `a7d3f5b9c1e4`.
 Rs 50,000; Rs 1,00,000 within Maharashtra and Tamil Nadu; `EWAY_STATE_LIMITS` changes these) and
 gives the figures to enter on ewaybillgst.gov.in. `PUT` keeps the vehicle, distance, destination
 state and the 12-digit number. States come from the first two digits of the GSTINs. A sale to
-another state is warned about: bills only charge CGST and SGST. The upload file is not made yet.
+another state is warned about: bills only charge CGST and SGST. `GET /sales/{id}/eway/file` makes
+the JSON for the portal's bulk upload (road transport only; cft goes as cubic metres), or says what
+is missing; it refuses another state until bills charge IGST.
 Migration `b8d4a6c0e2f5`.
 
 **Not done yet**
 - Lots do not yet move the raw-material totals or the BOM issue to production; an issue is a
   ledger entry with the job named in the note.
-- The e-way upload file and valuation into the ledger
+- Valuation into the ledger
   (which would also be where sawing is entered).
 - The permit is a number and an expiry date; the depot's statutory in/out register for the forest
   office is a report still to build, and its format depends on the state.
@@ -79,7 +81,7 @@ A sale line is either a product (`item_id`) or timber (`timber_lot_id`):
   the return line. Untick restock for damaged wood. The refund is the share of what was paid for
   the line, charges included.
 - A bill with a timber return, or whose offcut has been sold or used, cannot be deleted.
-- Not done: offline timber sales, returning part of one piece without measuring it, e-way bill.
+- Not done: offline timber sales, returning part of one piece without measuring it.
 
 ## Printing
 

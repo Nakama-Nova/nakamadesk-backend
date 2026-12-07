@@ -1,7 +1,9 @@
+import re
 from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from app.db.deps import get_uow
 from app.iam import service as iam
@@ -280,6 +282,24 @@ def get_eway(
 ):
     """Whether this bill's timber needs an e-way bill, and the figures to enter for one."""
     return eway.summary(uow.session, _bill(acc, uow, sale_id))
+
+
+@router.get("/{sale_id}/eway/file")
+def get_eway_file(
+    sale_id: UUID,
+    acc: Access = Depends(require_place("sales:sale:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """The JSON file to upload on ewaybillgst.gov.in, or a list of what is still missing."""
+    sale = _bill(acc, uow, sale_id)
+    data, missing = eway.upload_file(uow.session, sale)
+    if missing:
+        raise HTTPException(status_code=400, detail=" ".join(missing))
+    name = re.sub(r"[^A-Za-z0-9-]", "-", sale.invoice_number)
+    return JSONResponse(
+        data,
+        headers={"Content-Disposition": f'attachment; filename="eway-{name}.json"'},
+    )
 
 
 @router.put("/{sale_id}/eway")

@@ -2,6 +2,8 @@
 ewaybillgst.gov.in. The limits are the published ones; the accountant confirms them
 (EWAY_STATE_LIMITS changes a state's own limit)."""
 
+import re
+from datetime import timedelta
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
@@ -13,6 +15,17 @@ from app.services import letter_service
 
 BETWEEN_STATES = Decimal("50000")
 HSN = {"log": "4403", "sawn": "4407"}
+IST_AHEAD = timedelta(hours=5, minutes=30)  # the database keeps UTC stamps
+
+# the bulk upload layout, from the portal's "E-Waybill Attributes, JSON Schema & Sample JSON"
+FILE_VERSION = "1.0.1118"
+# our unit -> (the portal's unit code, how much of it one of ours is)
+UNITS = {
+    "cft": ("CBM", Decimal("0.0283168")),
+    "rft": ("MTR", Decimal("0.3048")),
+    "piece": ("PCS", Decimal(1)),
+    "kg": ("KGS", Decimal(1)),
+}
 
 
 def limit_for(from_state, to_state) -> Decimal:
@@ -84,10 +97,128 @@ def summary(db: Session, sale: Sale) -> dict:
         "to_address": customer.address if customer else None,
         "to_pincode": customer.pincode if customer else None,
         "invoice_number": sale.invoice_number,
-        "invoice_date": sale.invoice_date,
+        "invoice_date": sale.invoice_date + IST_AHEAD,
         "lines": lines,
         "warnings": warnings,
         "vehicle_no": sale.eway_vehicle_no,
         "distance_km": sale.eway_distance_km,
         "eway_bill_no": sale.eway_bill_no,
     }
+
+
+def _text(value, size) -> str:
+    """Only the characters the portal takes, cut to its length."""
+    return " ".join(re.sub(r"[^A-Za-z0-9@#&./,\- ]", "", value or "").split())[:size]
+
+
+def _pin(value) -> int | None:
+    found = re.findall(r"(?<!\d)[1-9]\d{2} ?\d{3}(?!\d)", value or "")
+    return int(found[-1].replace(" ", "")) if found else None
+
+
+def _money(value) -> float:
+    return float(value.quantize(Decimal("0.01")))
+
+
+def upload_file(db: Session, sale: Sale) -> tuple[dict | None, list[str]]:
+    """The file to upload on the portal (Bulk Generation), or what is still missing."""
+    s = summary(db, sale)
+    shop = letter_service.get_profile(db)
+    from_pin, to_pin = _pin(shop.get("address")), _pin(s["to_pincode"])
+    doc_no = sale.invoice_number or ""
+    missing = []
+    if sale.order_status == "cancelled":
+        missing.append("This bill is cancelled.")
+    if s["between_states"]:
+        missing.append(
+            "This bill charged CGST and SGST, but a sale to another state needs IGST."
+        )
+    if not s["from_gstin"] or len(s["from_gstin"]) != 15:
+        missing.append("Add your 15-character GSTIN in the business details.")
+    if not from_pin:
+        missing.append("Add your 6-digit PIN code to your business address.")
+    if not to_pin:
+        missing.append("Add the customer's 6-digit PIN code.")
+    if not s["vehicle_no"]:
+        missing.append("Save the vehicle number.")
+    if not s["distance_km"]:
+        missing.append("Save the distance in km.")
+    if not re.fullmatch(r"[A-Za-z0-9./-]{1,16}", doc_no):
+        missing.append(
+            "The invoice number must be 16 characters or fewer for the portal."
+        )
+    missing += [f"Add an HSN code for {x['name']}." for x in s["lines"] if not x["hsn"]]
+    if missing:
+        return None, missing
+
+    items = []
+    for number, x in enumerate(s["lines"], 1):
+        unit, factor = UNITS.get(x["unit"], ("NOS", Decimal(1)))
+        half = float(x["gst_percent"] / 2)
+        items.append(
+            {
+                "itemNo": number,
+                "productName": _text(x["name"], 100),
+                "productDesc": _text(
+                    f"{x['name']}, {float(x['quantity']):g} {x['unit']}", 100
+                ),
+                "hsnCode": x["hsn"],
+                "quantity": float((x["quantity"] * factor).quantize(Decimal("0.001"))),
+                "qtyUnit": unit,
+                "taxableAmount": _money(x["taxable"]),
+                "sgstRate": half,
+                "cgstRate": half,
+                "igstRate": 0,
+                "cessRate": 0,
+                "cessNonAdvol": 0,
+            }
+        )
+    main = max(s["lines"], key=lambda x: x["taxable"])["hsn"]
+    to_state = int(s["to_state"])
+    from_state = int(s["from_state"])
+    bill = {
+        "userGstin": s["from_gstin"],
+        "supplyType": "O",
+        "subSupplyType": 1,
+        "subSupplyDesc": "",
+        "docType": "INV",
+        "docNo": doc_no,
+        "docDate": s["invoice_date"].strftime("%d/%m/%Y"),
+        "transType": 1,
+        "fromGstin": s["from_gstin"],
+        "fromTrdName": _text(shop.get("name"), 100),
+        "fromAddr1": _text(shop.get("address"), 120),
+        "fromAddr2": "",
+        "fromPlace": "",
+        "fromPincode": from_pin,
+        "fromStateCode": from_state,
+        "actualFromStateCode": from_state,
+        "toGstin": s["to_gstin"] or "URP",
+        "toTrdName": _text(s["to_name"], 100),
+        "toAddr1": _text(s["to_address"], 120),
+        "toAddr2": "",
+        "toPlace": "",
+        "toPincode": to_pin,
+        "toStateCode": to_state,
+        "actualToStateCode": to_state,
+        "totalValue": _money(s["taxable"]),
+        "cgstValue": _money(s["cgst"]),
+        "sgstValue": _money(s["sgst"]),
+        "igstValue": 0,
+        "cessValue": 0,
+        "TotNonAdvolVal": 0,
+        # round-off and anything else on the bill outside the lines
+        "OthValue": _money(s["value"] - s["taxable"] - s["cgst"] - s["sgst"]),
+        "totInvValue": _money(s["value"]),
+        "transMode": 1,
+        "transDistance": s["distance_km"],
+        "transporterName": "",
+        "transporterId": "",
+        "transDocNo": "",
+        "transDocDate": "",
+        "vehicleNo": s["vehicle_no"],
+        "vehicleType": "R",
+        "mainHsnCode": main,
+        "itemList": items,
+    }
+    return {"version": FILE_VERSION, "billLists": [bill]}, []
