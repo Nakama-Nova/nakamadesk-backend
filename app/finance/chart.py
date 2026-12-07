@@ -18,6 +18,7 @@ CHART = [
     ("2200", "Wages owed", "liability", "credit"),
     ("2300", "GST payable", "liability", "credit"),
     ("2400", "Loans to repay", "liability", "credit"),
+    ("2500", "Partners' money", "liability", "credit"),
     ("3000", "Owner's capital and drawings", "equity", "credit"),
     ("4000", "Sales", "income", "credit"),
     ("4100", "Demolition income", "income", "credit"),

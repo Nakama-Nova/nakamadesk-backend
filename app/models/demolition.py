@@ -7,6 +7,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     Sequence,
@@ -260,3 +261,56 @@ class UserSignature(Base):
     )
     storage_key = Column(String, nullable=False)
     uploaded_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class DemoPartner(Base):
+    """Someone whose money is in one building: a partner (a fixed percentage, or in
+    proportion to the money put in) or a lender. The 'ours' row holds our own money."""
+
+    __tablename__ = "demo_partners"
+    __table_args__ = (
+        CheckConstraint(
+            "(kind = 'percent' AND share_percent > 0 AND share_percent < 100) OR "
+            "(kind IN ('invested', 'debt', 'ours') AND share_percent IS NULL)",
+            name="ck_demo_partner_terms",
+        ),
+        Index(
+            "uq_demo_partner_ours",
+            "building_id",
+            unique=True,
+            postgresql_where=text("kind = 'ours'"),
+        ),
+    )
+    id = _id()
+    building_id = _building()
+    name = Column(String, nullable=False)
+    kind = Column(String, nullable=False, default="percent", server_default="percent")
+    share_percent = Column(Numeric(5, 2), nullable=True)
+    created_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class DemoPartnerMoney(Base):
+    """Money a partner gave us for the building ('in') or we gave them ('out')."""
+
+    __tablename__ = "demo_partner_money"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_demo_partner_amount"),
+        CheckConstraint("direction IN ('in', 'out')", name="ck_demo_partner_direction"),
+    )
+    expense_id = None  # never an expense; lets demolition_service.void() handle it
+    id = _id()
+    building_id = _building()
+    partner_id = Column(
+        UUID(as_uuid=True), ForeignKey("demo_partners.id"), nullable=False, index=True
+    )
+    paid_on = Column(Date, nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    direction = Column(String, nullable=False)
+    method = Column(String, nullable=False)
+    note = Column(String, nullable=True)
+    created_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    void_reason = Column(String, nullable=True)

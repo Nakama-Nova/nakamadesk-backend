@@ -25,6 +25,8 @@ from app.models.demolition import (  # noqa: E402,F401
     DemoBuilding,
     DemoCost,
     DemoDue,
+    DemoPartner,
+    DemoPartnerMoney,
     DemoPayment,
     DemoPhoto,  # noqa: E402,F401
     DemoRecovered,

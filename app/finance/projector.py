@@ -26,6 +26,8 @@ Rules (section 4 of the plan), all dated the day the record says:
   Clearing fee received    Dr cash or bank/UPI            Cr demolition income
   Recovered goods sold     Dr unmatched payments          Cr demolition income (and GST payable)
                            (no bill, so no record of how it was paid)
+  Money from a partner     Dr cash or bank/UPI            Cr partners' money
+  Money to a partner       Dr partners' money             Cr cash or bank/UPI
   Money borrowed           Dr cash or bank/UPI            Cr loans to repay
   Loan paid back           Dr loans to repay              Cr cash or bank/UPI
                            (its interest is an expense, posted as one)
@@ -54,7 +56,13 @@ from app.finance import service
 from app.finance.models import FinanceEntry
 from app.finance.schemas import ReverseIn
 from app.models.daily_wage import DailyWage
-from app.models.demolition import DemoBuilding, DemoPayment, DemoRecovered
+from app.models.demolition import (
+    DemoBuilding,
+    DemoPartner,
+    DemoPartnerMoney,
+    DemoPayment,
+    DemoRecovered,
+)
 from app.models.expense import Expense
 from app.models.loan import Loan, LoanRepayment
 from app.models.machine import Machine, MachineMaintenance
@@ -71,6 +79,7 @@ OWED_BY_CUSTOMERS, ADVANCES, SALES, GST = "1100", "2100", "4000", "2300"
 STAFF_ADVANCES, MACHINES, OWED_TO_SUPPLIERS = "1300", "1400", "2000"
 PURCHASES, WAGES, REPAIRS = "5000", "5100", "5200"
 LOANS = "2400"
+PARTNERS = "2500"
 DEMOLITION_INCOME = "4100"
 OTHER_COSTS, UNSORTED = "5400", "5900"
 AGAIN = "#"  # marks the fingerprint of a version posted once more
@@ -497,6 +506,36 @@ def plan_demo_sale(
     )
 
 
+def plan_partner_money(row: DemoPartnerMoney, kind: str, who: str) -> Optional[Plan]:
+    """Money a partner or lender gives or gets back is theirs: neither income nor cost.
+    Our own money recorded on a building is only a record (it is not posted)."""
+    amount = _money(row.amount)
+    if row.voided_at is not None or amount <= 0 or kind == "ours":
+        return None
+    account, problem = method_account(row.method)
+    came_in = row.direction == "in"
+    held = LOANS if kind == "debt" else PARTNERS
+    debit, credit = (account, held) if came_in else (held, account)
+    if kind == "debt":
+        memo = f"{'Borrowed from' if came_in else 'Paid back to'} {who}"
+    else:
+        memo = f"{'From' if came_in else 'To'} partner {who}"
+    return Plan(
+        source_type="demo_partner_money",
+        source_id=str(row.id),
+        entry_date=row.paid_on,
+        memo=memo,
+        lines=[
+            {"account": debit, "debit": amount},
+            {"account": credit, "credit": amount},
+        ],
+        fingerprint=_fingerprint(
+            str(row.id), amount, str(row.paid_on), row.method, memo
+        ),
+        exceptions=[problem] if problem else [],
+    )
+
+
 def plan_payout(pay: PayrollPayment) -> Optional[Plan]:
     gross = _money(pay.gross_daily) + _money(pay.gross_extras)
     net = _money(pay.net_paid)
@@ -884,6 +923,20 @@ def _demolition_income(session, result, user_id, date_from, date_to, dry_run):
     ).all()
     plans = {str(i.id): plan_demo_sale(i, b) for i, b in sold}
     _apply(session, "demo_sale", plans, result, user_id, dry_run)
+
+    partner = _window(
+        session.query(DemoPartnerMoney, DemoPartner, DemoBuilding)
+        .join(DemoPartner, DemoPartner.id == DemoPartnerMoney.partner_id)
+        .join(DemoBuilding, DemoBuilding.id == DemoPartnerMoney.building_id),
+        DemoPartnerMoney.paid_on,
+        date_from,
+        date_to,
+    ).all()
+    plans = {
+        str(m.id): plan_partner_money(m, p.kind, f"{p.name} ({b.name})")
+        for m, p, b in partner
+    }
+    _apply(session, "demo_partner_money", plans, result, user_id, dry_run)
 
 
 def _costs(session, result, user_id, date_from, date_to, dry_run):
