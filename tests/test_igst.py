@@ -10,6 +10,7 @@ from app.models.customer import Customer
 from app.models.letter import BusinessProfile
 from app.models.sale import Sale
 from app.services import gst
+from app.services.analytics_service import SHEET_HEAD
 from app.services.invoice_pdf_service import render_invoice_pdf
 from tests.test_eway import KA, TN
 from tests.test_iam import act_as, make_user, seeded  # noqa: F401
@@ -108,7 +109,8 @@ def test_a_return_gives_back_igst_and_the_summary_counts_it(client_as, db, shop_
     assert D(back["taxable_value"]) == 50000
     note = c.get(f"/returns/{r.json()['credit_note_number']}/pdf")
     assert note.status_code == 200 and note.content.startswith(b"%PDF")
-    sheet = pd.read_excel(BytesIO(c.get("/reports/export/sales").content))
+    book = BytesIO(c.get("/reports/export/sales").content)
+    sheet = pd.read_excel(book, skiprows=SHEET_HEAD)
     row = sheet[sheet["Invoice No"] == sale["invoice_number"]].iloc[0]
     assert (row["IGST"], row["CGST"], row["SGST"]) == (9000, 0, 0)
     returned = c.get("/reports/gst-summary").json()

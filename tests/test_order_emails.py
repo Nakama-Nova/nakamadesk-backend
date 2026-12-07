@@ -155,7 +155,7 @@ def test_checkout_with_an_email_sends_order_received(client, db, brevo):
     assert "newsletter" not in text.lower()
     # no phone number and no street address in the email
     for body in (text, page, mail["subject"]):
-        assert PHONE not in body and "Temple Road" not in body
+        assert PHONE not in body and ADDRESS not in body  # the shop's own is fine
     (row,) = log_rows(db, number)
     assert (row.kind, row.status, row.to_email) == ("order_received", "sent", email)
     assert order_row(db, number).notify_email == email
@@ -548,7 +548,7 @@ def test_customer_supplied_text_is_escaped_in_html(client, db, brevo):
     (mail,) = sent(brevo)
     page, text = mail["htmlContent"], mail["textContent"]
     assert "<script>" not in page and "&lt;script&gt;alert(1)&lt;/script&gt;" in page
-    assert "<img" not in page and evil_name not in page
+    assert page.count("<img") == 1 and evil_name not in page  # only the logo
     assert "<script>alert(1)</script> Chair" in text  # plain text needs no escaping
     assert number in mail["subject"]
 

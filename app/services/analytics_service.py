@@ -4,6 +4,8 @@ from io import BytesIO
 from typing import List, Optional
 
 import pandas as pd
+from openpyxl.drawing.image import Image
+from openpyxl.styles import Font
 from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 
@@ -19,6 +21,8 @@ from app.schemas.report import (
     SalesReportResponse,
     TopProductResponse,
 )
+from app.services import brand
+from app.services.letter_service import get_profile
 from app.services.profit_service import IST_AHEAD, _in_range
 
 
@@ -94,7 +98,10 @@ def get_sales_analytics(
 
 
 def get_top_products(
-    uow: AbstractUnitOfWork, limit: int = 10
+    uow: AbstractUnitOfWork,
+    limit: int = 10,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
 ) -> List[TopProductResponse]:
     """
     Retrieve a list of the most popular products based on quantity sold.
@@ -102,11 +109,13 @@ def get_top_products(
     Args:
         uow (AbstractUnitOfWork): Unit of Work for database access.
         limit (int): Maximum number of top products to return.
+        start_date (Optional[date]): Count sales from this day inclusive.
+        end_date (Optional[date]): Count sales to this day inclusive.
 
     Returns:
         List[TopProductResponse]: Ranked list of products with sales quantity and revenue.
     """
-    results = (
+    query = (
         uow.session.query(
             Item.id,
             Item.name,
@@ -117,6 +126,9 @@ def get_top_products(
         .join(SaleItem, Item.id == SaleItem.item_id)
         .join(Sale, Sale.id == SaleItem.sale_id)
         .filter(_counted())
+    )
+    results = (
+        _dated(query, Sale.created_at, start_date, end_date)
         .group_by(Item.id)
         .order_by(func.sum(SaleItem.quantity).desc())
         .limit(limit)
@@ -263,6 +275,22 @@ def get_gst_summary(
     )
 
 
+SHEET_HEAD = 7  # rows above the table taken by the letterhead
+
+
+def _sheet_letterhead(sheet, head) -> None:
+    logo = Image(brand.LOGO_PATH)
+    logo.height, logo.width = 110, round(110 * brand.LOGO_RATIO)
+    sheet.add_image(logo, "A1")
+    lines = [head["name"], head.get("tagline"), *brand.contact_lines(head)]
+    for row, line in enumerate((x for x in lines if x), 1):
+        cell = sheet.cell(row=row, column=2, value=line)
+        cell.font = Font(bold=row == 1, size=16 if row == 1 else 10, color="5A2A06")
+        cell.data_type = "s"  # typed by the owner: never a formula
+    for column, width in zip("ABCDEFGH", (20, 14, 24, 16, 12, 12, 12, 16), strict=True):
+        sheet.column_dimensions[column].width = width
+
+
 def export_sales_to_excel(
     uow: AbstractUnitOfWork,
     start_date: Optional[date] = None,
@@ -303,10 +331,22 @@ def export_sales_to_excel(
             }
         )
 
-    df = pd.DataFrame(data)
+    # named columns, so a period with no sales still has its headings under the letterhead
+    columns = [
+        "Invoice No",
+        "Date",
+        "Customer",
+        "Taxable Value",
+        "CGST",
+        "SGST",
+        "IGST",
+        "Total Amount",
+    ]
+    df = pd.DataFrame(data, columns=columns)
     output = BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        df.to_excel(writer, index=False, sheet_name="Sales Report")
+        df.to_excel(writer, index=False, sheet_name="Sales Report", startrow=SHEET_HEAD)
+        _sheet_letterhead(writer.sheets["Sales Report"], get_profile(uow.session))
 
     output.seek(0)
     return output

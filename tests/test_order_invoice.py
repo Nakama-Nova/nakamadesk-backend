@@ -266,11 +266,11 @@ def test_the_bill_pdf_names_the_order_and_what_is_still_to_pay(
     for fragment in (
         order["order_number"],
         "Received so far",
-        "Rs. 2500.00",
+        "Rs. 2,500.00",
         "Balance due",
-        "Rs. 7500.00",
+        "Rs. 7,500.00",
         "Carved temple door",
-        "Grand Total",
+        "Grand total",
     ):
         assert fragment in text, fragment
 
@@ -288,7 +288,7 @@ def test_a_discounted_bill_pdf_shows_the_discount_and_the_real_total(
     text = client.get(
         f"/invoices/{sale['invoice_number']}/pdf", headers=h
     ).content.decode("latin-1")
-    assert "Discount" in text and "Rs. 200.00" in text and "Rs. 1800.00" in text
+    assert "Discount" in text and "Rs. 200.00" in text and "Rs. 1,800.00" in text
 
 
 # ------------------------------------------------------------------- the rules

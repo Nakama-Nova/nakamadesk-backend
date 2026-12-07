@@ -93,6 +93,7 @@ from app.models.production_material_allocation import (
 )
 from app.models.purchase import Purchase  # noqa: F401
 from app.models.purchase_item import PurchaseItem  # noqa: F401
+from app.models.push_device import PushDevice  # noqa: E402,F401
 from app.models.raw_material import RawMaterial  # noqa: F401
 from app.models.restoration import (  # noqa: F401
     RestorationFile,
@@ -116,6 +117,7 @@ from app.models.stock_level import StockLevel  # noqa: F401
 from app.models.stock_reservation import StockReservation  # noqa: F401
 from app.models.supplier import Supplier  # noqa: F401
 from app.models.sync import SyncLog  # noqa: F401
+from app.models.task import Task, TaskEvent  # noqa: E402,F401
 from app.models.till import CashMovement, TillSession  # noqa: F401
 from app.models.timber import (  # noqa: F401
     TimberGrade,

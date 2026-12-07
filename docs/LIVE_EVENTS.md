@@ -16,7 +16,7 @@ data: {"topics": ["orders"]}
 : ping                                                   every 25 seconds
 ```
 
-Topics: `orders`, `sales`, `items`, `raw_materials`, `purchases`, `attendance`, `scans`.
+Topics: `orders`, `sales`, `items`, `raw_materials`, `purchases`, `attendance`, `scans`, `tasks`.
 A topic is only sent to someone who holds its read permission somewhere
 (`TOPICS` in `app/services/live_service.py`). Add a table there to cover more.
 

@@ -20,6 +20,7 @@ Routes live in `app/api/`, one file per area, all mounted in `app/main.py`. Open
 
 - **Shop floor:** items and stock (with an inventory movement ledger), sales and bills (PDF), customers, raw materials, bills of materials, orders, production jobs, purchases, suppliers, categories and brands.
 - **People and money:** attendance (phone check-in with a GPS accuracy limit), daily wages, payroll, expenses, reports and dashboard. Roles: `owner`, `manager`, `sales`, `achari`, `worker`, enforced per route.
+- **Business insights** (owner and manager): `/reports/compare` (a period against the one before), `/reports/product-earnings` (money, cost and margin per product), `/reports/customers` (best buyers and those gone quiet) and `/reports/stock-cover` (days until stock runs out).
 - **Offline sync:** `POST /sync/push` and `GET /sync/pull` for the desktop's local outbox. Pushes are idempotent, conflicts resolve last-write-wins, stock changes are additive deltas, and deletes travel as tombstones.
 - **Public website API:** `/public/*` (catalogue, delivery check, checkout, order tracking) with its own response schemas, so cost fields never leak, and a per-IP rate limit. Shoppers can also keep a customer account (`/account`), signing in with a code sent by email or SMS.
 - **Scans, 3D Lab and restoration:** presigned uploads to a private S3-compatible bucket, scan jobs that the workshop worker claims, and the 3D Lab links for furniture parts.
@@ -78,6 +79,7 @@ All settings are environment variables, read in `app/core/config.py` and `app/co
 | `SECRET_KEY` | JWT signing key. Outside `dev` and `test` the app **refuses to start** if it is missing, the dev default, or shorter than 32 characters |
 | `ENV` | `dev` (default), `test`, or anything else for production. Production also hides `/docs` |
 | `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT settings (HS256; 60 minutes unless set) |
+| `EMAIL_LOGO_URL` | Where HTML emails load the logo from. Default: `https://api.vrikshastudios.com/public/logo.jpg` |
 | `CORS_ORIGINS` | Website origins allowed to call the API from a browser, comma separated. Empty means none |
 | `DELIVERY_PINCODES` | Pincodes the shop delivers to, comma separated. Empty means no restriction |
 | `PUBLIC_RATE_LIMIT` | Public calls per IP per minute (default 20) |
