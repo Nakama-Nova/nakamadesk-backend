@@ -3,6 +3,7 @@
 # database next to the live one, checks it has the same tables, prints the row counts, drops it.
 # A backup you have not restored is a hope, not a backup: run this after any change to backups
 # and about once a month.   sudo /opt/nakama/current/deploy/aws/db-restore-test.sh
+# With the word "drive" it proves the Google Drive copy instead (drive-backup.sh).
 set -euo pipefail
 export PATH=$PATH:/snap/bin
 [ -f /opt/nakama/use-local-db ] || { echo "the database is not local yet (RDS keeps its own backups)" >&2; exit 1; }
@@ -10,12 +11,18 @@ export PATH=$PATH:/snap/bin
 cd /opt/nakama/current/deploy/aws
 dc() { docker compose --profile localdb "$@"; }
 
-key=$(aws s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix db/ --region "$AWS_REGION" \
-  --query 'sort_by(Contents,&LastModified)[-1].Key' --output text)
-[ -n "$key" ] && [ "$key" != None ] || { echo "there is no dump in s3://$S3_BUCKET/db/ yet" >&2; exit 1; }
 tmp=$(mktemp /var/tmp/nakama-restore.XXXXXX)
 trap 'rm -f "$tmp"; dc exec -T db psql -U nakama -d postgres -q -c "DROP DATABASE IF EXISTS nakama_restore_test WITH (FORCE)" >/dev/null 2>&1 || true' EXIT
-aws s3 cp "s3://$S3_BUCKET/$key" "$tmp" --region "$AWS_REGION" --only-show-errors
+if [ "${1:-}" = drive ]; then
+  key=$(rclone --config /opt/nakama/rclone.conf lsf backup:db | LC_ALL=C sort | tail -n 1)
+  [ -n "$key" ] || { echo "there is no dump in Google Drive yet" >&2; exit 1; }
+  rclone --config /opt/nakama/rclone.conf copyto "backup:db/$key" "$tmp"
+else
+  key=$(aws s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix db/ --region "$AWS_REGION" \
+    --query 'sort_by(Contents,&LastModified)[-1].Key' --output text)
+  [ -n "$key" ] && [ "$key" != None ] || { echo "there is no dump in s3://$S3_BUCKET/db/ yet" >&2; exit 1; }
+  aws s3 cp "s3://$S3_BUCKET/$key" "$tmp" --region "$AWS_REGION" --only-show-errors
+fi
 echo "restoring $key ($(stat -c %s "$tmp") bytes) into a scratch database"
 
 dc exec -T db psql -U nakama -d postgres -q -c "DROP DATABASE IF EXISTS nakama_restore_test WITH (FORCE)" -c "CREATE DATABASE nakama_restore_test"

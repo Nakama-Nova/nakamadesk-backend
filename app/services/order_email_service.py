@@ -44,7 +44,7 @@ from app.db.session import SessionLocal
 from app.models.order import Order
 from app.models.order_email_log import OrderEmailLog
 from app.models.order_payment import OrderPayment
-from app.services import brevo_client
+from app.services import brand, brevo_client, letter_service
 from app.services.letter_pdf_service import money
 from app.services.newsletter_service import STORE_NAME
 
@@ -190,8 +190,12 @@ def _send(db: Session, order_id, kind: str, payment_id) -> None:
         return
     try:
         subject, blocks = _KINDS[kind](order, payment_id, db)
+        head = letter_service.get_profile(db)
         brevo_client.send_email(
-            order.notify_email, subject, _as_text(blocks), _as_html(blocks)
+            order.notify_email,
+            subject,
+            brand.text_email(_as_text(blocks), head),
+            brand.html_email(_as_html(blocks), head),
         )
         row.status, row.error = "sent", None
     except brevo_client.BrevoError as e:
@@ -368,7 +372,4 @@ def _as_html(blocks: List[Block]) -> str:
                 "background:#5a3a1e;color:#ffffff;text-decoration:none;"
                 f'border-radius:4px">{e(v[0])}</a></p>'
             )
-    return (
-        '<div style="font-family:Georgia,serif;font-size:16px;line-height:1.6;'
-        'color:#2b2118;max-width:520px">' + "".join(out) + "</div>"
-    )
+    return "".join(out)

@@ -1,5 +1,5 @@
-"""Partners in one building: a fixed share of its profit or loss each, and the money they
-put in and take out. All money passes through us, so the building's own costs and sales
+"""Partners in one building: each shares its profit or loss by a fixed percentage or by the
+money put in, or only lends and gets it back. The money they put in and take out. All money passes through us, so the building's own costs and sales
 stay as they are; partner money is neither income nor cost (docs/DEMOLITION_PARTNERS.md).
 """
 
@@ -24,9 +24,16 @@ router = APIRouter(prefix="/demolition", tags=["Demolition partners"])
 ZERO, PAISA = Decimal("0.00"), Decimal("0.01")
 
 
+Kind = Literal["percent", "invested", "debt"]
+
+
 class PartnerIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    share_percent: Decimal = Field(gt=0, lt=100, max_digits=5, decimal_places=2)
+    # left out: a new partner is 'percent', an edited one stays as they are
+    kind: Optional[Kind] = None
+    share_percent: Optional[Decimal] = Field(
+        default=None, gt=0, lt=100, max_digits=5, decimal_places=2
+    )
 
 
 class MoneyIn(BaseModel):
@@ -43,8 +50,11 @@ class MoneyRow(MoneyIn):
     partner_id: UUID
 
 
-class PartnerOut(PartnerIn):
+class PartnerOut(BaseModel):
     id: UUID
+    name: str
+    kind: Kind
+    share_percent: Decimal  # what it works out to; 0 for a debt
     put_in: Decimal
     taken_out: Decimal
     share: Decimal  # their part of the money result so far; below zero is a loss
@@ -53,6 +63,9 @@ class PartnerOut(PartnerIn):
 
 
 class PartnershipOut(BaseModel):
+    basis: Literal["percent", "invested"]
+    our_invested: Decimal
+    our_money_missing: bool  # shared by money put in, but ours is not recorded
     result: Decimal
     result_with_yard: Decimal
     our_percent: Decimal
@@ -81,31 +94,56 @@ def _view(db: Session, building) -> dict:
         .all()
     )
 
-    def part(amount, percent):
-        return (amount * percent / 100).quantize(PAISA)
+    def total(partner_id, direction):
+        return sum(
+            (
+                m.amount
+                for m in money
+                if m.partner_id == partner_id and m.direction == direction
+            ),
+            ZERO,
+        )
+
+    ours = next((p for p in partners if p.kind == "ours"), None)
+    others = [p for p in partners if p.kind != "ours"]
+    basis = "invested" if any(p.kind == "invested" for p in others) else "percent"
+    our_invested = total(ours.id, "in") if ours else ZERO
+    pool = our_invested + sum(
+        (total(p.id, "in") for p in others if p.kind == "invested"), ZERO
+    )
+
+    def fraction(p) -> Decimal:
+        if p.kind == "percent":
+            return p.share_percent / 100
+        if p.kind == "invested" and pool:
+            return total(p.id, "in") / pool
+        return ZERO
 
     rows = []
-    for p in partners:
-        mine = [m for m in money if m.partner_id == p.id]
-        put_in = sum((m.amount for m in mine if m.direction == "in"), ZERO)
-        out = sum((m.amount for m in mine if m.direction == "out"), ZERO)
-        share = part(result, p.share_percent)
+    for p in others:
+        put_in, out = total(p.id, "in"), total(p.id, "out")
+        part = fraction(p)
+        share = (result * part).quantize(PAISA)
         rows.append(
             {
                 "id": p.id,
                 "name": p.name,
-                "share_percent": p.share_percent,
+                "kind": p.kind,
+                "share_percent": (part * 100).quantize(PAISA),
                 "put_in": put_in,
                 "taken_out": out,
                 "share": share,
-                "share_with_yard": part(with_yard, p.share_percent),
+                "share_with_yard": (with_yard * part).quantize(PAISA),
                 "balance": put_in - out + share,
             }
         )
     return {
+        "basis": basis,
+        "our_invested": our_invested,
+        "our_money_missing": basis == "invested" and not our_invested,
         "result": result,
         "result_with_yard": with_yard,
-        "our_percent": 100 - sum((p.share_percent for p in partners), ZERO),
+        "our_percent": 100 - sum((r["share_percent"] for r in rows), ZERO),
         # what is left after theirs, so the parts always add up to the paisa
         "our_share": result - sum((r["share"] for r in rows), ZERO),
         "our_share_with_yard": with_yard
@@ -117,28 +155,39 @@ def _view(db: Session, building) -> dict:
 
 def _partner(db: Session, acc: Access, partner_id) -> DemoPartner:
     row = db.get(DemoPartner, partner_id)
-    if not row:
+    if not row or row.kind == "ours":
         raise HTTPException(status_code=404, detail="Partner not found")
     _mine(db, acc, row.building_id, lock=True)
     return row
 
 
-def _room_for(db: Session, building_id, percent: Decimal, but_not=None) -> None:
-    taken = sum(
-        (
-            p.share_percent
-            for p in db.query(DemoPartner).filter(
-                DemoPartner.building_id == building_id
-            )
-            if p.id != but_not
-        ),
-        ZERO,
-    )
+def _terms(
+    db: Session, building_id, kind: str, percent: Optional[Decimal], but_not=None
+) -> Optional[Decimal]:
+    """The percentage to store, after checking these terms fit the other partners'."""
+    others = [
+        p
+        for p in db.query(DemoPartner).filter(DemoPartner.building_id == building_id)
+        if p.id != but_not
+    ]
+    clash = {"percent": "invested", "invested": "percent"}.get(kind)
+    if clash and any(p.kind == clash for p in others):
+        raise HTTPException(
+            status_code=422,
+            detail="One building is shared either by fixed percentage or by money "
+            "put in, not both",
+        )
+    if kind != "percent":
+        return None
+    if percent is None:
+        raise HTTPException(status_code=422, detail="Enter their share in percent")
+    taken = sum((p.share_percent for p in others if p.kind == "percent"), ZERO)
     if taken + percent >= 100:
         raise HTTPException(
             status_code=422,
             detail=f"Partners already have {taken}%; some share must stay yours",
         )
+    return percent
 
 
 @router.get("/buildings/{building_id}/partners", response_model=PartnershipOut)
@@ -162,9 +211,13 @@ def add_partner(
     db: Session = Depends(get_db),
 ):
     building = _mine(db, acc, building_id, lock=True)
-    _room_for(db, building.id, body.share_percent)
+    kind = body.kind or "percent"
     row = DemoPartner(
-        building_id=building.id, created_by=acc.user.id, **body.model_dump()
+        building_id=building.id,
+        created_by=acc.user.id,
+        name=body.name,
+        kind=kind,
+        share_percent=_terms(db, building.id, kind, body.share_percent),
     )
     db.add(row)
     db.flush()
@@ -181,9 +234,10 @@ def edit_partner(
     db: Session = Depends(get_db),
 ):
     row = _partner(db, acc, partner_id)
-    _room_for(db, row.building_id, body.share_percent, but_not=row.id)
-    old = {"name": row.name, "share_percent": row.share_percent}
-    row.name, row.share_percent = body.name, body.share_percent
+    kind = body.kind or row.kind
+    percent = _terms(db, row.building_id, kind, body.share_percent, but_not=row.id)
+    old = {"name": row.name, "kind": row.kind, "share_percent": row.share_percent}
+    row.name, row.kind, row.share_percent = body.name, kind, percent
     audit.record(
         db,
         acc.user.id,
@@ -224,9 +278,39 @@ def partner_money(
     acc: Access = Depends(require_place(MONEY)),
     db: Session = Depends(get_db),
 ):
+    return _record(db, acc, _partner(db, acc, partner_id), body)
+
+
+@router.post(
+    "/buildings/{building_id}/our-money",
+    response_model=PartnershipOut,
+    status_code=201,
+)
+def our_money(
+    building_id: UUID,
+    body: MoneyIn,
+    acc: Access = Depends(require_place(MONEY)),
+    db: Session = Depends(get_db),
+):
+    """What we put into the building ourselves, for sharing by money put in."""
+    building = _mine(db, acc, building_id, lock=True)
+    ours = (
+        db.query(DemoPartner)
+        .filter(DemoPartner.building_id == building.id, DemoPartner.kind == "ours")
+        .first()
+    )
+    if not ours:
+        ours = DemoPartner(
+            building_id=building.id, name="Us", kind="ours", created_by=acc.user.id
+        )
+        db.add(ours)
+        db.flush()
+    return _record(db, acc, ours, body)
+
+
+def _record(db: Session, acc: Access, partner: DemoPartner, body: MoneyIn) -> dict:
     if body.paid_on > today():
         raise HTTPException(status_code=422, detail="That day has not come yet")
-    partner = _partner(db, acc, partner_id)
     row = DemoPartnerMoney(
         building_id=partner.building_id,
         partner_id=partner.id,

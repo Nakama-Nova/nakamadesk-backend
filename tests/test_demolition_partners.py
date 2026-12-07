@@ -87,3 +87,59 @@ def test_only_the_owner_sees_partners(client, db):
         ).status_code
         == 403
     )
+
+
+def terms(c, b, name, kind, **more):
+    return post(c, b, "partners", name=name, kind=kind, **more)
+
+
+def ours(c, b, amount, on="1958-01-02"):
+    return post(
+        c, b, "our-money", paid_on=on, amount=amount, direction="in", method="cash"
+    )
+
+
+def test_partners_by_money_put_in_split_in_proportion_and_a_lender_gets_no_share(
+    client_as, db
+):
+    c, _ = client_as("owner")
+    b = building(c, make_location(db, "Yard"), agreed_amount="100000")
+    post(c, b, "payments", paid_on="1958-01-01", amount="100000", purpose="price")
+    ravi = terms(c, b, "Ravi", "invested").json()["partners"][0]["id"]
+    assert partner(c, b, "Mix", "10").status_code == 422  # not both ways at once
+    lender = terms(c, b, "Sita", "debt")
+    assert lender.status_code == 201, lender.text
+    sita = lender.json()["partners"][1]["id"]
+    give(c, ravi, "10000", on="1958-01-02")
+    view = give(c, sita, "25000", on="1958-01-02").json()
+    assert view["basis"] == "invested" and view["our_money_missing"] is True
+
+    view = ours(c, b, "30000").json()
+    first, second = view["partners"]
+    assert D(view["our_invested"]) == D("30000") and not view["our_money_missing"]
+    assert D(first["share_percent"]) == D("25") and D(view["our_percent"]) == D("75")
+    assert D(first["share"]) == D("-25000") and D(view["our_share"]) == D("-75000")
+    assert D(first["balance"]) == D("-15000")  # 10,000 in against a 25,000 loss
+    assert D(second["share"]) == 0 and D(second["balance"]) == D("25000")
+    assert len(view["partners"]) == 2  # our own money is not listed as a partner
+
+    # taking money out does not shrink a share
+    view = give(c, ravi, "4000", "out", on="1958-01-03").json()
+    assert D(view["partners"][0]["share_percent"]) == D("25")
+
+
+def test_a_debt_is_a_loan_in_the_books_and_our_own_money_is_not_posted(client_as, db):
+    service.ensure_chart(db)
+    db.execute(text("UPDATE finance_settings SET closed_through = NULL"))
+    db.commit()
+    c, _ = client_as("owner")
+    b = building(c, make_location(db, "Yard"))
+    sita = terms(c, b, "Sita", "debt").json()["partners"][0]["id"]
+    give(c, sita, "7000", on="1958-02-01")
+    view = ours(c, b, "9000", on="1958-02-01").json()
+    projector.project(db, date_from=date(1958, 2, 1), date_to=date(1958, 2, 28))
+    by_amount = {D(m["amount"]): m["id"] for m in view["money"]}
+    lent = entries_of(db, "demo_partner_money", by_amount[D("7000")])[-1]
+    amount, zero = D("7000"), D("0")
+    assert lines(db, lent) == {("1010", amount, zero), ("2400", zero, amount)}
+    assert entries_of(db, "demo_partner_money", by_amount[D("9000")]) == []

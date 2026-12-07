@@ -22,10 +22,10 @@ from sqlalchemy.orm import Session
 from app.models.hr import UserDocument
 from app.models.user import User
 from app.services import hr_service, letter_service
+from app.services.brand import LOGO_PATH, WEBSITE
 from app.services.letter_pdf_service import (
     BROWN,
     GOLD,
-    LOGO_PATH,
     MUTED,
     TEXT,
     WARM,
@@ -137,7 +137,7 @@ def render(db: Session, user: User, store=None) -> bytes:
     for line in (head.get("address") or "").splitlines()[:3]:
         _fit(c, line.strip(), "Helvetica", 6.5, W - 8 * mm, W / 2, y)
         y -= 3 * mm
-    for part in (head.get("phone"), head.get("email")):
+    for part in (head.get("phone"), head.get("email"), WEBSITE):
         if part:
             _fit(c, part, "Helvetica", 6.5, W - 8 * mm, W / 2, y)
             y -= 3 * mm

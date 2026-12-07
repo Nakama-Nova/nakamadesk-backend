@@ -5,7 +5,6 @@ a title, a few facts, one or more tables, and at the end who checked it and who 
 """
 
 import io
-from types import SimpleNamespace
 from typing import List, Optional, Sequence, Tuple
 
 from reportlab.lib.pagesizes import A4
@@ -100,12 +99,9 @@ def signatures(left_lines, printed_by, signature, printed_on) -> list:
 def build(story: list, title: str, ref: str, letterhead: dict) -> bytes:
     """Lay a finished story out on the letterhead. The first item is the page title."""
     page = _page(
-        SimpleNamespace(
-            payload={"letterhead": letterhead},
-            status="issued",
-            number=ref,
-            foot="Printed from the system; the signatures below make it a record.",
-        )
+        letterhead,
+        ref,
+        foot="Printed from the system; the signatures below make it a record.",
     )
     buf = io.BytesIO()
     doc = SimpleDocTemplate(

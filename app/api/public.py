@@ -8,6 +8,7 @@ customers' data are never returned.
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.ratelimit import public_rate_limit
@@ -34,6 +35,7 @@ from app.schemas.public import (
     PublicProduct,
 )
 from app.services import (
+    brand,
     comment_service,
     journal_service,
     newsletter_service,
@@ -42,6 +44,16 @@ from app.services import (
 )
 
 router = APIRouter(prefix="/public", tags=["Public website"])
+
+
+@router.get("/logo.jpg", response_class=FileResponse)
+def logo():
+    """The shop's logo, for emails and the server's own pages."""
+    return FileResponse(
+        brand.LOGO_PATH,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @router.get("/catalog", response_model=List[PublicProduct])
