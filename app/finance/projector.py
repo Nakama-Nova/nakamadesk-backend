@@ -414,7 +414,7 @@ def _plan_loan_money(
             {"account": debit, "debit": amount},
             {"account": credit, "credit": amount},
         ],
-        fingerprint=_fingerprint(str(row.id), amount, str(day), row.method),
+        fingerprint=_fingerprint(str(row.id), amount, str(day), row.method, memo),
         exceptions=[problem] if problem else [],
     )
 

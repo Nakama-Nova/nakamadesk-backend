@@ -9,6 +9,7 @@ Loans from relatives and friends, against gold, from a bank or a financier
 | `POST /finance/loans` | owner | Record money borrowed |
 | `GET /finance/loans?as_of=` | ledger readers | Each loan: principal owed, interest paid, interest due on that day |
 | `POST /finance/loans/{id}/repayments` | owner | Pay back `principal`, `interest` or both |
+| `PUT /finance/loans/{id}` | owner | Correct a loan typed wrong; payments already made stay |
 | `POST /finance/loans/{id}/void`, `/repayments/{id}/void` | owner | Undo a wrong entry (kept on record) |
 
 ## Interest

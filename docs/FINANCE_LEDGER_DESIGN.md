@@ -103,6 +103,7 @@ Every line can carry the **location** (the Shop, a plant unit) so profit and spe
 | `PUT /finance/entries/{id}` | owner | Correct a manual entry: the old one is reversed and the corrected one posted, in one step |
 | `POST /finance/sync` | owner | Run the projector now |
 | `GET /finance/loans` | owner, manager, accountant | Money borrowed, paid back and still owed |
+| `PUT /finance/loans/{id}` | owner | Correct a loan typed wrong |
 | `POST /finance/loans`, `/{id}/repayments`, `/{id}/void`, `/repayments/{id}/void` | owner | Record a loan or a repayment, or undo one |
 
 The server also runs the projector by itself, half a minute after it starts and every five minutes after that (`FINANCE_AUTO_POST=false` stops it). Posting by itself does not end the shadow month: section 8 still applies.
