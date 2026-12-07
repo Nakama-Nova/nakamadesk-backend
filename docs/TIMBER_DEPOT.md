@@ -18,6 +18,7 @@ species, grade, size, seasoning, papers and cost.
 | `GET /timber/lots/{id}` | read | The lot with its full ledger |
 | `POST .../move` | `timber:lot:move` at both ends | Another bay or yard |
 | `POST .../issue`, `.../write-off` | `timber:lot:issue` | Take pieces out (the note says which job, or why). The last piece takes the exact remaining cft |
+| `POST .../convert` | `timber:lot:issue` | Saw logs into sawn lots (see below) |
 | `POST .../adjust` | `timber:lot:issue` | A stock count: set the pieces, with the reason |
 | `POST .../seasoning` | `timber:lot:move` | green, air dried, kiln dried (date kept) |
 | `GET /timber/summary` | read | cft and pieces by species and yard |
@@ -26,11 +27,20 @@ Every change writes a `timber_movements` row, so a lot's pieces and cft always e
 its ledger. Manager runs the depot; the achari (carpenter) can look. Place-aware: a depot manager
 sees and works only their own yard. Migration `b0d1e2f3a4c6`.
 
+**Sawing logs.** `convert` takes some pieces of a log lot and a list of the sizes that came out
+(pieces, length, width, thickness; grade and bay if they differ). Each size becomes a sawn lot with
+the log's species, place, seasoning, supplier and permit, and `source_lot_id` naming the log. The
+sawn volume cannot be more than the logs taken (by the quarter-girth rule); the difference is waste
+and is written on the log's ledger with the new codes. The sawn lots carry the whole cost of the
+logs taken, split by volume, and do not count as bought again in profit reports; planks from our own
+demolition logs stay in the demolition business. There is no undo: correct a mistake by stock count
+or write-off. Migration `f6c2e4a8b0d3`.
+
 **Not done yet**
 - Lots do not yet move the raw-material totals or the BOM issue to production; an issue is a
   ledger entry with the job named in the note.
-- Selling timber (price list, GST invoice, e-way bill), conversion of logs into sawn lots with
-  yield and waste, valuation into the ledger, and the desktop depot screen.
+- A timber price list, e-way bills, valuation into the ledger, and the desktop depot screen
+  (which would also be where sawing is entered).
 - The permit is a number and an expiry date; the depot's statutory in/out register for the forest
   office is a report still to build, and its format depends on the state.
 

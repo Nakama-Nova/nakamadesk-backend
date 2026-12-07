@@ -75,7 +75,7 @@ def materials_bought(db: Session, start: Optional[date], end: Optional[date]) ->
 
 def timber_bought(db: Session, start: Optional[date], end: Optional[date]) -> Dict:
     """What the depot's lots cost, by the month received. Wood taken out of our own
-    demolition buildings was not bought again."""
+    demolition buildings was not bought again, nor were planks sawn from our logs."""
     recovered = db.query(DemoRecovered.timber_lot_id).filter(
         DemoRecovered.timber_lot_id.isnot(None)
     )
@@ -84,6 +84,7 @@ def timber_bought(db: Session, start: Optional[date], end: Optional[date]) -> Di
         TimberLot.received_on,
         TimberLot.cost_total,
         TimberLot.id.notin_(recovered),
+        TimberLot.source_lot_id.is_(None),
         start=start,
         end=end,
     )
