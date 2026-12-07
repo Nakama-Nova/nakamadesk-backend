@@ -506,15 +506,20 @@ def plan_demo_sale(
     )
 
 
-def plan_partner_money(row: DemoPartnerMoney, who: str) -> Optional[Plan]:
-    """Money a partner gives or gets back is theirs: neither income nor cost."""
+def plan_partner_money(row: DemoPartnerMoney, kind: str, who: str) -> Optional[Plan]:
+    """Money a partner or lender gives or gets back is theirs: neither income nor cost.
+    Our own money recorded on a building is only a record (it is not posted)."""
     amount = _money(row.amount)
-    if row.voided_at is not None or amount <= 0:
+    if row.voided_at is not None or amount <= 0 or kind == "ours":
         return None
     account, problem = method_account(row.method)
     came_in = row.direction == "in"
-    debit, credit = (account, PARTNERS) if came_in else (PARTNERS, account)
-    memo = f"{'From' if came_in else 'To'} partner {who}"
+    held = LOANS if kind == "debt" else PARTNERS
+    debit, credit = (account, held) if came_in else (held, account)
+    if kind == "debt":
+        memo = f"{'Borrowed from' if came_in else 'Paid back to'} {who}"
+    else:
+        memo = f"{'From' if came_in else 'To'} partner {who}"
     return Plan(
         source_type="demo_partner_money",
         source_id=str(row.id),
@@ -928,7 +933,8 @@ def _demolition_income(session, result, user_id, date_from, date_to, dry_run):
         date_to,
     ).all()
     plans = {
-        str(m.id): plan_partner_money(m, f"{p.name} ({b.name})") for m, p, b in partner
+        str(m.id): plan_partner_money(m, p.kind, f"{p.name} ({b.name})")
+        for m, p, b in partner
     }
     _apply(session, "demo_partner_money", plans, result, user_id, dry_run)
 

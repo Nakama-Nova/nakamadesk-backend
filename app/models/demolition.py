@@ -7,6 +7,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     Sequence,
@@ -263,18 +264,28 @@ class UserSignature(Base):
 
 
 class DemoPartner(Base):
-    """Someone who shares one building's profit or loss at a fixed percentage."""
+    """Someone whose money is in one building: a partner (a fixed percentage, or in
+    proportion to the money put in) or a lender. The 'ours' row holds our own money."""
 
     __tablename__ = "demo_partners"
     __table_args__ = (
         CheckConstraint(
-            "share_percent > 0 AND share_percent < 100", name="ck_demo_partner_share"
+            "(kind = 'percent' AND share_percent > 0 AND share_percent < 100) OR "
+            "(kind IN ('invested', 'debt', 'ours') AND share_percent IS NULL)",
+            name="ck_demo_partner_terms",
+        ),
+        Index(
+            "uq_demo_partner_ours",
+            "building_id",
+            unique=True,
+            postgresql_where=text("kind = 'ours'"),
         ),
     )
     id = _id()
     building_id = _building()
     name = Column(String, nullable=False)
-    share_percent = Column(Numeric(5, 2), nullable=False)
+    kind = Column(String, nullable=False, default="percent", server_default="percent")
+    share_percent = Column(Numeric(5, 2), nullable=True)
     created_by = _by()
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
 
