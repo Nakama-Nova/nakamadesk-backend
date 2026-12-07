@@ -17,6 +17,7 @@ from app.models.demolition import (
     DemoBuilding,
     DemoCost,
     DemoDue,
+    DemoPartner,
     DemoPayment,
     DemoPhoto,
     DemoRecovered,
@@ -314,7 +315,15 @@ def delete_building(
 ):
     """Remove a building entered by mistake: only while nothing at all is recorded on it."""
     row = _mine(db, acc, building_id, lock=True)
-    used = (DemoDue, DemoPayment, DemoCost, DemoRecovered, DemoPhoto, CasualDay)
+    used = (
+        DemoDue,
+        DemoPayment,
+        DemoCost,
+        DemoRecovered,
+        DemoPhoto,
+        CasualDay,
+        DemoPartner,
+    )
     used += (DemoAgreement,)
     if any(db.query(m.id).filter(m.building_id == row.id).first() for m in used):
         raise HTTPException(
