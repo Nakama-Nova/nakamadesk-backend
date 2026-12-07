@@ -1,19 +1,32 @@
 # Partners in a demolition building
 
-One building can be shared with partners, each at a fixed percentage. All money passes
-through us: costs and sales are recorded on the building as before.
+All money passes through us: costs and sales are recorded on the building as before. Each
+person's money counts in one of three ways (`kind`):
+
+| `kind` | Their part of profit or loss | What we owe them |
+|---|---|---|
+| `percent` | A fixed percentage | money in − money out + share |
+| `invested` | In proportion to what each put in, ours included | money in − money out + share |
+| `debt` | None | money in − money out |
+
+- One building's sharing partners are either all `percent` or all `invested`. Lenders
+  (`debt`) can sit beside either.
+- For `invested`, record our own money too (`.../our-money`). The proportion counts money put
+  in only: money taken out does not shrink anyone's share.
+- No interest is worked out on a `debt`. Do not also enter it on the Loans screen: it would
+  be counted twice.
 
 | Route | Who (`demolition:*`) | What |
 |---|---|---|
 | `GET /demolition/buildings/{id}/partners` | building read | Result, each share, money in and out, who owes whom |
-| `POST /demolition/buildings/{id}/partners`, `PUT /demolition/partners/{id}` | money write | Add or correct a partner and share |
+| `POST /demolition/buildings/{id}/partners`, `PUT /demolition/partners/{id}` | money write | Add or correct a partner |
 | `DELETE /demolition/partners/{id}` | money write | Only with no money recorded |
 | `POST /demolition/partners/{id}/money` | money write | `in` (they gave us) or `out` (we gave them) |
+| `POST /demolition/buildings/{id}/our-money` | money write | What we put in (`in`) or took back (`out`) |
 | `POST /demolition/partner-money/{id}/void` | money write | Undo a wrong entry |
 
-- `share` is the partner's percentage of the building's money result so far.
-- `balance` = put in − taken out + share. Above zero we owe them; below zero they owe us.
-- In the ledger, partner money is held in account 2500 "Partners' money". It is neither
-  income nor cost.
+- `balance` above zero: we owe them; below zero: they owe us.
+- Ledger: sharing partners' money is account 2500 "Partners' money"; a debt is 2400 "Loans to
+  repay". Neither is income or cost. Our own money here is only a record and is not posted.
 - Not done yet: taking the partners' share out of the overall profit report and the ledger's
   profit and loss. Those show the building's whole result; only this view shows our part.
