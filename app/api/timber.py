@@ -17,6 +17,8 @@ from app.models.timber import TimberGrade, TimberLot, TimberMovement, TimberSpec
 from app.models.user import User
 from app.schemas.timber import (
     AdjustIn,
+    ConvertIn,
+    ConvertOut,
     GradeIn,
     GradeOut,
     LotIn,
@@ -395,6 +397,39 @@ def issue_pieces(
     lot = _lot(db, acc, lot_id, True)
     return _out(
         db, svc.take(db, lot, body.pieces, acc.user.id, "issue", body.note), True
+    )
+
+
+@router.post("/lots/{lot_id}/convert", response_model=ConvertOut, status_code=201)
+def convert_logs(
+    lot_id: UUID,
+    body: ConvertIn,
+    acc: Access = Depends(require_place(ISSUE)),
+    db: Session = Depends(get_db),
+):
+    """Saw logs into sawn lots; the answer says how much came out and how much was waste."""
+    lot = _lot(db, acc, lot_id, True)
+    wanted = {o.grade_id for o in body.outputs if o.grade_id}
+    if wanted and db.query(TimberGrade).filter(
+        TimberGrade.id.in_(wanted)
+    ).count() < len(wanted):
+        raise HTTPException(status_code=422, detail="That grade does not exist")
+    made, taken, sawn = svc.convert(
+        db,
+        lot,
+        body.pieces,
+        [o.model_dump() for o in body.outputs],
+        acc.user.id,
+        india_today(),
+        body.note,
+    )
+    return ConvertOut(
+        source=_out(db, lot, True),
+        lots=[_out(db, x, True) for x in made],
+        taken_cft=taken,
+        sawn_cft=sawn,
+        waste_cft=taken - sawn,
+        yield_percent=svc.q2(sawn * 100 / taken),
     )
 
 

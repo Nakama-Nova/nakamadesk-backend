@@ -65,6 +65,10 @@ def lot_cft(pieces: int, **measures) -> Decimal:
     return q3(piece_cft(**measures) * pieces)
 
 
+def q2(v) -> Decimal:
+    return _d(v).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def to_m3(cft) -> Decimal:
     return (_d(cft) / CFT_PER_M3).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
@@ -193,6 +197,70 @@ def take(
         db.commit()
         db.refresh(lot)
     return lot
+
+
+def convert(
+    db: Session, lot: TimberLot, pieces: int, outputs: list, user_id, on, note=None
+):
+    """Saw logs into sawn lots. Each size becomes its own lot with the log's wood, place and
+    papers. What does not come out as sawn timber is waste, and the sawn lots carry the whole
+    cost of the logs taken, split by volume. Returns (new lots, cft taken, cft sawn)."""
+    _guard_open(lot)
+    if lot.form != "log":
+        raise HTTPException(status_code=422, detail=f"{lot.lot_code} is not a log")
+    if pieces > lot.pieces:
+        raise HTTPException(
+            status_code=422, detail=f"{lot.lot_code} has {lot.pieces} piece(s) left"
+        )
+    taken = share_cft(lot, pieces)
+    cfts = [
+        lot_cft(
+            o["pieces"],
+            form="sawn",
+            length_ft=o["length_ft"],
+            width_in=o["width_in"],
+            thickness_in=o["thickness_in"],
+        )
+        for o in outputs
+    ]
+    sawn = sum(cfts, Decimal("0"))
+    if min(cfts) <= 0 or sawn > taken:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The sawn timber ({sawn} cft) cannot be more than the logs taken ({taken} cft)",
+        )
+    cost = None
+    if lot.cost_total is not None and _d(lot.received_cft) > 0:
+        cost = q2(_d(lot.cost_total) * taken / _d(lot.received_cft))
+    left, made = cost, []
+    for i, (o, cft) in enumerate(zip(outputs, cfts, strict=True)):
+        part = None
+        if cost is not None:  # the last size takes the paise that rounding left
+            part = left if i == len(cfts) - 1 else q2(cost * cft / sawn)
+            left -= part
+        data = {
+            **o,
+            "form": "sawn",
+            "grade_id": o.get("grade_id") or lot.grade_id,
+            "bay": o.get("bay") or lot.bay,
+            "species_id": lot.species_id,
+            "place_id": lot.place_id,
+            "seasoning": lot.seasoning,
+            "seasoning_changed_on": lot.seasoning_changed_on,
+            "supplier_id": lot.supplier_id,
+            "permit_no": lot.permit_no,
+            "permit_expiry": lot.permit_expiry,
+            "cost_total": part,
+            "received_on": on,
+            "source_lot_id": lot.id,
+        }
+        why = f"sawn from {lot.lot_code}" + (f": {note}" if note else "")
+        made.append(receive(db, data, user_id, note=why, commit=False))
+    codes = ", ".join(x.lot_code for x in made)
+    why = f"sawn into {codes}; waste {taken - sawn} cft" + (f": {note}" if note else "")
+    take(db, lot, pieces, user_id, "issue", why, commit=False)
+    db.commit()
+    return made, taken, sawn
 
 
 def put_back(db: Session, lot: TimberLot, pieces: int, cft, user_id, note: str) -> None:
