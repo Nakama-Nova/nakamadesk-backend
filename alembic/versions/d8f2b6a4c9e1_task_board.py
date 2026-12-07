@@ -1,7 +1,7 @@
 """Task board: tasks and their history; the staff roles may use it
 
 Revision ID: d8f2b6a4c9e1
-Revises: b8e4f6a0c2d5
+Revises: f6c2e4a8b0d3
 Create Date: 2026-12-05 12:00:00.000000
 """
 
@@ -14,7 +14,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "d8f2b6a4c9e1"
-down_revision: Union[str, Sequence[str], None] = "b8e4f6a0c2d5"
+down_revision: Union[str, Sequence[str], None] = "f6c2e4a8b0d3"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
