@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 
 from app.services import timber_service as svc
+from app.services.profit_service import india_today
 from tests.test_iam import act_as, make_user, seeded  # noqa: F401
 from tests.test_iam_place_scope import place_manager
 from tests.test_locations_stock import make_location, only_my_locations  # noqa: F401
@@ -161,7 +162,7 @@ def test_write_off_move_and_seasoning(client_as, db):
     ).json()
     assert (
         dried["seasoning"] == "air_dried"
-        and dried["seasoning_changed_on"] == date.today().isoformat()
+        and dried["seasoning_changed_on"] == india_today().isoformat()
     )
     gone = c.post(
         f"/timber/lots/{lot['id']}/write-off",
@@ -286,3 +287,120 @@ def test_who_may_see_the_yard(client_as, db):
     for role in ("worker", "sales"):
         other, _ = client_as(role)
         assert other.get("/timber/lots").status_code == 403
+
+
+# ---- sawing logs into sawn lots ----
+
+
+def logs(c, species, grade, place, **over):
+    """4 logs of 10 cft each, 40,000 the lot."""
+    return receive(
+        c,
+        species,
+        grade,
+        place,
+        **{
+            "form": "log",
+            "width_in": None,
+            "thickness_in": None,
+            "girth_in": 48,
+            "pieces": 4,
+            "cost_total": "40000",
+            "permit_no": "TP-7",
+            **over,
+        },
+    ).json()
+
+
+def plank(pieces, **over):
+    # 10 ft x 12 in x 2 in = 1.667 cft a piece
+    return {
+        "pieces": pieces,
+        "length_ft": 10,
+        "width_in": 12,
+        "thickness_in": 2,
+        **over,
+    }
+
+
+def saw(c, lot, outputs, pieces=2):
+    return c.post(
+        f"/timber/lots/{lot['id']}/convert",
+        json={"pieces": pieces, "outputs": outputs, "note": "band saw"},
+    )
+
+
+def test_logs_become_sawn_lots_with_waste_and_the_cost_follows_the_wood(client_as, db):
+    c, _ = client_as("manager")
+    yard = make_location(db, "Yard")
+    sp, gr = setup_masters(c)
+    lot = logs(c, sp, gr, yard)
+    other = c.post("/timber/grades", json={"name": f"B {uuid.uuid4().hex[:6]}"}).json()
+
+    r = saw(c, lot, [plank(6), plank(3, grade_id=other["id"], bay="Shed 2")])
+    assert r.status_code == 201, r.text
+    out = r.json()
+    assert D(out["taken_cft"]) == 20 and D(out["sawn_cft"]) == 15
+    assert D(out["waste_cft"]) == 5 and D(out["yield_percent"]) == 75
+    src = out["source"]
+    assert src["pieces"] == 2 and D(src["cft"]) == 20
+    first, second = out["lots"]
+    assert (first["form"], first["pieces"], D(first["cft"])) == ("sawn", 6, 10)
+    assert first["source_lot_id"] == lot["id"] and first["girth_in"] is None
+    assert (first["species_id"], first["grade_id"]) == (sp["id"], gr["id"])
+    assert (second["grade_id"], second["bay"]) == (other["id"], "Shed 2")
+    assert first["permit_no"] == "TP-7" and first["place_id"] == str(yard.id)
+    # half the logs cost 20,000; the waste is paid for by the planks, split by volume
+    assert D(first["cost_total"]) == D("13333.33")
+    assert D(second["cost_total"]) == D("6666.67")
+    last = src["movements"][-1]
+    assert (last["kind"], last["pieces_delta"]) == ("issue", -2)
+    assert first["lot_code"] in last["note"] and "waste 5.000 cft" in last["note"]
+    assert lot["lot_code"] in first["movements"][0]["note"]
+
+
+def test_sawing_the_last_log_uses_the_lot_up(client_as, db):
+    c, _ = client_as("manager")
+    yard = make_location(db, "Yard")
+    sp, gr = setup_masters(c)
+    lot = logs(c, sp, gr, yard, cost_total=None)
+    r = saw(c, lot, [plank(6)], pieces=4)
+    assert r.status_code == 201, r.text
+    assert r.json()["source"]["status"] == "used_up"
+    assert r.json()["lots"][0]["cost_total"] is None
+
+
+@pytest.mark.parametrize(
+    "outputs,pieces,words",
+    [
+        ([plank(13)], 2, "more than"),  # 21.667 cft out of 20
+        ([plank(1)], 5, "4 piece"),
+        ([{"pieces": 1, "length_ft": 10, "width_in": 12}], 1, "thickness_in"),
+        ([], 1, "outputs"),
+        ([plank(1, grade_id=str(uuid.uuid4()))], 1, "grade"),
+    ],
+)
+def test_a_conversion_that_cannot_be_changes_nothing(
+    client_as, db, outputs, pieces, words
+):
+    c, _ = client_as("manager")
+    yard = make_location(db, "Yard")
+    sp, gr = setup_masters(c)
+    lot = logs(c, sp, gr, yard)
+    r = saw(c, lot, outputs, pieces)
+    assert r.status_code == 422 and words in r.text, r.text
+    now = c.get(f"/timber/lots/{lot['id']}").json()
+    assert now["pieces"] == 4 and len(now["movements"]) == 1
+    assert len(c.get("/timber/lots", params={"place_id": str(yard.id)}).json()) == 1
+
+
+def test_only_logs_are_sawn_and_only_in_my_own_yard(client_as, client, db):
+    c, _ = client_as("manager")
+    yard, far = make_location(db, "Yard"), make_location(db, "Far")
+    sp, gr = setup_masters(c)
+    sawn = receive(c, sp, gr, yard).json()
+    r = saw(c, sawn, [plank(1)])
+    assert r.status_code == 422 and "not a log" in r.text
+    lot = logs(c, sp, gr, far)
+    act_as(place_manager(db, client, yard))
+    assert saw(client, lot, [plank(1)]).status_code == 403

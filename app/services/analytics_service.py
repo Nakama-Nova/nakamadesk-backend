@@ -278,7 +278,7 @@ def _sheet_letterhead(sheet, head) -> None:
         cell = sheet.cell(row=row, column=2, value=line)
         cell.font = Font(bold=row == 1, size=16 if row == 1 else 10, color="5A2A06")
         cell.data_type = "s"  # typed by the owner: never a formula
-    for column, width in zip("ABCDEFG", (20, 14, 24, 16, 12, 12, 16)):
+    for column, width in zip("ABCDEFG", (20, 14, 24, 16, 12, 12, 16), strict=True):
         sheet.column_dimensions[column].width = width
 
 

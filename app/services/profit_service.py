@@ -26,7 +26,7 @@ from app.models.timber import TimberLot
 from app.services.payroll_service import q
 
 ZERO = Decimal("0.00")
-IST_AHEAD = timedelta(hours=5, minutes=30)  # bills are stamped in UTC
+IST_AHEAD = timedelta(hours=5, minutes=30)  # the database keeps UTC stamps
 
 
 def india_today() -> date:
@@ -65,7 +65,7 @@ def materials_bought(db: Session, start: Optional[date], end: Optional[date]) ->
     """Raw-material purchases confirmed, by month."""
     return _by_month(
         db,
-        Purchase.purchase_date,
+        Purchase.purchase_date + IST_AHEAD,
         Purchase.total_amount,
         Purchase.status == "confirmed",
         start=start,
@@ -75,7 +75,7 @@ def materials_bought(db: Session, start: Optional[date], end: Optional[date]) ->
 
 def timber_bought(db: Session, start: Optional[date], end: Optional[date]) -> Dict:
     """What the depot's lots cost, by the month received. Wood taken out of our own
-    demolition buildings was not bought again."""
+    demolition buildings was not bought again, nor were planks sawn from our logs."""
     recovered = db.query(DemoRecovered.timber_lot_id).filter(
         DemoRecovered.timber_lot_id.isnot(None)
     )
@@ -84,6 +84,7 @@ def timber_bought(db: Session, start: Optional[date], end: Optional[date]) -> Di
         TimberLot.received_on,
         TimberLot.cost_total,
         TimberLot.id.notin_(recovered),
+        TimberLot.source_lot_id.is_(None),
         start=start,
         end=end,
     )
@@ -116,12 +117,13 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
         db,
         PayrollPayment.paid_on,
         PayrollPayment.gross_daily + PayrollPayment.gross_extras,
+        PayrollPayment.voided_at.is_(None),
         start=start,
         end=end,
     )
     legacy = _by_month(
         db,
-        DailyWage.paid_at,
+        DailyWage.paid_at + IST_AHEAD,
         DailyWage.amount,
         DailyWage.payment_status == "paid",
         DailyWage.payment_id.is_(None),
@@ -183,7 +185,11 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
         .filter(WorkEntry.status == "pending")
         .scalar()
     )
-    advances = db.query(func.coalesce(func.sum(WorkerAdvance.amount), 0)).scalar()
+    advances = (
+        db.query(func.coalesce(func.sum(WorkerAdvance.amount), 0))
+        .filter(WorkerAdvance.voided_at.is_(None))
+        .scalar()
+    )
     stock_value = db.query(
         func.coalesce(func.sum(RawMaterial.stock * RawMaterial.current_price), 0)
     ).scalar()

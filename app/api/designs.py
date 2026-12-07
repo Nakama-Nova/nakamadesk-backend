@@ -7,6 +7,7 @@ came from: the link is many to many and visible from either side
 (GET /designs?item_id=...). Visible only to the owner and artisans, like restorations.
 """
 
+import logging
 from datetime import datetime
 from decimal import Decimal
 from typing import List, Literal, Optional
@@ -36,8 +37,12 @@ from app.repositories.base import AbstractUnitOfWork
 from app.schemas.item import ItemCreate
 from app.services import design_service, inventory_service, media_service, sku_service
 from app.services.object_store import S3Store, get_store_or_none
+from app.utils.paging import Page
 
 RESTORE = "restoration:project:access"  # owner and artisans, by default
+DELETE = "restoration:project:delete"  # owner, by default
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/designs", tags=["Designs"])
 
@@ -288,6 +293,7 @@ def list_designs(
     search: Optional[str] = Query(
         default=None, description="code or name contains this"
     ),
+    page: Page = Depends(),
     user: User = Depends(require(RESTORE)),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
@@ -305,7 +311,8 @@ def list_designs(
     if search and search.strip():
         like = f"%{search.strip()}%"
         query = query.filter(or_(Design.sku.ilike(like), Design.name.ilike(like)))
-    return [_out(uow, d) for d in query.order_by(Design.created_at.desc()).all()]
+    query = page.apply(query.order_by(Design.created_at.desc(), Design.id))
+    return [_out(uow, d) for d in query.all()]
 
 
 @router.get("/{design_id}", response_model=DesignDetail)
@@ -367,6 +374,34 @@ def update_design(
     uow.commit()
     uow.refresh(design)
     return _out(uow, design)
+
+
+@router.delete("/{design_id}", status_code=204)
+def delete_design(
+    design_id: UUID,
+    user: User = Depends(require(DELETE)),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """Remove a design nothing uses. One that makes a product or is carved on furniture is
+    retired instead (status "retired")."""
+    design = _design(uow, design_id)
+    if any(
+        uow.session.query(m).filter(m.design_id == design.id).first()
+        for m in (DesignProduct, FurnitureCarving)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Products or furniture use this design: mark it retired instead",
+        )
+    key = design.image_key
+    uow.session.delete(design)
+    uow.commit()
+    if key and store:  # best effort: a left-over picture costs nothing but space
+        try:
+            store.delete(key)
+        except Exception:
+            logger.warning("Could not remove the picture of design %s", design_id)
 
 
 @router.post("/from-scan", response_model=FromScanOut)

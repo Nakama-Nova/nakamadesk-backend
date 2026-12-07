@@ -127,6 +127,10 @@ class Settings:
     ALERT_EMAIL: str = os.getenv("ALERT_EMAIL") or "notifications@vrikshastudios.com"
     ALERTS_ENABLED: bool = os.getenv("ALERTS_ENABLED", "true").lower() == "true"
 
+    # --- The ledger ------------------------------------------------------------
+    # Post new and changed records into the accounts every few minutes by itself.
+    FINANCE_AUTO_POST: bool = os.getenv("FINANCE_AUTO_POST", "true").lower() == "true"
+
     # --- AI assistant (the chat box in the apps) ------------------------------
     # Answers staff questions by reading the same API the apps use, with the asker's own
     # login, so it can show nothing their role could not already open. Empty

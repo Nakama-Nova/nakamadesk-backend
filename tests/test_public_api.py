@@ -64,7 +64,7 @@ def png_bytes(color="red"):
     return buf.getvalue()
 
 
-GLB = b"glTF" + b"\x02\x00\x00\x00" + b"\x00" * 16
+GLB = b"glTF" + b"\x02\x00\x00\x00" + b"\x1c\x00\x00\x00" + b"\x00" * 16
 
 
 # ------------------------------------------------------------------ catalogue

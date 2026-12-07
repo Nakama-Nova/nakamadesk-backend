@@ -42,10 +42,12 @@ def _between(query, column, start, end):
 
 
 def _building_lots(db: Session) -> set:
-    rows = db.query(DemoRecovered.timber_lot_id).filter(
+    """Lots of our own demolition wood, and the planks sawn from those logs."""
+    recovered = db.query(DemoRecovered.timber_lot_id).filter(
         DemoRecovered.timber_lot_id.isnot(None)
     )
-    return {r[0] for r in rows}
+    sawn = db.query(TimberLot.id).filter(TimberLot.source_lot_id.in_(recovered))
+    return {r[0] for r in recovered} | {r[0] for r in sawn}
 
 
 def _business_of(line: SaleItem, building_lots: set) -> str:

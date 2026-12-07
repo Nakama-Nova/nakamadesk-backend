@@ -23,6 +23,7 @@ from app.models.raw_material import RawMaterial
 from app.models.supplier import Supplier
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
+from app.utils.paging import Page
 
 suppliers = APIRouter(prefix="/suppliers", tags=["Suppliers"])
 categories = APIRouter(prefix="/categories", tags=["Categories"])
@@ -106,10 +107,12 @@ def _used(uow: AbstractUnitOfWork, model, column, id: UUID) -> bool:
 # ----------------------------------------------------------------- suppliers
 @suppliers.get("/", response_model=List[SupplierOut])
 def list_suppliers(
+    page: Page = Depends(),
     _: User = Depends(require("inventory:master:read")),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
-    return uow.session.query(Supplier).order_by(Supplier.name).all()
+    query = uow.session.query(Supplier).order_by(Supplier.name, Supplier.id)
+    return page.apply(query).all()
 
 
 @suppliers.post("/", response_model=SupplierOut, status_code=201)

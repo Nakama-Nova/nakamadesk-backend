@@ -479,6 +479,7 @@ def list_scans(
     status: Optional[str] = Query(default=None),
     restoration_id: Optional[UUID] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
@@ -496,9 +497,10 @@ def list_scans(
     if status:
         q = q.filter(ScanJob.status == status)
     q = q.order_by(
-        ScanJob.created_at.asc() if status == "uploaded" else ScanJob.created_at.desc()
+        ScanJob.created_at.asc() if status == "uploaded" else ScanJob.created_at.desc(),
+        ScanJob.id,
     )
-    return [_out(j, uow) for j in q.limit(limit).all()]
+    return [_out(j, uow) for j in q.offset(offset).limit(limit).all()]
 
 
 @router.get("/{scan_id}", response_model=ScanOut)

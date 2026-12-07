@@ -254,3 +254,26 @@ def confirm_purchase(
     )
 
     return get_purchase(uow, purchase_id)
+
+
+def cancel_purchase(uow: AbstractUnitOfWork, purchase_id: UUID, reason: str):
+    """Pending purchases only: a confirmed one has already moved stock and money."""
+    with uow:
+        purchase = (
+            uow.session.query(Purchase)
+            .filter(Purchase.id == purchase_id)
+            .with_for_update()
+            .first()
+        )
+        if not purchase:
+            raise HTTPException(status_code=404, detail="Purchase not found")
+        if purchase.status != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail=f"A {purchase.status} purchase cannot be cancelled",
+            )
+        purchase.status = "cancelled"
+        note = f"Cancelled: {reason}"
+        purchase.notes = f"{purchase.notes}\n{note}" if purchase.notes else note
+        uow.commit()
+    return get_purchase(uow, purchase_id)

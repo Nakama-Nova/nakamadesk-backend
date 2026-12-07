@@ -22,6 +22,13 @@
   select { width: 100%; box-sizing: border-box; margin-top: 4px; }
   textarea { font: inherit; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 10px 12px; border: 1.5px solid #e8dcc8; border-radius: 8px; }
   img.thumb { max-width: 260px; border-radius: 8px; display: block; margin-top: 8px; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  .tools button.go { margin-top: 0; }
+  .view { border: 1px dashed #e8dcc8; border-radius: 8px; padding: 0 12px; overflow-wrap: anywhere; }
+  .view img { max-width: 100%; border-radius: 8px; }
+  .photo { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  .photo img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+  [hidden] { display: none !important; }
   .bar { background: #5a2a06; color: #fbf6ec; text-align: center; padding: 8px 12px; font-size: .85rem; border-radius: 8px; margin-top: 12px; }
 </style>
 </head>
@@ -80,6 +87,45 @@
       </div>
     </form>
 
+    <section class="card" id="journal">
+      <h2>Journal</h2>
+      <p class="meta">Posts for the website's Journal. A manager's post, or change, shows only after the owner approves it. The website itself does not list these posts yet.</p>
+      <p id="jmsg" class="meta" aria-live="polite"></p>
+      <div id="jlist"></div>
+      <button type="button" id="jnew">New post</button>
+      <div id="jedit" hidden>
+        <p id="jstate" class="meta"></p>
+        <label>Title<input type="text" id="jt" maxlength="120"></label>
+        <label>Summary (one or two sentences)<input type="text" id="js" maxlength="200"></label>
+        <label for="jb">Text</label>
+        <div id="jtools" class="tools">
+          <button type="button" data-md="## |">Heading</button>
+          <button type="button" data-md="**|**">Bold</button>
+          <button type="button" data-md="[|](https://)">Link</button>
+          <button type="button" data-md="- |">List</button>
+        </div>
+        <textarea id="jb" rows="12" maxlength="20000"></textarea>
+        <label>Tags, separated by commas (up to 5)<input type="text" id="jg"></label>
+        <div id="jphotobox">
+          <label>Description of the next photo (what it shows)<input type="text" id="jalt" maxlength="200"></label>
+          <label>Add a photo (JPG, PNG or WebP, up to 10 MB)<input type="file" id="jfile" accept="image/jpeg,image/png,image/webp"></label>
+          <div id="jphotos"></div>
+        </div>
+        <h3>Preview</h3>
+        <div id="jview" class="view"></div>
+        <div class="tools">
+          <button type="button" class="go" id="jsave">Save</button>
+          <button type="button" class="go" id="jsubmit">Send for approval</button>
+          <button type="button" class="go" id="jpublish">Publish</button>
+          <button type="button" id="jreturn">Send back</button>
+          <button type="button" id="jdown">Take down</button>
+          <button type="button" id="jdelete">Delete</button>
+          <button type="button" id="jclose">Close</button>
+        </div>
+        <p id="jdone" class="meta" aria-live="polite"></p>
+      </div>
+    </section>
+
     <section class="card">
       <h2>Visitor numbers</h2>
       <p class="meta">Page views and actions, counted without cookies and without recording who you are. A visitor whose browser says "do not track" is not counted.</p>
@@ -104,7 +150,7 @@ async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}), Authorization: "Bearer " + token } });
   if (r.status === 401) { location.reload(); }
   const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(typeof (j && j.detail) === "string" ? j.detail : (Array.isArray(j && j.detail) && j.detail[0] ? j.detail[0].msg : "Something went wrong"));
+  if (!r.ok) throw Object.assign(new Error(typeof (j && j.detail) === "string" ? j.detail : (Array.isArray(j && j.detail) && j.detail[0] ? j.detail[0].msg : "Something went wrong")), { status: r.status });
   return j;
 }
 function preview() { $("preview").textContent = $("msg").value + ($("url").value ? "  \u203a " + ($("lbl").value || "Learn more") : ""); }
@@ -166,7 +212,161 @@ async function loadStats() {
 }
 $("sd").addEventListener("change", () => loadStats().catch((e) => { $("smsg").textContent = e.message; }));
 
+// journal start
+const JSTATUS = { editing: "Draft", submitted: "Waiting for approval", returned: "Sent back", live: "On the website", live_with_changes: "On the website, changes not published" };
+let jpost = null, jphotos = [], jcover = null, jdirty = false, jbusy = false;
+const jsay = (id, text, kind) => { $(id).textContent = text; $(id).className = "meta " + (kind || ""); };
+const jel = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+const jbutton = (text, run) => { const b = jel("button", text); b.type = "button"; b.onclick = run; return b; };
+
+// The preview builds elements from the same few Markdown forms the server allows; typed HTML stays text.
+function jinline(parent, text) {
+  const re = /(!?)\[([^\]]*)\]\(\s*([^)\s]*)[^)]*\)|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
+  let at = 0, m;
+  while ((m = re.exec(text))) {
+    parent.append(text.slice(at, m.index));
+    at = re.lastIndex;
+    const [all, bang, label, target, bold, italic] = m;
+    const photo = jphotos.find((p) => p.url === target);
+    if (bold) parent.append(jel("strong", bold));
+    else if (italic) parent.append(jel("em", italic));
+    else if (bang && photo) { const i = jel("img"); i.src = photo.url; i.alt = label; parent.append(i); }
+    // A typed address is shown, not made clickable: the approver reads where it goes.
+    else if (!bang && /^(https:\/\/|\/(?![\/\\]))/.test(target)) parent.append(jel("u", label), " (" + target + ")");
+    else parent.append(all);
+  }
+  parent.append(text.slice(at));
+}
+function jrender() {
+  const view = $("jview"); view.replaceChildren(jel("h2", $("jt").value || "(no title)"));
+  const cover = jphotos.find((p) => p.id === jcover);
+  if (cover) { const i = jel("img"); i.src = cover.url; i.alt = cover.alt || ""; view.append(i, jel("small", "Cover description, shown publicly: " + (cover.alt || "(none)"))); }
+  let list = null, para = null;
+  for (const line of $("jb").value.split("\n")) {
+    const head = line.match(/^(#{1,3})\s+(.*)/), item = line.match(/^\s*(?:([-*])|\d+\.)\s+(.*)/);
+    if (head) { const h = jel("h" + (head[1].length + 2)); jinline(h, head[2]); view.append(h); list = para = null; }
+    else if (item) { const tag = item[1] ? "UL" : "OL"; if (!list || list.tagName !== tag) { list = jel(tag); view.append(list); } const li = jel("li"); jinline(li, item[2]); list.append(li); para = null; }
+    else if (!line.trim()) { list = para = null; }
+    else { if (!para) { para = jel("p"); view.append(para); } else para.append(" "); jinline(para, line); list = null; }
+  }
+}
+function jtouch() { jdirty = true; jrender(); jbuttons(); }
+function jinsert(before, after) {
+  const t = $("jb"), a = t.selectionStart, b = t.selectionEnd;
+  t.setRangeText(before + t.value.slice(a, b) + after, a, b, "end");
+  t.focus(); jtouch();
+}
+function jdrawPhotos(editable) {
+  const box = $("jphotos"); box.replaceChildren();
+  for (const p of jphotos) {
+    const row = jel("div"); row.className = "photo";
+    const i = jel("img"); i.src = p.url; i.alt = p.alt || ""; row.append(i, jel("span", "Description: " + (p.alt || "(none)")));
+    if (editable) {
+      row.append(jbutton(p.id === jcover ? "Cover (remove)" : "Use as cover", () => { jcover = p.id === jcover ? null : p.id; jdrawPhotos(true); jtouch(); }));
+      row.append(jbutton("Insert in text", () => jinsert("\n\n![" + (p.alt || "").replace(/[\[\]`\\<]/g, "") + "](" + p.url + ")\n\n", "")));
+    }
+    box.append(row);
+  }
+}
+function jbuttons() {
+  const p = jpost, edit = !p || p.can_edit, owner = p ? p.can_publish : false;
+  const changes = jdirty || !p || p.draft !== null;
+  $("jsave").hidden = !edit;
+  $("jsubmit").hidden = !(p && edit && !owner && changes && (jdirty || p.draft_state !== "submitted"));
+  $("jpublish").hidden = !(p && owner && changes);
+  $("jpublish").textContent = p && !p.mine && p.draft_state === "submitted" ? "Approve and publish" : "Publish";
+  $("jreturn").hidden = !(p && owner && p.draft_state === "submitted");
+  $("jdown").hidden = !(p && owner && p.live);
+  $("jdelete").hidden = !(p && edit && (owner || !p.published_on));
+}
+function jopen(p) {
+  jpost = p; jdirty = false; jphotos = p ? p.photos : [];
+  const c = p ? p.draft || p.live : { title: "", summary: "", body: "", tags: [], cover_photo_id: null };
+  const edit = !p || p.can_edit;
+  jcover = c.cover_photo_id;
+  $("jt").value = c.title; $("js").value = c.summary; $("jb").value = c.body; $("jg").value = c.tags.join(", ");
+  for (const id of ["jt", "js", "jb", "jg"]) $(id).readOnly = !edit;
+  $("jtools").hidden = !edit;
+  $("jphotobox").hidden = !(p && edit) && !jphotos.length;
+  $("jalt").parentElement.hidden = $("jfile").parentElement.hidden = !(p && edit);
+  let state = "New post. Save it once, then add photos.";
+  if (p) {
+    state = p.draft === null ? "On the website." : (p.live ? "On the website. Below are changes not yet published: " : "Not on the website: ") + JSTATUS[p.draft_state].toLowerCase() + ".";
+    if (p.review_note) state += " Owner's note: " + p.review_note;
+    if (!p.can_edit) state += " You can read this post but not change it.";
+  }
+  jsay("jstate", state);
+  $("jedit").hidden = false;
+  jdrawPhotos(edit); jrender(); jbuttons();
+}
+const jleave = () => !jdirty || confirm("Leave without saving your changes?");
+function jfields() {
+  return { title: $("jt").value, summary: $("js").value, body: $("jb").value, tags: $("jg").value.split(",").map((t) => t.trim()).filter(Boolean), cover_photo_id: jcover };
+}
+async function jlist() {
+  let rows;
+  try { rows = await api("/site/journal"); }
+  catch (e) { if (e.status === 403) $("journal").hidden = true; else jsay("jmsg", "Could not refresh the list: " + e.message, "err"); return; }
+  const box = $("jlist"); box.replaceChildren();
+  if (!rows.length) box.append(jel("p", "No posts yet."));
+  for (const r of rows) {
+    const row = jel("div"); row.className = "row";
+    row.append(jel("span", r.title + " (" + JSTATUS[r.status] + ")"));
+    row.append(jbutton("Open", async () => { if (jbusy || !jleave()) return; try { jsay("jdone", ""); jopen(await api("/site/journal/" + r.id)); } catch (e) { jsay("jmsg", e.message, "err"); } }));
+    box.append(row);
+  }
+}
+async function jsave() {
+  const p = jpost;
+  const next = p
+    ? await api("/site/journal/" + p.id, { method: "PUT", body: JSON.stringify({ ...jfields(), version: p.version }) })
+    : await api("/site/journal", { method: "POST", body: JSON.stringify(jfields()) });
+  jopen(next);
+}
+// one action at a time; a refusal (say, someone else changed the post) keeps what was typed
+async function jrun(done, work) {
+  if (jbusy) return;
+  jbusy = true; jsay("jdone", "Working...");
+  try { await work(); jsay("jdone", done, "ok"); await jlist(); }
+  catch (e) { jsay("jdone", e.message, "err"); }
+  finally { jbusy = false; }
+}
+async function jstep(action, extra) {
+  jopen(await api("/site/journal/" + jpost.id + "/" + action, { method: "POST", body: JSON.stringify({ version: jpost.version, ...extra }) }));
+}
+$("jsave").onclick = () => jrun("Saved. Nothing on the website has changed.", jsave);
+$("jsubmit").onclick = () => jrun("Sent to the owner for approval.", async () => { if (jdirty) await jsave(); await jstep("submit"); });
+$("jpublish").onclick = () => jrun("Published.", async () => { if (jdirty) await jsave(); await jstep("publish"); });
+$("jreturn").onclick = () => {
+  if (!jleave()) return;
+  const note = prompt("What should be changed?");
+  if (note && note.trim()) jrun("Sent back.", () => jstep("return", { note }));
+};
+$("jdown").onclick = () => { if (jleave() && confirm("Take this post off the website?")) jrun("Taken down.", () => jstep("unpublish")); };
+$("jdelete").onclick = () => {
+  if (!confirm("Delete this post and its photos for good?")) return;
+  jrun("", async () => { await api("/site/journal/" + jpost.id + "?version=" + jpost.version, { method: "DELETE" }); jpost = null; jdirty = false; $("jedit").hidden = true; jsay("jmsg", "Post deleted.", "ok"); });
+};
+$("jnew").onclick = () => { if (!jbusy && jleave()) { jsay("jdone", ""); jsay("jmsg", ""); jopen(null); } };
+$("jclose").onclick = () => { if (!jbusy && jleave()) { jdirty = false; $("jedit").hidden = true; } };
+for (const id of ["jt", "js", "jb", "jg"]) $(id).addEventListener("input", jtouch);
+for (const b of $("jtools").children) b.onclick = () => jinsert(...b.dataset.md.split("|"));
+$("jfile").onchange = () => {
+  const f = $("jfile").files[0]; if (!f || !jpost) return;
+  jrun("Photo added. Use it as the cover or insert it in the text, then save.", async () => {
+    const fd = new FormData(); fd.append("file", f); fd.append("alt", $("jalt").value);
+    const r = await fetch("/site/journal/" + jpost.id + "/photos", { method: "POST", body: fd, headers: { Authorization: "Bearer " + token } });
+    const j = await r.json().catch(() => null);
+    $("jfile").value = "";
+    if (!r.ok) throw new Error(typeof (j && j.detail) === "string" ? j.detail : "Could not upload that photo");
+    jphotos.push(j); $("jalt").value = ""; jdrawPhotos(true);
+  });
+};
+window.addEventListener("beforeunload", (ev) => { if (jdirty) ev.preventDefault(); });
+// journal end
+
 async function load() {
+  jlist();
   loadStats().catch((e) => { $("smsg").textContent = e.message; });
   await loadBanner();
   const a = await api("/site/announcement");

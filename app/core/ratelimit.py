@@ -7,6 +7,7 @@ proxy; with several workers each has its own counts, so use a shared store
 proxy run uvicorn with --proxy-headers so request.client is the real caller.
 """
 
+import math
 import os
 import threading
 import time
@@ -60,7 +61,7 @@ def public_rate_limit(scope: str, per_minute: int | None = None):
     def dep(request: Request) -> None:
         global _last_sweep
         key = (scope, client_ip(request))
-        limit = per_minute or settings.PUBLIC_RATE_LIMIT
+        limit = per_minute if per_minute is not None else settings.PUBLIC_RATE_LIMIT
         now = time.monotonic()
         with _lock:
             if now < _last_sweep or now - _last_sweep >= _WINDOW_SECONDS:
@@ -74,9 +75,15 @@ def public_rate_limit(scope: str, per_minute: int | None = None):
                     del _hits[key]
                     q = None
             if (q is not None and len(q) >= limit) or limit <= 0:
+                retry_after = (
+                    max(1, math.ceil(_WINDOW_SECONDS - (now - q[0])))
+                    if q
+                    else _WINDOW_SECONDS
+                )
                 raise HTTPException(
                     status_code=429,
                     detail="Too many requests. Please try again in a minute.",
+                    headers={"Retry-After": str(retry_after)},
                 )
             if q is None:
                 if len(_hits) >= _MAX_KEYS:

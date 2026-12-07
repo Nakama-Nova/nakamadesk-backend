@@ -118,6 +118,10 @@ class TimberLot(Base):
         String, nullable=False, default="in_stock", server_default="in_stock"
     )
     notes = Column(String, nullable=True)
+    # the log lot this was sawn from: that wood was paid for once, on the log
+    source_lot_id = Column(
+        UUID(as_uuid=True), ForeignKey("timber_lots.id"), nullable=True, index=True
+    )
     created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
 

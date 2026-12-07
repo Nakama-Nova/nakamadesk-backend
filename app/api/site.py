@@ -35,7 +35,11 @@ router = APIRouter(prefix="/site", tags=["Website content"])
 PAGE = Path(__file__).resolve().parent.parent / "static" / "site" / "admin.html"
 PAGE_HEADERS = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; img-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    # img-src: the logo and the preview of the banner's picture, a /media/ path on this server
+    "Content-Security-Policy": (
+        "default-src 'none'; img-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
 }
 
 

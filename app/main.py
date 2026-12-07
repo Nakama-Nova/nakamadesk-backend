@@ -28,17 +28,22 @@ from app.api import (
     comments,
     customers,
     dashboard,
+    demo_agreements,
+    demo_partners,
     demolition,
     designs,
+    events,
     expenses,
     health,
     iam,
     invoices,
     items,
+    journal,
     lab,
     labour,
     leave,
     letters,
+    loans,
     machines,
     masters,
     media,
@@ -69,7 +74,7 @@ from app.api import (
     uploads,
     wages,
 )
-from app.core import alerts_loop
+from app.core import alerts_loop, finance_loop
 from app.core.activity import ActivityMiddleware
 from app.core.config import settings
 from app.core.middleware import (
@@ -82,12 +87,16 @@ from app.finance import api as finance_api
 
 @asynccontextmanager
 async def lifespan(_app):
-    """While the server runs, send the owner's alert mail (not under tests)."""
-    task = None
-    if settings.ALERTS_ENABLED and os.getenv("ENV") != "test":
-        task = asyncio.create_task(alerts_loop.run())
+    """While the server runs, send the owner's alert mail and keep the ledger posted
+    (neither under tests)."""
+    tasks = []
+    if os.getenv("ENV") != "test":
+        if settings.ALERTS_ENABLED:
+            tasks.append(asyncio.create_task(alerts_loop.run()))
+        if settings.FINANCE_AUTO_POST:
+            tasks.append(asyncio.create_task(finance_loop.run()))
     yield
-    if task:
+    for task in tasks:
         task.cancel()
 
 
@@ -122,6 +131,9 @@ app.include_router(access.router)
 app.include_router(activity.router)
 app.include_router(labour.router)
 app.include_router(demolition.router)
+app.include_router(demo_partners.router)
+app.include_router(loans.router)
+app.include_router(demo_agreements.router)
 app.include_router(office.notice)
 app.include_router(office.details)
 app.include_router(health.router)
@@ -171,7 +183,9 @@ app.include_router(designs.router)
 app.include_router(letters.router)
 app.include_router(comments.router)
 app.include_router(site.router)
+app.include_router(journal.router)
 app.include_router(notifications.router)
+app.include_router(events.router)
 app.include_router(assistant.router)
 app.include_router(app_updates.router)
 app.include_router(masters.suppliers)

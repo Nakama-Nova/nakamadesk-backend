@@ -121,6 +121,19 @@ def list_maintenance(
     return service.list_maintenance(db, machine_id, limit, offset)
 
 
+@router.put("/{machine_id}/maintenance/{entry_id}", response_model=MaintenanceOut)
+def edit_maintenance(
+    machine_id: UUID,
+    entry_id: UUID,
+    body: MaintenanceIn,
+    acc: Access = Depends(require_place("machines:machine:write")),
+    db: Session = Depends(get_db),
+):
+    """Correct a service or repair entry. The accounts follow at the next posting run."""
+    _at(acc, db, machine_id)
+    return service.edit_maintenance(db, machine_id, entry_id, body)
+
+
 @router.post("/{machine_id}/downtime", response_model=DowntimeOut, status_code=201)
 def start_downtime(
     machine_id: UUID,

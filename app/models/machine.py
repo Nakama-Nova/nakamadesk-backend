@@ -66,7 +66,7 @@ class Machine(Base):
 
 
 class MachineMaintenance(Base):
-    """One service or repair. `scheduled` visits reset the next-due date. Never edited."""
+    """One service or repair. `scheduled` visits reset the next-due date. A correction is kept in the activity log."""
 
     __tablename__ = "machine_maintenance"
     __table_args__ = (

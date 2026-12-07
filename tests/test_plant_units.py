@@ -14,6 +14,7 @@ from app.models.daily_wage import DailyWage
 from app.models.plant_unit import PlantUnit
 from app.models.user import User
 from app.services import plant_unit_service as geo
+from app.services.profit_service import india_today
 
 # Two points 111 m apart (0.001 degrees of latitude); all tests work around these.
 LAT, LON = 12.9000, 77.5000
@@ -319,7 +320,7 @@ def test_the_client_cannot_pick_the_unit_the_wage_or_the_pay_status(client_as, d
     assert row.daily_wage == Decimal("650.00")
     assert row.payment_status == "pending"
     assert row.wage_entry.payment_status == "pending"
-    assert row.date == datetime.now(timezone.utc).date()
+    assert row.date == india_today()
 
 
 def test_half_day_pays_half_and_absent_is_not_allowed(client_as, db):

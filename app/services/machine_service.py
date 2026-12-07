@@ -27,6 +27,7 @@ from app.schemas.registers import (
     MaintenanceIn,
 )
 from app.services import stock_location_service
+from app.services.profit_service import india_today
 
 CENT = Decimal("0.01")
 
@@ -47,7 +48,7 @@ def depreciation(machine: Machine, today: Optional[date] = None):
     if machine.purchase_cost is None:
         return None, None
     cost = Decimal(machine.purchase_cost)
-    today = today or date.today()
+    today = today or india_today()
     if not machine.useful_life_years or not machine.purchase_date:
         return Decimal("0.00"), cost.quantize(CENT)
     salvage = min(Decimal(machine.salvage_value or 0), cost)
@@ -87,7 +88,7 @@ def to_out(session: Session, machine: Machine) -> MachineOut:
     out.maintenance_spent = Decimal(spent).quantize(CENT)
     out.service_due_on = due
     out.service_overdue = bool(
-        due and machine.status != "retired" and due < date.today()
+        due and machine.status != "retired" and due < india_today()
     )
     return out
 
@@ -165,7 +166,7 @@ def list_machines(
 
 def due_for_service(session: Session, within_days: int, scope=None) -> List[MachineOut]:
     """Machines whose next service falls within `within_days` (overdue ones included)."""
-    horizon = date.today() + timedelta(days=within_days)
+    horizon = india_today() + timedelta(days=within_days)
     out = []
     q = session.query(Machine).filter(Machine.status != "retired")
     for machine in scope(q) if scope else q:
@@ -182,7 +183,7 @@ def add_maintenance(
     machine = _get(session, machine_id)
     if machine.status == "retired":
         raise HTTPException(status_code=409, detail="This machine is retired")
-    if data.performed_on > date.today():
+    if data.performed_on > india_today():
         raise HTTPException(
             status_code=400, detail="Record maintenance after it has been done"
         )
@@ -190,6 +191,23 @@ def add_maintenance(
         machine_id=machine.id, created_by=user_id, **data.model_dump()
     )
     session.add(row)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+def edit_maintenance(
+    session: Session, machine_id: UUID, entry_id: UUID, data: MaintenanceIn
+) -> MachineMaintenance:
+    row = session.get(MachineMaintenance, entry_id)
+    if row is None or row.machine_id != machine_id:
+        raise HTTPException(status_code=404, detail="Maintenance entry not found")
+    if data.performed_on > date.today():
+        raise HTTPException(
+            status_code=400, detail="Record maintenance after it has been done"
+        )
+    for key, value in data.model_dump().items():
+        setattr(row, key, value)
     session.commit()
     session.refresh(row)
     return row

@@ -7,6 +7,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     Sequence,
@@ -14,7 +15,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
 
@@ -213,3 +214,103 @@ class DemoPhoto(Base):
     longitude = Column(Numeric(9, 6), nullable=True)
     created_by = _by()
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class DemoAgreement(Base):
+    """The written agreement with a private party. The owner approves and signs it."""
+
+    __tablename__ = "demo_agreements"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft', 'pending', 'approved', 'signed', 'cancelled')",
+            name="ck_demo_agreement_status",
+        ),
+    )
+    id = _id()
+    building_id = _building()
+    number = Column(String, nullable=False, unique=True)
+    status = Column(String, nullable=False, default="draft", server_default="draft")
+    title = Column(String, nullable=False)
+    body = Column(Text, nullable=False)
+    revision = Column(Integer, nullable=False, default=1, server_default="1")
+    prepared_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    submitted_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    preparer_signature_key = Column(String, nullable=True)  # a copy, taken on submit
+    approved_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    approver_signature_key = Column(String, nullable=True)  # a copy, taken on approval
+    payload = Column(JSONB, nullable=True)  # letterhead and names as approved
+    return_note = Column(String, nullable=True)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    cancel_reason = Column(String, nullable=True)
+    signed_on = Column(Date, nullable=True)  # when both sides signed the printout
+    signed_files = Column(JSONB, nullable=False, default=list, server_default="[]")
+
+
+class UserSignature(Base):
+    """A person's own signature picture; only they can see or use it."""
+
+    __tablename__ = "user_signatures"
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    storage_key = Column(String, nullable=False)
+    uploaded_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class DemoPartner(Base):
+    """Someone whose money is in one building: a partner (a fixed percentage, or in
+    proportion to the money put in) or a lender. The 'ours' row holds our own money."""
+
+    __tablename__ = "demo_partners"
+    __table_args__ = (
+        CheckConstraint(
+            "(kind = 'percent' AND share_percent > 0 AND share_percent < 100) OR "
+            "(kind IN ('invested', 'debt', 'ours') AND share_percent IS NULL)",
+            name="ck_demo_partner_terms",
+        ),
+        Index(
+            "uq_demo_partner_ours",
+            "building_id",
+            unique=True,
+            postgresql_where=text("kind = 'ours'"),
+        ),
+    )
+    id = _id()
+    building_id = _building()
+    name = Column(String, nullable=False)
+    kind = Column(String, nullable=False, default="percent", server_default="percent")
+    share_percent = Column(Numeric(5, 2), nullable=True)
+    created_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class DemoPartnerMoney(Base):
+    """Money a partner gave us for the building ('in') or we gave them ('out')."""
+
+    __tablename__ = "demo_partner_money"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_demo_partner_amount"),
+        CheckConstraint("direction IN ('in', 'out')", name="ck_demo_partner_direction"),
+    )
+    expense_id = None  # never an expense; lets demolition_service.void() handle it
+    id = _id()
+    building_id = _building()
+    partner_id = Column(
+        UUID(as_uuid=True), ForeignKey("demo_partners.id"), nullable=False, index=True
+    )
+    paid_on = Column(Date, nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    direction = Column(String, nullable=False)
+    method = Column(String, nullable=False)
+    note = Column(String, nullable=True)
+    created_by = _by()
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    void_reason = Column(String, nullable=True)

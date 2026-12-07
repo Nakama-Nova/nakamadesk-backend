@@ -37,6 +37,8 @@ LEGACY_WORK = {
             "attendance:presence:mark",
         )
     },
+    "payroll:payment:void": {"owner"},
+    "payroll:advance:void": {"owner"},
     "attendance:record:write": OM | {"sales"},
     "attendance:record:read_all": OM | {"sales"},
     "attendance:presence:mark_self": {"owner"},
@@ -83,6 +85,7 @@ LEGACY_SALES = {
             "sales:customer:delete",
             "purchases:purchase:create",
             "purchases:purchase:confirm",
+            "purchases:purchase:cancel",
         )
     },
     "sales:sale:delete": {"owner"},
@@ -106,6 +109,7 @@ LEGACY_FLOOR = {
             "production:job:create",
             "production:job:assign",
             "production:job:run",
+            "production:job:cancel",
             "items:cost:read",
             "items:item:write",
             "items:stock:adjust",
@@ -142,6 +146,7 @@ LEGACY_LAB = {
     "lab:part:edit": OM,
     "restoration:project:access": {"owner", "artisan"},
     "restoration:cost:read": {"owner"},
+    "restoration:project:delete": {"owner"},
     "scans:job:work": OM | {"artisan"},
     "scans:job:process": OM,
     "expenses:expense:write": OM,
@@ -191,12 +196,15 @@ LEGACY_PEOPLE = {
     "access:reader:manage": {"owner"},  # new, owner only
     "people:user:read": OMS,
     "people:user:read_pay": OM,
+    "people:signature:write": OM,
     "people:user:create": {"owner"},
     "people:user:update": {"owner"},
     "people:user:reset_password": {"owner"},
     "people:user:invite": {"owner"},
     "comments:comment:review": OM,
     "site:content:manage": OM,
+    "site:journal:write": OM,
+    "site:journal:publish": {"owner"},
     "site:stats:read": OM,
 }
 
@@ -486,6 +494,8 @@ DEMOLITION_TABLE = {
         "demolition:building:read",
         "demolition:building:write",
         "demolition:money:write",
+        "demolition:building:delete",
+        "demolition:agreement:approve",
     )
 }
 

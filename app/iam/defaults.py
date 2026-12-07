@@ -50,6 +50,7 @@ SALES_BOSS = SALES_DESK + (
     "sales:customer:delete",
     "purchases:purchase:create",
     "purchases:purchase:confirm",
+    "purchases:purchase:cancel",
 )
 
 FLOOR_VIEW = ("items:item:read", "attendance:record:read_own")
@@ -58,6 +59,7 @@ PRODUCTION_BOSS = (
     "production:job:read",
     "production:job:assign",
     "production:job:run",
+    "production:job:cancel",
     "bom:entry:read",
     "items:item:read",
     "attendance:record:read_own",
@@ -114,9 +116,11 @@ DOCS_BOSS = DOCS_DESK + (
 PEOPLE_DESK = ("people:user:read",)
 PEOPLE_BOSS = PEOPLE_DESK + (
     "people:user:read_pay",
+    "people:signature:write",
     "comments:comment:review",
     "site:content:manage",
     "site:stats:read",
+    "site:journal:write",
 )
 
 # HR: everyone may ask for leave; the manager runs leave, shifts, holidays and reads

@@ -175,6 +175,29 @@ def test_a_picture_banner_uploads_shrinks_and_replaces(auth_client, store):
     )  # the old file is gone
 
 
+def test_the_admin_page_may_show_the_uploaded_picture(auth_client, store):
+    save(auth_client, media_kind="image")
+    url = auth_client.post(
+        "/site/banner/image", files={"file": ("a.png", png(), "image/png")}
+    ).json()["image_url"]
+    # a path on this server, also when the file is kept in the object store
+    assert url.startswith("/media/") and auth_client.get(url).status_code == 200
+
+    header = auth_client.get("/site/admin").headers["content-security-policy"]
+    policy = dict(part.strip().split(" ", 1) for part in header.split(";"))
+    # pictures from this server only; nothing else is opened up
+    assert policy == {
+        "default-src": "'none'",
+        "img-src": "'self'",
+        "script-src": "'unsafe-inline'",
+        "style-src": "'unsafe-inline'",
+        "connect-src": "'self'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'",
+    }
+
+
 def test_a_banner_picture_must_be_a_real_image(auth_client, store):
     save(auth_client, media_kind="image")
     bad = auth_client.post(

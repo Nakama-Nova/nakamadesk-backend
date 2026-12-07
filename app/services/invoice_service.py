@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import List
 
 from sqlalchemy import desc, text
@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models.sale import Sale
 from app.schemas.invoice import InvoiceItemResponse, InvoiceResponse
+from app.services.profit_service import india_today
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,7 @@ def generate_invoice_number(db: Session) -> str:
     Returns:
         str: A unique, consecutive invoice identifier.
     """
-    current_year = datetime.now(timezone.utc).year
+    current_year = india_today().year
     last_no = db.execute(
         text(
             "INSERT INTO invoice_counters (year, last_no) VALUES (:y, 1) "

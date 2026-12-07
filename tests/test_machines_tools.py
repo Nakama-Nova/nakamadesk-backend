@@ -13,8 +13,9 @@ from app.models.machine import Machine
 from app.models.plant_unit import PlantUnit
 from app.models.user import User
 from app.services import machine_service
+from app.services.profit_service import india_today
 
-TODAY = date.today()
+TODAY = india_today()
 
 
 def unique(prefix):

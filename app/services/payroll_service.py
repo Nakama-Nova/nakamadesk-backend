@@ -22,9 +22,16 @@ from app.models.payroll import PayrollPayment, WorkEntry, WorkerAdvance
 from app.models.user import User
 from app.schemas.money import AdvanceCreate, PayRequest, WorkEntryCreate
 from app.services import wage_service
+from app.utils.paging import Page
 
 CENT = Decimal("0.01")
 MAX_AMOUNT = Decimal("9999999999.99")  # what Numeric(12, 2) can hold
+
+
+def _today() -> date:
+    from app.services.profit_service import india_today  # it imports this module
+
+    return india_today()
 
 
 def q(value) -> Decimal:
@@ -62,7 +69,7 @@ def pending_extras(db: Session, user_id: UUID, through: Optional[date] = None):
 def advance_balance(db: Session, user_id: UUID) -> Decimal:
     total = (
         db.query(func.coalesce(func.sum(WorkerAdvance.amount), 0))
-        .filter(WorkerAdvance.user_id == user_id)
+        .filter(WorkerAdvance.user_id == user_id, WorkerAdvance.voided_at.is_(None))
         .scalar()
     )
     return q(total)
@@ -221,14 +228,20 @@ def delete_work_entry(db: Session, entry_id: UUID) -> None:
 
 
 def list_work_entries(
-    db: Session, user_id: Optional[UUID], status: Optional[str]
+    db: Session,
+    user_id: Optional[UUID],
+    status: Optional[str],
+    page: Optional[Page] = None,
 ) -> List[WorkEntry]:
     query = db.query(WorkEntry)
     if user_id:
         query = query.filter(WorkEntry.user_id == user_id)
     if status:
         query = query.filter(WorkEntry.status == status)
-    return query.order_by(WorkEntry.work_date.desc(), WorkEntry.created_at.desc()).all()
+    query = query.order_by(
+        WorkEntry.work_date.desc(), WorkEntry.created_at.desc(), WorkEntry.id
+    )
+    return (page.apply(query) if page else query).all()
 
 
 def add_advance(db: Session, actor: User, data: AdvanceCreate) -> WorkerAdvance:
@@ -256,13 +269,13 @@ def add_advance(db: Session, actor: User, data: AdvanceCreate) -> WorkerAdvance:
     return row
 
 
-def advance_ledger(db: Session, user_id: UUID) -> dict:
-    entries = (
-        db.query(WorkerAdvance)
-        .filter(WorkerAdvance.user_id == user_id)
-        .order_by(WorkerAdvance.given_on.desc(), WorkerAdvance.created_at.desc())
-        .all()
-    )
+def advance_ledger(db: Session, user_id: UUID, include_voided: bool = False) -> dict:
+    query = db.query(WorkerAdvance).filter(WorkerAdvance.user_id == user_id)
+    if not include_voided:
+        query = query.filter(WorkerAdvance.voided_at.is_(None))
+    entries = query.order_by(
+        WorkerAdvance.given_on.desc(), WorkerAdvance.created_at.desc()
+    ).all()
     return {"balance": advance_balance(db, user_id), "entries": entries}
 
 
@@ -272,7 +285,7 @@ def pay(db: Session, actor: User, req: PayRequest) -> PayrollPayment:
     advance if asked. Locks the person's row so two clicks cannot pay twice.
     """
     user = _user(db, req.user_id, lock=True)
-    if req.through > date.today() and wage_service.has_salaried(db, user):
+    if req.through > _today() and wage_service.has_salaried(db, user):
         raise HTTPException(
             status_code=400,
             detail="A weekly or monthly person can be paid up to today at most",
@@ -318,7 +331,7 @@ def pay(db: Session, actor: User, req: PayRequest) -> PayrollPayment:
             detail=f"Deduction is more than the advance outstanding (Rs {balance})",
         )
 
-    paid_on = req.paid_on or date.today()
+    paid_on = req.paid_on or _today()
     payment = PayrollPayment(
         user_id=user.id,
         paid_on=paid_on,
@@ -368,8 +381,12 @@ def list_payments(
     start: Optional[date] = None,
     end: Optional[date] = None,
     limit: int = 200,
+    offset: int = 0,
+    include_voided: bool = False,
 ) -> List[PayrollPayment]:
     query = db.query(PayrollPayment)
+    if not include_voided:
+        query = query.filter(PayrollPayment.voided_at.is_(None))
     if user_id:
         query = query.filter(PayrollPayment.user_id == user_id)
     if start:
@@ -377,7 +394,85 @@ def list_payments(
     if end:
         query = query.filter(PayrollPayment.paid_on <= end)
     return (
-        query.order_by(PayrollPayment.paid_on.desc(), PayrollPayment.created_at.desc())
+        query.order_by(
+            PayrollPayment.paid_on.desc(),
+            PayrollPayment.created_at.desc(),
+            PayrollPayment.id,
+        )
+        .offset(offset)
         .limit(limit)
         .all()
     )
+
+
+def _mark_voided(row, actor: User, reason: str) -> None:
+    row.voided_at = datetime.now(timezone.utc)
+    row.voided_by = actor.id
+    row.void_reason = reason.strip()
+
+
+def _to_void(db: Session, model, row_id: UUID, what: str):
+    """The row to void, read again once the person is locked (as pay-outs lock them)."""
+    row = db.get(model, row_id)
+    if not row:
+        raise HTTPException(status_code=404, detail=f"{what} not found")
+    _user(db, row.user_id, lock=True)
+    db.refresh(row)
+    if row.voided_at:
+        raise HTTPException(status_code=409, detail="Already voided")
+    return row
+
+
+def void_advance(
+    db: Session, actor: User, advance_id: UUID, reason: str
+) -> WorkerAdvance:
+    """An advance or cash repayment typed in wrongly: kept, but it stops counting."""
+    row = _to_void(db, WorkerAdvance, advance_id, "Advance")
+    if row.payment_id:
+        raise HTTPException(
+            status_code=409,
+            detail="This was taken back in a pay-out: void the pay-out instead",
+        )
+    if advance_balance(db, row.user_id) - row.amount < 0:
+        raise HTTPException(
+            status_code=409,
+            detail="Part of this advance has already been taken back: void that first",
+        )
+    _mark_voided(row, actor, reason)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def void_payment(
+    db: Session, actor: User, payment_id: UUID, reason: str
+) -> PayrollPayment:
+    """
+    Undo a pay-out: its days and entries are owed again, an advance taken back in it is
+    owed again, and its payslip is voided. The books reverse it at the next posting.
+    Newest first, because a weekly or monthly wage is counted from the last pay-out.
+    """
+    payment = _to_void(db, PayrollPayment, payment_id, "Pay-out")
+    newer = db.query(PayrollPayment.id).filter(
+        PayrollPayment.user_id == payment.user_id,
+        PayrollPayment.voided_at.is_(None),
+        PayrollPayment.created_at > payment.created_at,
+    )
+    if newer.first():
+        raise HTTPException(status_code=409, detail="Void the later pay-out first")
+    for wage in db.query(DailyWage).filter(DailyWage.payment_id == payment.id):
+        wage.payment_status = "pending"
+        wage.paid_at = wage.payment_id = wage.transaction_reference = None
+        wage.attendance.payment_status = "pending"
+    for entry in db.query(WorkEntry).filter(WorkEntry.payment_id == payment.id):
+        entry.status, entry.payment_id = "pending", None
+    for row in db.query(WorkerAdvance).filter(WorkerAdvance.payment_id == payment.id):
+        _mark_voided(row, actor, reason)
+    # imported late: letters reach app.db.deps, which imports this module via profit
+    from app.services import letter_service
+
+    letter_service.void_payslips(db, actor, payment.id, reason)
+    _mark_voided(payment, actor, reason)
+    db.commit()
+    db.refresh(payment)
+    return payment

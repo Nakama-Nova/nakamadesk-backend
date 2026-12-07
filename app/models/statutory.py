@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean,
@@ -16,6 +16,12 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.db.base import Base
+
+
+def _today():
+    from app.services.profit_service import india_today  # it imports the models
+
+    return india_today()
 
 
 def _id():
@@ -77,7 +83,7 @@ class SalaryStructure(Base):
     __table_args__ = (Index("ix_salary_structures_user", "user_id", "effective_from"),)
     id = _id()
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
-    effective_from = Column(Date, nullable=False, default=date.today)
+    effective_from = Column(Date, nullable=False, default=_today)
     basic = Column(Numeric(12, 2), nullable=False, default=0)
     da = Column(Numeric(12, 2), nullable=False, default=0)
     hra = Column(Numeric(12, 2), nullable=False, default=0)

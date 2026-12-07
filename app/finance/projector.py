@@ -9,7 +9,8 @@ each record is posted once per version of that record.
   * record that should no longer count (a cancelled sale) -> its entry is reversed
 
 Covered: counter sales, billed orders and customer payments on orders; confirmed
-purchases and what is paid for them; expenses; pay-outs, old-style wage payments and
+purchases and what is paid for them; expenses; loans taken and repaid; demolition fees
+and recovered goods sold without a bill; pay-outs, old-style wage payments and
 staff advances; machine purchases and repairs.
 
 Rules (section 4 of the plan), all dated the day the record says:
@@ -22,6 +23,14 @@ Rules (section 4 of the plan), all dated the day the record says:
   Purchase confirmed       Dr raw material bought         Cr we owe suppliers
   Purchase marked paid     Dr we owe suppliers            Cr unmatched payments
   Expense (not voided)     Dr the category's account      Cr cash or bank/UPI
+  Clearing fee received    Dr cash or bank/UPI            Cr demolition income
+  Recovered goods sold     Dr unmatched payments          Cr demolition income (and GST payable)
+                           (no bill, so no record of how it was paid)
+  Money from a partner     Dr cash or bank/UPI            Cr partners' money
+  Money to a partner       Dr partners' money             Cr cash or bank/UPI
+  Money borrowed           Dr cash or bank/UPI            Cr loans to repay
+  Loan paid back           Dr loans to repay              Cr cash or bank/UPI
+                           (its interest is an expense, posted as one)
   Pay-out to staff         Dr wages (gross)               Cr cash or bank/UPI (net paid)
                                                              and staff advances (taken back)
   Old-style wage payment   Dr wages                       Cr cash
@@ -36,7 +45,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -47,21 +56,33 @@ from app.finance import service
 from app.finance.models import FinanceEntry
 from app.finance.schemas import ReverseIn
 from app.models.daily_wage import DailyWage
+from app.models.demolition import (
+    DemoBuilding,
+    DemoPartner,
+    DemoPartnerMoney,
+    DemoPayment,
+    DemoRecovered,
+)
 from app.models.expense import Expense
+from app.models.loan import Loan, LoanRepayment
 from app.models.machine import Machine, MachineMaintenance
 from app.models.order import Order
 from app.models.order_payment import OrderPayment
 from app.models.payroll import PayrollPayment, WorkerAdvance
 from app.models.purchase import Purchase
 from app.models.sale import Sale
-from app.services.profit_service import IST_AHEAD
+from app.services.profit_service import IST_AHEAD, india_today
 
 ZERO = Decimal("0.00")
 CASH, BANK, CLEARING = "1000", "1010", "1090"
 OWED_BY_CUSTOMERS, ADVANCES, SALES, GST = "1100", "2100", "4000", "2300"
 STAFF_ADVANCES, MACHINES, OWED_TO_SUPPLIERS = "1300", "1400", "2000"
 PURCHASES, WAGES, REPAIRS = "5000", "5100", "5200"
+LOANS = "2400"
+PARTNERS = "2500"
+DEMOLITION_INCOME = "4100"
 OTHER_COSTS, UNSORTED = "5400", "5900"
+AGAIN = "#"  # marks the fingerprint of a version posted once more
 LOCK_KEY = 7420011  # keeps two runs from posting the same record at once
 
 BANK_METHODS = {"upi", "card", "bank", "cheque", "online", "netbanking", "neft", "imps"}
@@ -76,8 +97,8 @@ class Plan:
     lines: List[dict]
     fingerprint: str
     exceptions: List[str] = field(default_factory=list)
-    # a bill made after midnight in India: the fingerprint it had when the ledger still
-    # posted it on the day of its UTC stamp
+    # a record stamped after midnight in India: the fingerprint it had when the ledger
+    # still posted it on the day of its UTC stamp
     utc_day_fingerprint: Optional[str] = None
 
 
@@ -265,8 +286,21 @@ def plan_order_payment(
     )
 
 
-def _day(value) -> date:
-    return _utc_naive(value).date() if isinstance(value, datetime) else value
+def _day(stamp: datetime) -> date:
+    """The day in India of a purchase or a wage payment; its stamp is UTC. A date that
+    was picked arrives as midnight or noon, so it stays the day that was picked."""
+    return (_utc_naive(stamp) + IST_AHEAD).date()
+
+
+def _dated(stamp: datetime, fingerprint: Callable[[date], str]) -> dict:
+    """The date and fingerprints of a plan dated by a UTC stamp. Only a record whose
+    Indian day differs from its stamp's gets a new fingerprint."""
+    when, utc_day = _day(stamp), _utc_naive(stamp).date()
+    return {
+        "entry_date": when,
+        "fingerprint": fingerprint(when),
+        "utc_day_fingerprint": fingerprint(utc_day) if when != utc_day else None,
+    }
 
 
 def plan_purchase(purchase: Purchase) -> Optional[Plan]:
@@ -274,11 +308,13 @@ def plan_purchase(purchase: Purchase) -> Optional[Plan]:
     if purchase.status != "confirmed" or total <= 0:
         return None
     supplier = str(purchase.supplier_id) if purchase.supplier_id else None
-    when = _day(purchase.purchase_date or purchase.created_at)
     return Plan(
         source_type="purchase",
         source_id=str(purchase.id),
-        entry_date=when,
+        **_dated(
+            purchase.purchase_date or purchase.created_at,
+            lambda day: _fingerprint(str(purchase.id), total, str(day), supplier),
+        ),
         memo=f"Purchase {purchase.invoice_number or purchase.id}",
         lines=[
             {"account": PURCHASES, "debit": total},
@@ -289,7 +325,6 @@ def plan_purchase(purchase: Purchase) -> Optional[Plan]:
                 "party_id": supplier,
             },
         ],
-        fingerprint=_fingerprint(str(purchase.id), total, str(when), supplier),
     )
 
 
@@ -302,13 +337,13 @@ def plan_purchase_payment(purchase: Purchase) -> Optional[Plan]:
     status = purchase.payment_status or "pending"
     if status not in ("paid", "partial"):
         return None
-    when = _day(purchase.purchase_date or purchase.created_at)
+    stamp = purchase.purchase_date or purchase.created_at
     memo = f"Paid for purchase {purchase.invoice_number or purchase.id}"
     if status == "partial":  # how much was paid is not recorded
         return Plan(
             "purchase_payment",
             str(purchase.id),
-            when,
+            _day(stamp),
             memo,
             [],
             "",
@@ -318,7 +353,12 @@ def plan_purchase_payment(purchase: Purchase) -> Optional[Plan]:
     return Plan(
         source_type="purchase_payment",
         source_id=str(purchase.id),
-        entry_date=when,
+        **_dated(
+            stamp,
+            lambda day: _fingerprint(
+                str(purchase.id), total, str(day), supplier, "paid"
+            ),
+        ),
         memo=memo,
         lines=[
             {
@@ -329,7 +369,6 @@ def plan_purchase_payment(purchase: Purchase) -> Optional[Plan]:
             },
             {"account": CLEARING, "credit": total},
         ],
-        fingerprint=_fingerprint(str(purchase.id), total, str(when), supplier, "paid"),
         exceptions=["supplier_payment_unrecorded"],
     )
 
@@ -368,11 +407,140 @@ def plan_expense(expense: Expense) -> Optional[Plan]:
     )
 
 
+def _plan_loan_money(
+    source_type: str, row, day: date, amount: Decimal, memo: str, borrowed: bool
+) -> Optional[Plan]:
+    if row.voided_at is not None or amount <= 0:
+        return None
+    account, problem = method_account(row.method)
+    debit, credit = (account, LOANS) if borrowed else (LOANS, account)
+    return Plan(
+        source_type=source_type,
+        source_id=str(row.id),
+        entry_date=day,
+        memo=memo,
+        lines=[
+            {"account": debit, "debit": amount},
+            {"account": credit, "credit": amount},
+        ],
+        fingerprint=_fingerprint(str(row.id), amount, str(day), row.method, memo),
+        exceptions=[problem] if problem else [],
+    )
+
+
+def plan_loan(loan: Loan) -> Optional[Plan]:
+    return _plan_loan_money(
+        "loan",
+        loan,
+        loan.taken_on,
+        _money(loan.amount),
+        f"Borrowed from {loan.lender_name}",
+        borrowed=True,
+    )
+
+
+def plan_loan_repayment(row: LoanRepayment, loan: Loan) -> Optional[Plan]:
+    return _plan_loan_money(
+        "loan_repayment",
+        row,
+        row.paid_on,
+        _money(row.principal),
+        f"Paid back to {loan.lender_name}",
+        borrowed=False,
+    )
+
+
+def plan_demo_fee(pay: DemoPayment, building: DemoBuilding) -> Optional[Plan]:
+    """A fee the other party paid us for clearing their building. A price we pay, a
+    deposit and its refund are not income."""
+    amount = _money(pay.amount)
+    if (
+        pay.voided_at is not None
+        or amount <= 0
+        or pay.purpose != "price"
+        or building.direction != "they_pay"
+    ):
+        return None
+    account, problem = method_account(pay.method)
+    return Plan(
+        source_type="demo_fee",
+        source_id=str(pay.id),
+        entry_date=pay.paid_on,
+        memo=f"Clearing fee: {building.name}",
+        lines=[
+            {"account": account, "debit": amount},
+            {"account": DEMOLITION_INCOME, "credit": amount},
+        ],
+        fingerprint=_fingerprint(str(pay.id), amount, str(pay.paid_on), pay.method),
+        exceptions=[problem] if problem else [],
+    )
+
+
+def plan_demo_sale(
+    item: DemoRecovered, building: Optional[DemoBuilding]
+) -> Optional[Plan]:
+    """Recovered goods sold without a bill (one sold on a counter bill is in that bill).
+    The sale records no payment method, so the money waits in the clearing account."""
+    amount, tax = _money(item.sold_amount), _money(item.sold_tax)
+    if (
+        item.state != "sold"
+        or item.state_before is not None
+        or item.sold_on is None
+        or amount <= 0
+    ):
+        return None
+    what = item.description or item.kind
+    lines = [
+        {"account": CLEARING, "debit": amount + tax},
+        {"account": DEMOLITION_INCOME, "credit": amount},
+    ]
+    if tax > 0:
+        lines.append({"account": GST, "credit": tax})
+    return Plan(
+        source_type="demo_sale",
+        source_id=str(item.id),
+        entry_date=item.sold_on,
+        memo=f"Sold {what}" + (f" from {building.name}" if building else ""),
+        lines=lines,
+        fingerprint=_fingerprint(str(item.id), amount, tax, str(item.sold_on)),
+    )
+
+
+def plan_partner_money(row: DemoPartnerMoney, kind: str, who: str) -> Optional[Plan]:
+    """Money a partner or lender gives or gets back is theirs: neither income nor cost.
+    Our own money recorded on a building is only a record (it is not posted)."""
+    amount = _money(row.amount)
+    if row.voided_at is not None or amount <= 0 or kind == "ours":
+        return None
+    account, problem = method_account(row.method)
+    came_in = row.direction == "in"
+    held = LOANS if kind == "debt" else PARTNERS
+    debit, credit = (account, held) if came_in else (held, account)
+    if kind == "debt":
+        memo = f"{'Borrowed from' if came_in else 'Paid back to'} {who}"
+    else:
+        memo = f"{'From' if came_in else 'To'} partner {who}"
+    return Plan(
+        source_type="demo_partner_money",
+        source_id=str(row.id),
+        entry_date=row.paid_on,
+        memo=memo,
+        lines=[
+            {"account": debit, "debit": amount},
+            {"account": credit, "credit": amount},
+        ],
+        fingerprint=_fingerprint(
+            str(row.id), amount, str(row.paid_on), row.method, memo
+        ),
+        exceptions=[problem] if problem else [],
+    )
+
+
 def plan_payout(pay: PayrollPayment) -> Optional[Plan]:
     gross = _money(pay.gross_daily) + _money(pay.gross_extras)
     net = _money(pay.net_paid)
     taken_back = gross - net
-    if gross <= 0:
+    if pay.voided_at is not None or gross <= 0:
         return None
     account, problem = method_account(pay.method)
     staff = str(pay.user_id)
@@ -417,17 +585,18 @@ def plan_legacy_wage(wage: DailyWage) -> Optional[Plan]:
         or amount <= 0
     ):
         return None
-    when = _day(wage.paid_at)
     return Plan(
         source_type="daily_wage",
         source_id=str(wage.id),
-        entry_date=when,
+        **_dated(
+            wage.paid_at,
+            lambda day: _fingerprint(str(wage.id), amount, str(day)),
+        ),
         memo="Daily wage paid",
         lines=[
             {"account": WAGES, "debit": amount},
             {"account": CASH, "credit": amount},
         ],
-        fingerprint=_fingerprint(str(wage.id), amount, str(when)),
     )
 
 
@@ -435,7 +604,8 @@ def plan_staff_advance(adv: WorkerAdvance) -> Optional[Plan]:
     """Cash given to staff, or paid back on its own. Money taken back inside a pay-out
     is already part of that pay-out."""
     amount = abs(_money(adv.amount))
-    if amount <= 0 or (adv.kind == "recovery" and adv.payment_id is not None):
+    inside_payout = adv.kind == "recovery" and adv.payment_id is not None
+    if adv.voided_at is not None or amount <= 0 or inside_payout:
         return None
     staff = {"party_type": "staff", "party_id": str(adv.user_id)}
     if adv.kind == "advance":
@@ -471,7 +641,7 @@ def plan_machine(machine: Machine) -> Optional[Plan]:
         return Plan(
             "machine",
             str(machine.id),
-            date.today(),
+            india_today(),
             memo,
             [],
             "",
@@ -554,13 +724,30 @@ def _reverse_live(
                 raise
 
 
+def _free_fingerprint(session: Session, plan: Plan) -> str:
+    """The ledger keeps every posting and allows each fingerprint once. A record that is
+    back to a version posted before (and since reversed) gets a numbered one."""
+    used = (
+        session.query(FinanceEntry.id)
+        .filter(
+            FinanceEntry.kind == "posting",
+            FinanceEntry.source_type == plan.source_type,
+            FinanceEntry.source_id == plan.source_id,
+            FinanceEntry.source_fingerprint.startswith(plan.fingerprint),
+        )
+        .count()
+    )
+    return f"{plan.fingerprint}{AGAIN}{used}" if used else plan.fingerprint
+
+
 def _as_posted(live: FinanceEntry, plan: Plan, closed: Optional[date]) -> bool:
-    """Whether the live posting can stay. A bill posted on the day of its UTC stamp is
+    """Whether the live posting can stay. A record posted on the day of its UTC stamp is
     posted again on its Indian day, but closed books are left as they were filed."""
-    if live.source_fingerprint == plan.fingerprint:
+    posted = live.source_fingerprint.split(AGAIN)[0]
+    if posted == plan.fingerprint:
         return True
     return (
-        live.source_fingerprint == plan.utc_day_fingerprint
+        posted == plan.utc_day_fingerprint
         and closed is not None
         and live.entry_date <= closed
     )
@@ -612,7 +799,7 @@ def _apply(
                 created_by=user_id,
                 source_type=plan.source_type,
                 source_id=plan.source_id,
-                source_fingerprint=plan.fingerprint,
+                source_fingerprint=_free_fingerprint(session, plan),
             )
             result.posted += 1
         except HTTPException as e:
@@ -643,6 +830,7 @@ def project(
             _sales(session, result, user_id, date_from, date_to, dry_run)
             _order_payments(session, result, user_id, date_from, date_to, dry_run)
             _costs(session, result, user_id, date_from, date_to, dry_run)
+            _demolition_income(session, result, user_id, date_from, date_to, dry_run)
         finally:
             session.rollback()
             lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
@@ -713,6 +901,44 @@ def _order_payments(session, result, user_id, date_from, date_to, dry_run):
     _apply(session, "order_payment", plans, result, user_id, dry_run)
 
 
+def _demolition_income(session, result, user_id, date_from, date_to, dry_run):
+    fees = _window(
+        session.query(DemoPayment, DemoBuilding).join(
+            DemoBuilding, DemoBuilding.id == DemoPayment.building_id
+        ),
+        DemoPayment.paid_on,
+        date_from,
+        date_to,
+    ).all()
+    plans = {str(p.id): plan_demo_fee(p, b) for p, b in fees}
+    _apply(session, "demo_fee", plans, result, user_id, dry_run)
+
+    sold = _window(
+        session.query(DemoRecovered, DemoBuilding).join(
+            DemoBuilding, DemoBuilding.id == DemoRecovered.building_id
+        ),
+        DemoRecovered.sold_on,
+        date_from,
+        date_to,
+    ).all()
+    plans = {str(i.id): plan_demo_sale(i, b) for i, b in sold}
+    _apply(session, "demo_sale", plans, result, user_id, dry_run)
+
+    partner = _window(
+        session.query(DemoPartnerMoney, DemoPartner, DemoBuilding)
+        .join(DemoPartner, DemoPartner.id == DemoPartnerMoney.partner_id)
+        .join(DemoBuilding, DemoBuilding.id == DemoPartnerMoney.building_id),
+        DemoPartnerMoney.paid_on,
+        date_from,
+        date_to,
+    ).all()
+    plans = {
+        str(m.id): plan_partner_money(m, p.kind, f"{p.name} ({b.name})")
+        for m, p, b in partner
+    }
+    _apply(session, "demo_partner_money", plans, result, user_id, dry_run)
+
+
 def _costs(session, result, user_id, date_from, date_to, dry_run):
     def run(source_type, rows, plan):
         plans = {str(r.id): plan(r) for r in rows}
@@ -721,16 +947,29 @@ def _costs(session, result, user_id, date_from, date_to, dry_run):
     def rows(model, column):
         return _window(session.query(model), column, date_from, date_to).all()
 
-    purchases = rows(Purchase, Purchase.purchase_date)
+    purchases = rows(Purchase, Purchase.purchase_date + IST_AHEAD)
     run("purchase", purchases, plan_purchase)
     run("purchase_payment", purchases, plan_purchase_payment)
     run("expense", rows(Expense, Expense.spent_on), plan_expense)
+    run("loan", rows(Loan, Loan.taken_on), plan_loan)
+    repayments = rows(LoanRepayment, LoanRepayment.paid_on)
+    loans = {
+        loan.id: loan
+        for loan in session.query(Loan).filter(
+            Loan.id.in_({r.loan_id for r in repayments} or [None])
+        )
+    }
+    run(
+        "loan_repayment",
+        repayments,
+        lambda r: plan_loan_repayment(r, loans[r.loan_id]),
+    )
     run("payroll_payment", rows(PayrollPayment, PayrollPayment.paid_on), plan_payout)
     # ponytail: a wage flipped back to unpaid with its paid_at cleared drops out of the
     # window and is not reversed; wages are never un-paid in the app today
     wages = _window(
         session.query(DailyWage).filter(DailyWage.payment_id.is_(None)),
-        DailyWage.paid_at,
+        DailyWage.paid_at + IST_AHEAD,
         date_from,
         date_to,
     ).all()

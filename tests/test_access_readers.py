@@ -1,12 +1,11 @@
 """Staff credentials (QR and RFID chip), readers, and the scan a reader posts."""
 
-from datetime import datetime, timezone
-
 import pytest
 
 from app.models.access import AccessEvent, StaffCredential
 from app.models.attendance import Attendance
 from app.services import staff_card_service as cards
+from app.services.profit_service import india_today
 from tests.test_iam import act_as, make_user, seeded  # noqa: F401
 from tests.test_locations_stock import make_location, only_my_locations  # noqa: F401
 
@@ -36,7 +35,7 @@ def today_rows(db, user):
         db.query(Attendance)
         .filter(
             Attendance.user_id == user.id,
-            Attendance.date == datetime.now(timezone.utc).date(),
+            Attendance.date == india_today(),
         )
         .all()
     )

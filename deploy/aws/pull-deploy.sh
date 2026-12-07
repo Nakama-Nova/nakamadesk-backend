@@ -14,14 +14,15 @@ SHA=$(git ls-remote "https://github.com/$REPO.git" "refs/heads/$BRANCH" | cut -f
 [ "$SHA" != "$(cat $STATE/deployed-sha 2>/dev/null || true)" ] || exit 0 # already live
 [ "$SHA" != "$(cat $STATE/failed-sha 2>/dev/null || true)" ] || exit 0 # failed once; wait for a new commit
 
-# Both checks must be finished and green on this exact commit.
+# Both checks must be finished and green on this exact commit, every run of them: a commit
+# pushed to main and then to production has one run for each.
 verdict=$(curl -fsS "https://api.github.com/repos/$REPO/commits/$SHA/check-runs?per_page=100" | python3 -c '
 import json, sys
-runs = {r["name"]: (r["status"], r["conclusion"]) for r in json.load(sys.stdin)["check_runs"]}
-need = ["test", "docker"]
-states = [runs.get(n, ("missing", None)) for n in need]
+runs = json.load(sys.stdin)["check_runs"]
+need = [[(r["status"], r["conclusion"]) for r in runs if r["name"] == n] for n in ("test", "docker")]
+states = [s for found in need for s in found]
 if any(c in ("failure", "cancelled", "timed_out") for _, c in states): print("failed")
-elif all(s == "completed" and c == "success" for s, c in states): print("ok")
+elif all(need) and all(s == ("completed", "success") for s in states): print("ok")
 else: print("waiting")
 ')
 case "$verdict" in

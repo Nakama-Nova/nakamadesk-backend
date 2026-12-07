@@ -549,7 +549,12 @@ BODIES = {
 
 
 # -------------------------------------------------------------------- page
-def _page(head, number, voided=False):
+FOOT = (
+    "System generated document, no signature required unless a signature line is shown."
+)
+
+
+def _page(head, number, voided=False, foot=FOOT):
     """The letterhead and footer, drawn on every page of every document."""
 
     def draw(canvas, doc):
@@ -591,7 +596,7 @@ def _page(head, number, voided=False):
         canvas.setFont("Helvetica", 7.5)
         note = head.get("footer_note") or ""
         canvas.drawString(18 * mm, 13.5 * mm, note[:120])
-        canvas.drawString(18 * mm, 9.5 * mm, "System generated document, no signature required unless a signature line is shown.")  # fmt: skip
+        canvas.drawString(18 * mm, 9.5 * mm, foot)
         canvas.drawRightString(width - 18 * mm, 13.5 * mm, number)
         canvas.drawRightString(width - 18 * mm, 9.5 * mm, f"Page {doc.page}")
         if voided:

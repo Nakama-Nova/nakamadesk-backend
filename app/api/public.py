@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.ratelimit import public_rate_limit
 from app.db.deps import get_db, get_uow
 from app.repositories.base import AbstractUnitOfWork
+from app.schemas.journal import PublicJournalCard, PublicJournalPost
 from app.schemas.public import (
     BrevoWebhookEvent,
     CheckoutRequest,
@@ -36,6 +37,7 @@ from app.schemas.public import (
 from app.services import (
     brand,
     comment_service,
+    journal_service,
     newsletter_service,
     public_service,
     site_service,
@@ -143,6 +145,21 @@ def banner(db: Session = Depends(get_db)):
     return site_service.public_banner(db)
 
 
+@router.get("/journal", response_model=List[PublicJournalCard])
+def journal_list(
+    limit: int = Query(50, ge=1, le=50),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Published Journal posts, newest first."""
+    return journal_service.public_list(db, limit, offset)
+
+
+@router.get("/journal/{slug}", response_model=PublicJournalPost)
+def journal_post(slug: str, db: Session = Depends(get_db)):
+    return journal_service.public_post(db, slug)
+
+
 @router.post(
     "/hit",
     response_model=HitOut,
@@ -161,9 +178,15 @@ def hit(body: HitIn, request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/comments", response_model=List[PublicComment])
-def comments(uow: AbstractUnitOfWork = Depends(get_uow)):
+def comments(
+    limit: int = Query(
+        comment_service.PUBLIC_LIMIT, ge=1, le=comment_service.PUBLIC_LIMIT
+    ),
+    offset: int = Query(0, ge=0),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
     """What customers said, only the ones staff approved."""
-    return comment_service.list_public(uow)
+    return comment_service.list_public(uow, limit, offset)
 
 
 @router.post(
