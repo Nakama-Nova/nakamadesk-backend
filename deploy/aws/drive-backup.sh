@@ -14,7 +14,8 @@ KEEP_DAYS=${DRIVE_BACKUP_KEEP_DAYS:-30}
 # The Drive sign-in arrives once, through the private bucket, and is moved off it straight away.
 handover="s3://$S3_BUCKET/setup/rclone.conf"
 if aws s3 ls "$handover" --region "$AWS_REGION" >/dev/null 2>&1; then
-  (umask 077 && aws s3 cp "$handover" "$CONF" --region "$AWS_REGION" --only-show-errors)
+  aws s3 cp "$handover" "$CONF" --region "$AWS_REGION" --only-show-errors
+  chmod 600 "$CONF"  # umask is not enough: the downloaded file arrived world-readable in CI
   aws s3 rm "$handover" --region "$AWS_REGION" --only-show-errors
   echo "took the new Google Drive sign-in from the bucket"
 fi
