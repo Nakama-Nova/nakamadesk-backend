@@ -82,6 +82,7 @@ class SaleReturnItem(Base):
     taxable_value = Column(Numeric(12, 2), nullable=False)
     cgst_amount = Column(Numeric(12, 2), nullable=False)
     sgst_amount = Column(Numeric(12, 2), nullable=False)
+    igst_amount = Column(Numeric(12, 2), nullable=False, default=0, server_default="0")
     amount = Column(Numeric(12, 2), nullable=False)  # what the customer gets back
 
     sale_return = relationship("SaleReturn", back_populates="items")

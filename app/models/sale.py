@@ -53,6 +53,8 @@ class Sale(Base):
     sub_total = Column(Numeric(10, 2), default=0.0)
     tax_total = Column(Numeric(10, 2), default=0.0)
     discount = Column(Numeric(10, 2), default=0.0)
+    # GST state code the goods go to; empty on bills from before IGST
+    place_of_supply = Column(String, nullable=True)
     total_amount = Column(Numeric(10, 2), default=0.0)
 
     # e-way bill: what the portal asks for the vehicle, and the number it gave back

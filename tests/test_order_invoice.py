@@ -375,3 +375,33 @@ def test_the_order_is_billed_with_no_body_at_all(client, people):
         f"/orders/{order['id']}/invoice", headers=h
     )  # what a simple client sends
     assert r.status_code == 201, r.text
+
+
+def test_an_order_for_another_states_buyer_is_billed_with_igst(client, people, db):
+    from app.models.customer import Customer
+    from app.models.letter import BusinessProfile
+
+    h = people["owner"]["h"]
+    row = db.get(BusinessProfile, 1)
+    made = row is None
+    if made:
+        row = BusinessProfile(id=1, name="Vriksha Studios")
+        db.add(row)
+    before, row.gstin = row.gstin, "29ABCDE1234F1Z5"
+    db.commit()
+    try:
+        item = new_item(client, h, gst_percent=18)
+        order = catalogue_order(client, h, [(item, 1, 1180)], 1180)
+        db.get(Customer, uuid.UUID(order["customer_id"])).gstin = "33ABCDE1234F1Z5"
+        db.commit()
+        r = bill(client, h, confirm(client, h, order))
+        assert r.status_code == 201, r.text
+        line = r.json()["items"][0]
+        assert D(line["igst_amount"]) == 180 and D(line["cgst_amount"]) == 0
+        assert r.json()["place_of_supply"] == "33"
+    finally:
+        if made:
+            db.delete(row)
+        else:
+            row.gstin = before
+        db.commit()

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.sale import Sale
 from app.models.timber import TimberLot
-from app.services import letter_service
+from app.services import gst, letter_service
 
 BETWEEN_STATES = Decimal("50000")
 HSN = {"log": "4403", "sawn": "4407"}
@@ -35,12 +35,6 @@ def limit_for(from_state, to_state) -> Decimal:
     return Decimal(str(settings.EWAY_STATE_LIMITS.get(from_state, BETWEEN_STATES)))
 
 
-def _state(gstin) -> str | None:
-    """The first two digits of a GSTIN are the state."""
-    code = (gstin or "").strip()[:2]
-    return code if len(code) == 2 and code.isdigit() else None
-
-
 def _d(v) -> Decimal:
     return Decimal(str(v or 0))
 
@@ -49,9 +43,11 @@ def summary(db: Session, sale: Sale) -> dict:
     ours = (letter_service.get_profile(db).get("gstin") or "").strip() or None
     customer = sale.customer
     theirs = (customer.gstin or "").strip() or None if customer else None
-    from_state = _state(ours)
-    # a counter sale with nothing said stays in our state
-    to_state = sale.eway_to_state or _state(theirs) or from_state
+    from_state = gst.state_of(ours)
+    # as said here, else where the bill sends them, else the buyer's own state
+    to_state = (
+        sale.eway_to_state or sale.place_of_supply or gst.state_of(theirs) or from_state
+    )
     between = bool(from_state and to_state and from_state != to_state)
     limit = limit_for(from_state, to_state)
 
@@ -59,7 +55,7 @@ def summary(db: Session, sale: Sale) -> dict:
     for x in sale.items:
         lot = db.get(TimberLot, x.timber_lot_id) if x.timber_lot_id else None
         has_timber = has_timber or lot is not None
-        tax = _d(x.cgst_amount) + _d(x.sgst_amount)
+        tax = _d(x.cgst_amount) + _d(x.sgst_amount) + _d(x.igst_amount)
         lines.append(
             {
                 "name": x.item_name,
@@ -72,22 +68,33 @@ def summary(db: Session, sale: Sale) -> dict:
         )
 
     value = _d(sale.total_amount)
+    cgst = sum((_d(x.cgst_amount) for x in sale.items), Decimal(0))
+    sgst = sum((_d(x.sgst_amount) for x in sale.items), Decimal(0))
+    igst = sum((_d(x.igst_amount) for x in sale.items), Decimal(0))
+    mismatch = None
+    if between and cgst + sgst:
+        mismatch = (
+            "This bill charged CGST and SGST, but a sale to another state needs IGST."
+        )
+    elif not between and igst:
+        mismatch = (
+            "This bill charged IGST, but the goods are shown going to your own state."
+        )
     needed = has_timber and sale.order_status != "cancelled" and value > limit
     warnings = []
     if needed and not ours:
         warnings.append("Add your GSTIN in the business details first.")
-    if between:
-        warnings.append(
-            "This bill charged CGST and SGST. A sale to another state needs IGST: "
-            "check with your accountant before sending the goods."
-        )
+    if mismatch:
+        warnings.append(f"{mismatch} Check before sending the goods.")
     return {
         "needed": needed,
         "limit": limit,
         "value": value,
         "taxable": sum((x["taxable"] for x in lines), Decimal(0)),
-        "cgst": sum((_d(x.cgst_amount) for x in sale.items), Decimal(0)),
-        "sgst": sum((_d(x.sgst_amount) for x in sale.items), Decimal(0)),
+        "cgst": cgst,
+        "sgst": sgst,
+        "igst": igst,
+        "mismatch": mismatch,
         "between_states": between,
         "from_gstin": ours,
         "from_state": from_state,
@@ -129,10 +136,8 @@ def upload_file(db: Session, sale: Sale) -> tuple[dict | None, list[str]]:
     missing = []
     if sale.order_status == "cancelled":
         missing.append("This bill is cancelled.")
-    if s["between_states"]:
-        missing.append(
-            "This bill charged CGST and SGST, but a sale to another state needs IGST."
-        )
+    if s["mismatch"]:
+        missing.append(s["mismatch"])
     if not s["from_gstin"] or len(s["from_gstin"]) != 15:
         missing.append("Add your 15-character GSTIN in the business details.")
     if not from_pin:
@@ -154,7 +159,8 @@ def upload_file(db: Session, sale: Sale) -> tuple[dict | None, list[str]]:
     items = []
     for number, x in enumerate(s["lines"], 1):
         unit, factor = UNITS.get(x["unit"], ("NOS", Decimal(1)))
-        half = float(x["gst_percent"] / 2)
+        rate = float(x["gst_percent"])
+        half = 0 if s["between_states"] else rate / 2
         items.append(
             {
                 "itemNo": number,
@@ -168,7 +174,7 @@ def upload_file(db: Session, sale: Sale) -> tuple[dict | None, list[str]]:
                 "taxableAmount": _money(x["taxable"]),
                 "sgstRate": half,
                 "cgstRate": half,
-                "igstRate": 0,
+                "igstRate": rate if s["between_states"] else 0,
                 "cessRate": 0,
                 "cessNonAdvol": 0,
             }
@@ -204,11 +210,13 @@ def upload_file(db: Session, sale: Sale) -> tuple[dict | None, list[str]]:
         "totalValue": _money(s["taxable"]),
         "cgstValue": _money(s["cgst"]),
         "sgstValue": _money(s["sgst"]),
-        "igstValue": 0,
+        "igstValue": _money(s["igst"]),
         "cessValue": 0,
         "TotNonAdvolVal": 0,
         # round-off and anything else on the bill outside the lines
-        "OthValue": _money(s["value"] - s["taxable"] - s["cgst"] - s["sgst"]),
+        "OthValue": _money(
+            s["value"] - s["taxable"] - s["cgst"] - s["sgst"] - s["igst"]
+        ),
         "totInvValue": _money(s["value"]),
         "transMode": 1,
         "transDistance": s["distance_km"],

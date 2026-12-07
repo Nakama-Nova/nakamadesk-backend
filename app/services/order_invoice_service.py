@@ -16,11 +16,12 @@ from uuid import UUID
 
 from fastapi import HTTPException
 
+from app.models.customer import Customer
 from app.models.order import Order
 from app.models.sale import Sale
 from app.models.sale_item import SaleItem
 from app.repositories.base import AbstractUnitOfWork
-from app.services import inventory_service, pricing, reservation_service
+from app.services import gst, inventory_service, pricing, reservation_service
 from app.services.invoice_service import generate_invoice_number
 
 logger = logging.getLogger(__name__)
@@ -113,8 +114,8 @@ def invoice_order(
         discount = pieces - total  # the customer was given a lower total
 
         sale_items, sub_total, tax_total = [], Decimal("0"), Decimal("0")
-        for item, description, qty, gross, gst in lines:
-            net = pricing.net_from_gross(gross, gst)
+        for item, description, qty, gross, rate in lines:
+            net = pricing.net_from_gross(gross, rate)
             tax = gross - net
             sub_total += net
             tax_total += tax
@@ -126,7 +127,7 @@ def invoice_order(
                     description=description,
                     quantity=qty,
                     price_at_sale=(net / qty).quantize(CENT),
-                    gst_percent=gst,
+                    gst_percent=rate,
                     cgst_amount=(tax / 2).quantize(CENT),
                     sgst_amount=(tax / 2).quantize(CENT),
                     total_price=gross,
@@ -151,6 +152,10 @@ def invoice_order(
             payment_method=last.method if last else None,
             order_status="delivered" if order.status == "delivered" else "confirmed",
         )
+        customer = (
+            uow.session.get(Customer, order.customer_id) if order.customer_id else None
+        )
+        gst.apply(uow.session, sale, sale_items, None, customer)
         sale.items = sale_items
         uow.sales.add(sale)
         order.sale_id = sale_id

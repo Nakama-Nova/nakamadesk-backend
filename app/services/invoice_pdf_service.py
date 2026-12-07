@@ -10,6 +10,7 @@ from sqlalchemy.orm import object_session
 
 from app.models.order import Order
 from app.models.sale import Sale
+from app.services import gst
 from app.services.profit_service import IST_AHEAD
 
 
@@ -63,16 +64,26 @@ def render_invoice_pdf(sale: Sale) -> bytes:
     # Paragraph parses markup and the name can come from the public checkout:
     # escape it so "<img src=http://...>" is text, not a request from this server.
     elements.append(Paragraph(f"<b>Customer:</b> {escape(customer_name)}", info_style))
+    away = any(getattr(x, "igst_amount", None) for x in sale.items)
+    if away:
+        elements.append(
+            Paragraph(
+                f"<b>Place of supply:</b> {gst.place_name(sale.place_of_supply)}",
+                info_style,
+            )
+        )
     elements.append(Spacer(1, 20))
 
     # --- Table Data ---
-    header = ["Item Name", "Qty", "Price", "CGST", "SGST", "Total"]
+    taxes = ["IGST"] if away else ["CGST", "SGST"]
+    header = ["Item Name", "Qty", "Price", *taxes, "Total"]
     data = [header if has_tax else ["Item Name", "Qty", "Price", "Total"]]
 
     from decimal import Decimal
 
     total_cgst = Decimal("0.0")
     total_sgst = Decimal("0.0")
+    total_igst = Decimal("0.0")
     grand_total = Decimal("0.0")
 
     if sale.items:
@@ -104,13 +115,16 @@ def render_invoice_pdf(sale: Sale) -> bytes:
                 )  # long: wraps
 
             row = [item_name, shown, f"Rs. {price:.2f}"]
+            igst = getattr(item, "igst_amount", None) or Decimal("0.0")
             if has_tax:
-                row += [f"Rs. {cgst:.2f}", f"Rs. {sgst:.2f}"]
+                shares = [igst] if away else [cgst, sgst]
+                row += [f"Rs. {v:.2f}" for v in shares]
             row.append(f"Rs. {line_total:.2f}")
             data.append(row)
 
             total_cgst += cgst
             total_sgst += sgst
+            total_igst += igst
             grand_total += line_total
 
     # Fallback to sale total amount if no items or line totals don't match
@@ -119,6 +133,8 @@ def render_invoice_pdf(sale: Sale) -> bytes:
 
     # --- Table Styling ---
     col_widths = [150, 50, 80, 80, 80, 80] if has_tax else [230, 50, 100, 100]
+    if has_tax and away:
+        col_widths = [200, 50, 90, 90, 90]
     table = Table(data, colWidths=col_widths)
     table.setStyle(
         TableStyle(
@@ -143,12 +159,15 @@ def render_invoice_pdf(sale: Sale) -> bytes:
         alignment=2,  # Right
     )
     if has_tax:
-        elements.append(
-            Paragraph(f"<b>CGST Total:</b> Rs. {total_cgst:.2f}", right_align_style)
+        sums = (
+            [("IGST", total_igst)]
+            if away
+            else [("CGST", total_cgst), ("SGST", total_sgst)]
         )
-        elements.append(
-            Paragraph(f"<b>SGST Total:</b> Rs. {total_sgst:.2f}", right_align_style)
-        )
+        for name, value in sums:
+            elements.append(
+                Paragraph(f"<b>{name} Total:</b> Rs. {value:.2f}", right_align_style)
+            )
     discount = sale.discount or Decimal("0.0")
     if discount > 0:
         elements.append(
@@ -213,7 +232,16 @@ def render_credit_note_pdf(ret, profile: dict) -> bytes:
     elements.append(Paragraph(f"<b>Customer:</b> {escape(customer)}", info))
     elements.append(Spacer(1, 16))
 
-    data = [["Item", "Qty", "Taxable", "CGST", "SGST", "Refund"]]
+    away = any(line.igst_amount for line in ret.items)
+    if away:
+        elements.insert(
+            -1,
+            Paragraph(
+                f"<b>Place of supply:</b> {gst.place_name(sale.place_of_supply)}", info
+            ),
+        )
+    taxes = ["IGST"] if away else ["CGST", "SGST"]
+    data = [["Item", "Qty", "Taxable", *taxes, "Refund"]]
     for line in ret.items:
         data.append(
             [
@@ -224,12 +252,19 @@ def render_credit_note_pdf(ret, profile: dict) -> bytes:
                 ),
                 str(line.quantity),
                 f"Rs. {line.taxable_value:.2f}",
-                f"Rs. {line.cgst_amount:.2f}",
-                f"Rs. {line.sgst_amount:.2f}",
+                *(
+                    f"Rs. {v:.2f}"
+                    for v in (
+                        [line.igst_amount]
+                        if away
+                        else [line.cgst_amount, line.sgst_amount]
+                    )
+                ),
                 f"Rs. {line.amount:.2f}",
             ]
         )
-    table = Table(data, colWidths=[150, 40, 80, 70, 70, 80])
+    widths = [190, 40, 90, 80, 90] if away else [150, 40, 80, 70, 70, 80]
+    table = Table(data, colWidths=widths)
     table.setStyle(
         TableStyle(
             [

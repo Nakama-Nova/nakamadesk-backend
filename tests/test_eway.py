@@ -21,28 +21,6 @@ def D(v):
     return Decimal(str(v))
 
 
-@pytest.fixture
-def shop_gstin(db):
-    """Give the business a GSTIN for one test, and put the profile back after."""
-    row = db.get(BusinessProfile, 1)
-    made = row is None
-    if made:
-        row = BusinessProfile(id=1, name="Vriksha Studios")
-        db.add(row)
-    before = row.gstin
-
-    def set_to(state):
-        row.gstin = f"{state}ABCDE1234F1Z5" if state else None
-        db.commit()
-
-    yield set_to
-    if made:
-        db.delete(row)
-    else:
-        row.gstin = before
-    db.commit()
-
-
 @pytest.mark.parametrize(
     "seller,buyer,limit",
     [(KA, KA, 50000), (TN, TN, 100000), (MH, MH, 100000), (MH, KA, 50000)],

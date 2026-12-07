@@ -44,11 +44,15 @@ lot's rates, so the counter can fill them in. Migration `a7d3f5b9c1e4`.
 **E-way bill.** `GET /sales/{id}/eway` says whether a timber bill needs one (worth more than
 Rs 50,000; Rs 1,00,000 within Maharashtra and Tamil Nadu; `EWAY_STATE_LIMITS` changes these) and
 gives the figures to enter on ewaybillgst.gov.in. `PUT` keeps the vehicle, distance, destination
-state and the 12-digit number. States come from the first two digits of the GSTINs. A sale to
-another state is warned about: bills only charge CGST and SGST. `GET /sales/{id}/eway/file` makes
-the JSON for the portal's bulk upload (road transport only; cft goes as cubic metres), or says what
-is missing; it refuses another state until bills charge IGST.
+state and the 12-digit number. `GET /sales/{id}/eway/file` makes the JSON for the portal's bulk
+upload (road transport only; cft goes as cubic metres), or says what is missing, including a
+destination that disagrees with the tax the bill charged.
 Migration `b8d4a6c0e2f5`.
+
+**IGST.** A bill records the GST state the goods go to (`place_of_supply`: sent by the counter,
+else the buyer's GSTIN, else the shop's). Another state than the shop's GSTIN puts the whole tax in
+`igst_amount`; returns, PDFs, the GST summary and the sales export follow. Bills saved earlier are
+unchanged. `GET /sales/tax-state` gives the counter the shop's state. Migration `c9e5b7d1f3a6`.
 
 **Not done yet**
 - Lots do not yet move the raw-material totals or the BOM issue to production; an issue is a

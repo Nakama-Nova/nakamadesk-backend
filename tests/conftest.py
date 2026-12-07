@@ -179,3 +179,27 @@ def client_as(client, db):
 def sales_client(client_as):
     """Get a TestClient with an authenticated 'sales' user."""
     return client_as("sales")[0]
+
+
+@pytest.fixture
+def shop_gstin(db):
+    """Give the business a GSTIN for one test, and put the profile back after."""
+    from app.models.letter import BusinessProfile
+
+    row = db.get(BusinessProfile, 1)
+    made = row is None
+    if made:
+        row = BusinessProfile(id=1, name="Vriksha Studios")
+        db.add(row)
+    before = row.gstin
+
+    def set_to(state):
+        row.gstin = f"{state}ABCDE1234F1Z5" if state else None
+        db.commit()
+
+    yield set_to
+    if made:
+        db.delete(row)
+    else:
+        row.gstin = before
+    db.commit()

@@ -33,21 +33,21 @@ def _dated(query, column, start_date, end_date):
 
 
 def _credit_notes(uow, start_date, end_date):
-    """(refunded, cgst, sgst) on credit notes dated in the range, for bills still counted.
+    """(refunded, cgst, sgst, igst) on credit notes dated in the range, for bills still counted.
     A credit note reduces revenue and GST of the month it is dated."""
     query = (
         uow.session.query(
             func.coalesce(func.sum(SaleReturnItem.amount), 0),
             func.coalesce(func.sum(SaleReturnItem.cgst_amount), 0),
             func.coalesce(func.sum(SaleReturnItem.sgst_amount), 0),
+            func.coalesce(func.sum(SaleReturnItem.igst_amount), 0),
         )
         .join(SaleReturn, SaleReturn.id == SaleReturnItem.return_id)
         .join(Sale, Sale.id == SaleReturn.sale_id)
         .filter(_counted())
     )
     query = _dated(query, SaleReturn.created_at, start_date, end_date)
-    refunded, cgst, sgst = query.one()
-    return Decimal(str(refunded)), Decimal(str(cgst)), Decimal(str(sgst))
+    return tuple(Decimal(str(v)) for v in query.one())
 
 
 def get_sales_analytics(
@@ -80,9 +80,9 @@ def get_sales_analytics(
     revenue = Decimal(str(result.total_revenue or 0))
     tax = Decimal(str(result.total_tax or 0))
     discount = Decimal(str(result.total_discount or 0))
-    refunded, cgst_back, sgst_back = _credit_notes(uow, start_date, end_date)
+    refunded, cgst_back, sgst_back, igst_back = _credit_notes(uow, start_date, end_date)
     revenue -= refunded
-    tax -= cgst_back + sgst_back
+    tax -= cgst_back + sgst_back + igst_back
 
     return SalesReportResponse(
         total_sales=revenue,
@@ -237,6 +237,7 @@ def get_gst_summary(
         func.sum(SaleItem.total_price).label("gross"),
         func.sum(SaleItem.cgst_amount).label("cgst"),
         func.sum(SaleItem.sgst_amount).label("sgst"),
+        func.sum(SaleItem.igst_amount).label("igst"),
     )
 
     query = query.join(Sale).filter(_counted())
@@ -244,11 +245,11 @@ def get_gst_summary(
 
     res = query.first()
 
-    refunded, cgst_back, sgst_back = _credit_notes(uow, start_date, end_date)
+    refunded, cgst_back, sgst_back, igst_back = _credit_notes(uow, start_date, end_date)
     gross = Decimal(str(res.gross or 0)) - refunded
     cgst = Decimal(str(res.cgst or 0)) - cgst_back
     sgst = Decimal(str(res.sgst or 0)) - sgst_back
-    igst = Decimal("0.00")
+    igst = Decimal(str(res.igst or 0)) - igst_back
 
     total_tax = cgst + sgst + igst
     taxable_value = gross - total_tax
@@ -287,14 +288,17 @@ def export_sales_to_excel(
 
     data = []
     for s in sales:
+        igst = sum((x.igst_amount or Decimal(0) for x in s.items), Decimal(0))
+        half = (s.tax_total - igst) / 2
         data.append(
             {
                 "Invoice No": s.invoice_number,
                 "Date": (s.created_at + IST_AHEAD).strftime("%Y-%m-%d"),
                 "Customer": s.customer.name if s.customer else "Walk-in",
                 "Taxable Value": float(s.total_amount - s.tax_total),
-                "CGST": float(s.tax_total / 2),
-                "SGST": float(s.tax_total / 2),
+                "CGST": float(half),
+                "SGST": float(half),
+                "IGST": float(igst),
                 "Total Amount": float(s.total_amount),
             }
         )

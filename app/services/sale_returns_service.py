@@ -94,15 +94,17 @@ def create_return(
             amount = q(share * paid)
             cgst = q(share * Decimal(line.cgst_amount or 0) * ratio)
             sgst = q(share * Decimal(line.sgst_amount or 0) * ratio)
+            igst = q(share * Decimal(line.igst_amount or 0) * ratio)
             rows.append(
                 SaleReturnItem(
                     id=uuid.uuid4(),
                     sale_item_id=line.id,
                     item_id=line.item_id,
                     quantity=qty,
-                    taxable_value=amount - cgst - sgst,
+                    taxable_value=amount - cgst - sgst - igst,
                     cgst_amount=cgst,
                     sgst_amount=sgst,
+                    igst_amount=igst,
                     amount=amount,
                 )
             )

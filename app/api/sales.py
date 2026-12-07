@@ -24,6 +24,7 @@ from app.schemas.sale import (
 )
 from app.services import (
     eway,
+    gst,
     pos_service,
     sale_returns_service,
     stock_location_service,
@@ -94,6 +95,15 @@ def create_sale(
     ):  # a resent bill is not a new sale
         pos_service.require_open_till(uow.session, place)
     return create_sale_transaction(uow, sale_data, acc.user.id)
+
+
+@router.get("/tax-state")
+def tax_state(
+    _: Access = Depends(require_place("sales:sale:create")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """The shop's GST state, so the counter can show IGST before the bill is saved."""
+    return {"shop_state": gst.shop_state(uow.session)}
 
 
 @router.get("/timber-lots")

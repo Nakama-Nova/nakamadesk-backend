@@ -20,6 +20,7 @@ class InvoiceItemResponse(BaseModel):
     gst_percent: Decimal = Decimal("0.00")
     cgst_amount: Decimal = Decimal("0.00")
     sgst_amount: Decimal = Decimal("0.00")
+    igst_amount: Optional[Decimal] = Decimal("0.00")
     total_price: Decimal = Decimal("0.00")
 
     model_config = ConfigDict(from_attributes=True)
