@@ -98,7 +98,10 @@ def get_sales_analytics(
 
 
 def get_top_products(
-    uow: AbstractUnitOfWork, limit: int = 10
+    uow: AbstractUnitOfWork,
+    limit: int = 10,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
 ) -> List[TopProductResponse]:
     """
     Retrieve a list of the most popular products based on quantity sold.
@@ -106,11 +109,13 @@ def get_top_products(
     Args:
         uow (AbstractUnitOfWork): Unit of Work for database access.
         limit (int): Maximum number of top products to return.
+        start_date (Optional[date]): Count sales from this day inclusive.
+        end_date (Optional[date]): Count sales to this day inclusive.
 
     Returns:
         List[TopProductResponse]: Ranked list of products with sales quantity and revenue.
     """
-    results = (
+    query = (
         uow.session.query(
             Item.id,
             Item.name,
@@ -121,6 +126,9 @@ def get_top_products(
         .join(SaleItem, Item.id == SaleItem.item_id)
         .join(Sale, Sale.id == SaleItem.sale_id)
         .filter(_counted())
+    )
+    results = (
+        _dated(query, Sale.created_at, start_date, end_date)
         .group_by(Item.id)
         .order_by(func.sum(SaleItem.quantity).desc())
         .limit(limit)

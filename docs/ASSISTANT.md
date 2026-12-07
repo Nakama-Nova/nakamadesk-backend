@@ -15,13 +15,13 @@ Text that comes back from lookups (customer names, comments, notes) is written b
 
 ## What can be asked
 
-`app/assistant/tools.py` is the whole list: 76 lookups, each pointing at one existing GET route, covering what the desktop screens show: dashboard, reports, bills, orders, customers, till, items and stock, raw materials, purchases, timber, production, BOM, machines and tools, attendance, payroll, leave, team, the finance ledger, letters, restorations, website stats and notifications.
+`app/assistant/tools.py` is the whole list: 80 lookups, each pointing at one existing GET route, covering what the desktop screens show: dashboard, reports, bills, orders, customers, till, items and stock, raw materials, purchases, timber, production, BOM, machines and tools, attendance, payroll, leave, team, the finance ledger, letters, restorations, website stats and notifications.
 
 `GET /assistant/capabilities` returns the list cut to the caller's role, each with a sample question. The app can show it as "What can I ask?", and it is also how you check a role: log in as it and read the list.
 
 | Role (default) | Can ask about |
 |---|---|
-| owner | everything (all 76 lookups) |
+| owner | everything (all 80 lookups) |
 | manager | 73: everything except the balance sheet and restorations |
 | sales | 41: bills, orders, customers, invoices, till, purchases, stock (no cost), everyone's attendance, the staff list, plus the personal ones below |
 | achari | 29: production jobs, BOM, items (no cost), timber, tools, plus the personal ones |
