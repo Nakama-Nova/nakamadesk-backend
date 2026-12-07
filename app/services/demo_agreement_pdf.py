@@ -1,7 +1,6 @@
 """The agreement as an A4 PDF on the letterhead, with both signature blocks."""
 
 import io
-from types import SimpleNamespace
 
 from reportlab.lib.colors import Color
 from reportlab.lib.pagesizes import A4
@@ -104,12 +103,9 @@ def render(row, payload: dict, store=None) -> bytes:
         row.status
     )
     base = _page(
-        SimpleNamespace(
-            payload=payload,
-            status="issued",
-            number=row.number,
-            foot="Both parties sign or initial every page.",
-        )
+        payload["letterhead"],
+        row.number,
+        foot="Both parties sign or initial every page.",
     )
 
     def page(canvas, doc):

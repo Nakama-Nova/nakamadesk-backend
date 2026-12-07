@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 from app.core import security
 from app.core.config import settings
 from app.models.newsletter_subscriber import NewsletterSubscriber
-from app.services import brevo_client
+from app.services import brand, brevo_client
 from app.services.brevo_client import BrevoError
 
 logger = logging.getLogger(__name__)
@@ -177,9 +177,7 @@ def _confirmation_email(sub: NewsletterSubscriber) -> tuple:
         f"Warmly,\n{STORE_NAME}\n\n"
         f"Changed your mind? You can opt out any time: {leave}\n"
     )
-    page = (
-        '<div style="font-family:Georgia,serif;font-size:16px;line-height:1.6;'
-        'color:#2b2118;max-width:520px">'
+    inner = (
         "<p>Hello,</p>"
         f"<p>Someone, hopefully you, asked for the {STORE_NAME} newsletter to be sent "
         "to this email address. It is a short note now and then about new pieces and "
@@ -192,8 +190,10 @@ def _confirmation_email(sub: NewsletterSubscriber) -> tuple:
         f"<p>Warmly,<br>{STORE_NAME}</p>"
         '<p style="font-size:12px;color:#7a6a5a">Changed your mind? '
         f'<a href="{html.escape(leave)}" style="color:#7a6a5a">Opt out any time</a>.</p>'
-        "</div>"
     )
+    head = brand.letterhead()
+    text = brand.text_email(text, head)
+    page = brand.html_email(inner, head)
     return subject, text, page, confirm
 
 
