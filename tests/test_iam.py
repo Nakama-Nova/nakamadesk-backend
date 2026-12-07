@@ -557,8 +557,19 @@ def test_till_actions_follow_the_role(role, action):
     assert evaluator.decide(stmts(role), action) == (role in POS_TABLE[action])
 
 
+# The task board: everyone who does the shop's work (new, so no old list).
+TASK_TABLE = {"tasks:task:work": EVERYONE - {"accountant"}}
+
+
+@pytest.mark.parametrize("action", TASK_TABLE)
+@pytest.mark.parametrize("role", [r.value for r in UserRole])
+def test_task_actions_follow_the_role(role, action):
+    assert evaluator.decide(stmts(role), action) == (role in TASK_TABLE[action])
+
+
 def test_every_registered_action_is_covered_by_a_parity_table():
     tables = {
+        **TASK_TABLE,
         **POS_TABLE,
         **STATUTORY_TABLE,
         **ACTIVITY_TABLE,
