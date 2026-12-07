@@ -1,0 +1,11 @@
+[Unit]
+Description=Copy NakamaDesk to Google Drive once a day
+
+[Timer]
+# 07:00 server time (UTC) is 12:30 in India, well clear of the night stop. Persistent: a run
+# missed while the server was off happens when it starts again.
+OnCalendar=*-*-* 07:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

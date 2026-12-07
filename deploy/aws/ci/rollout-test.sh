@@ -3,7 +3,8 @@
 #
 # Runs the real AWS rollout end to end, with RDS faked by a plain Postgres and S3 by the `moto` emulator:
 #   release on "RDS" -> rehearse the copy -> real cutover -> data survives a restart in its Docker
-#   volume -> S3 dump and prune -> restore test -> photos are served from S3 and never touch disk.
+#   volume -> S3 dump and prune -> restore test -> photos are served from S3 and never touch disk ->
+#   the encrypted copy outside AWS and its restore.
 # The scripts under test are the production ones; the only test knobs are RDS_SSLMODE and
 # NAKAMA_SKIP_TIMERS, plus a fake `aws secretsmanager`.
 set -euo pipefail
@@ -140,5 +141,31 @@ code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/media/items/ci/pr
 want "$code" 404 "an object outside public/ must not be served"
 want "$(dc exec -T api sh -c 'find /data/media -type f | wc -l' | tr -d '[:space:]')" 0 "files on the server's disk"
 echo "ok: served from S3, private objects stay private, no local files"
+
+step "8. the encrypted copy outside AWS (a folder stands in for Google Drive), and its restore"
+command -v rclone >/dev/null || apt-get install -y -q rclone
+before=$(bash "$D/deploy/aws/drive-backup.sh")
+case "$before" in *"not set up yet"*) ;; *) fail "it must do nothing before the setup: $before";; esac
+printf '[backup]\ntype = crypt\nremote = /tmp/fake-drive\npassword = %s\n' "$(rclone obscure ci-backup-password)" > /tmp/rclone.conf
+aws s3 cp /tmp/rclone.conf s3://nakama-ci/setup/rclone.conf --only-show-errors
+mkdir -p /tmp/seed && echo old > /tmp/seed/nakama-20200101T000000Z.dump && touch -d 2020-01-01 /tmp/seed/nakama-20200101T000000Z.dump
+rclone --config /tmp/rclone.conf copy /tmp/seed backup:db
+bash "$D/deploy/aws/drive-backup.sh"
+rcl() { rclone --config /opt/nakama/rclone.conf "$@"; }
+aws s3 ls s3://nakama-ci/setup/rclone.conf >/dev/null 2>&1 && fail "the sign-in was left in the bucket"
+want "$(stat -c %a /opt/nakama/rclone.conf)" 600 "the sign-in is readable by root only"
+want "$(rcl lsf backup:db | grep -c 'dump$')" 1 "dumps (today's is there, the 2020 one is gone)"
+rcl lsf backup:files/public/items/ci > /tmp/files.txt
+grep -qx p.jpg /tmp/files.txt || fail "the photo was not copied"
+rcl lsf -R --files-only backup:files > /tmp/files.txt
+grep -qE '^(db|setup)/' /tmp/files.txt && fail "dumps or the sign-in were copied as files"
+rcl cat "backup:settings/$(rcl lsf backup:settings | tail -n 1)" > /tmp/settings.tar.gz
+tar tzf /tmp/settings.tar.gz > /tmp/files.txt
+grep -qx app.env /tmp/files.txt || fail "the settings were not copied"
+find /tmp/fake-drive -type f > /tmp/files.txt
+grep -qE '(dump|jpg|tar\.gz)$' /tmp/files.txt && fail "file names are not encrypted"
+bash "$D/deploy/aws/db-restore-test.sh" drive | tee /tmp/restore-drive.log
+grep -q "OK: restored cleanly" /tmp/restore-drive.log || fail "the Drive copy did not restore"
+echo "ok: encrypted, complete, pruned, and it restores"
 
 step "ALL GOOD"

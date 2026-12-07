@@ -1,0 +1,9 @@
+[Unit]
+Description=Copy the NakamaDesk database, files and settings to Google Drive
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nakama-drive-backup
+TimeoutStartSec=3600
