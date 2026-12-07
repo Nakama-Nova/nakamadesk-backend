@@ -5,14 +5,16 @@ from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.deps import get_db
 from app.iam.service import Access, require_place
+from app.models.plant_unit import PlantUnit
 from app.models.timber import TimberGrade, TimberLot, TimberMovement, TimberSpecies
+from app.models.user import User
 from app.schemas.timber import (
     AdjustIn,
     ConvertIn,
@@ -30,7 +32,10 @@ from app.schemas.timber import (
     SummaryRow,
     TakeIn,
 )
+from app.services import demo_agreement_service, letter_service, report_pdf, timber_pdf
 from app.services import timber_service as svc
+from app.services.labour_service import today
+from app.services.object_store import S3Store, get_store_or_none
 from app.services.profit_service import india_today
 
 router = APIRouter(prefix="/timber", tags=["Timber depot"])
@@ -254,6 +259,107 @@ def _lot(db: Session, acc: Access, lot_id: UUID, lock: bool = False) -> TimberLo
     lot = svc.get_lot(db, lot_id, lock)
     acc.check(lot.place_id)
     return lot
+
+
+def _names(db: Session) -> dict:
+    """Names for the ids a printout shows (there are few species, grades and places)."""
+    users = {u.id: u.full_name or u.username for u in db.query(User).all()}
+    return {
+        "species": {x.id: x.name for x in db.query(TimberSpecies).all()},
+        "grades": {x.id: x.name for x in db.query(TimberGrade).all()},
+        "places": {x.id: x.name for x in db.query(PlantUnit).all()},
+        "users": users,
+    }
+
+
+def _pdf(content: bytes, name: str) -> Response:
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{name}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/lots.pdf")
+def lots_pdf(
+    place_id: Optional[UUID] = None,
+    species_id: Optional[UUID] = None,
+    status: Optional[str] = Query(
+        "in_stock", pattern="^(in_stock|used_up|written_off|all)$"
+    ),
+    seasoning: Optional[str] = Query(None, pattern="^(green|air_dried|kiln_dried)$"),
+    q: Optional[str] = Query(None, max_length=40),
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """The stock list to print, with the same filters as the lot list and no page limit."""
+    query = acc.narrow(db.query(TimberLot), TimberLot.place_id)
+    if place_id:
+        query = query.filter(TimberLot.place_id == place_id)
+    if species_id:
+        query = query.filter(TimberLot.species_id == species_id)
+    if status and status != "all":
+        query = query.filter(TimberLot.status == status)
+    if seasoning:
+        query = query.filter(TimberLot.seasoning == seasoning)
+    if q:
+        query = query.filter(TimberLot.lot_code.ilike(f"%{q.strip()}%"))
+    lots = (
+        query.order_by(TimberLot.received_on, TimberLot.lot_code)
+        .limit(report_pdf.MAX_ROWS)
+        .all()
+    )
+    names = _names(db)
+    shown = [
+        f"status {status.replace('_', ' ')}" if status else "",
+        f"species {names['species'].get(species_id)}" if species_id else "",
+        f"yard {names['places'].get(place_id)}" if place_id else "",
+        f"{seasoning.replace('_', ' ')}" if seasoning else "",
+        f'lot code has "{q.strip()}"' if q and q.strip() else "",
+    ]
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = timber_pdf.stock(
+        lots,
+        names,
+        ", ".join(x for x in shown if x),
+        letter_service.get_profile(db),
+        who,
+        picture,
+        today(),
+    )
+    return _pdf(pdf, "timber-stock.pdf")
+
+
+@router.get("/lots/{lot_id}/ledger.pdf")
+def ledger_pdf(
+    lot_id: UUID,
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """One lot's ledger to print, ending with the signature lines."""
+    lot = _lot(db, acc, lot_id)
+    moves = (
+        db.query(TimberMovement)
+        .filter(TimberMovement.lot_id == lot.id)
+        .order_by(TimberMovement.created_at)
+        .all()
+    )
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = timber_pdf.ledger(
+        lot,
+        moves,
+        _names(db),
+        letter_service.get_profile(db),
+        who,
+        picture,
+        today(),
+    )
+    return _pdf(pdf, f"{lot.lot_code}-ledger.pdf")
 
 
 @router.get("/lots/{lot_id}", response_model=LotOut)

@@ -594,7 +594,7 @@ def _page(letter):
         canvas.setFont("Helvetica", 7.5)
         note = head.get("footer_note") or ""
         canvas.drawString(18 * mm, 13.5 * mm, note[:120])
-        canvas.drawString(18 * mm, 9.5 * mm, "System generated document, no signature required unless a signature line is shown.")  # fmt: skip
+        canvas.drawString(18 * mm, 9.5 * mm, getattr(letter, "foot", "System generated document, no signature required unless a signature line is shown."))  # fmt: skip
         canvas.drawRightString(width - 18 * mm, 13.5 * mm, letter.number)
         canvas.drawRightString(width - 18 * mm, 9.5 * mm, f"Page {doc.page}")
         if voided:
