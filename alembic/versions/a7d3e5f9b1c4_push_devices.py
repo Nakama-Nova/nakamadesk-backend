@@ -1,7 +1,7 @@
 """Phones that can be woken by a push message
 
 Revision ID: a7d3e5f9b1c4
-Revises: f6c2e4a8b0d3
+Revises: d8f2b6a4c9e1
 Create Date: 2026-12-07 20:00:00.000000
 """
 
@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "a7d3e5f9b1c4"
-down_revision: Union[str, Sequence[str], None] = "f6c2e4a8b0d3"
+down_revision: Union[str, Sequence[str], None] = "d8f2b6a4c9e1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
