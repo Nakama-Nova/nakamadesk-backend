@@ -121,6 +121,7 @@ from app.models.timber import (  # noqa: F401
     TimberGrade,
     TimberLot,
     TimberMovement,
+    TimberPrice,
     TimberSpecies,
 )
 from app.models.tool import Tool, ToolIssue  # noqa: F401

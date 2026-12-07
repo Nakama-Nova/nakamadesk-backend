@@ -36,10 +36,15 @@ logs taken, split by volume, and do not count as bought again in profit reports;
 demolition logs stay in the demolition business. There is no undo: correct a mistake by stock count
 or write-off. Migration `f6c2e4a8b0d3`.
 
+**Price list.** `GET/PUT/DELETE /timber/prices` keeps a rate before GST per species, grade, kind
+(log or sawn) and unit; a rate with no grade covers every grade that has none of its own. Changing
+needs `timber:master:write`; `GET /timber/prices.pdf` prints it. `GET /sales/timber-lots` sends each
+lot's rates, so the counter can fill them in. Migration `a7d3f5b9c1e4`.
+
 **Not done yet**
 - Lots do not yet move the raw-material totals or the BOM issue to production; an issue is a
   ledger entry with the job named in the note.
-- A timber price list, e-way bills, valuation into the ledger, and the desktop depot screen
+- E-way bills, valuation into the ledger, and the desktop depot screen
   (which would also be where sawing is entered).
 - The permit is a number and an expiry date; the depot's statutory in/out register for the forest
   office is a report still to build, and its format depends on the state.

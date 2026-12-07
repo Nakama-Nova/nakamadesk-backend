@@ -1,6 +1,7 @@
 """Timber depot: species and grades, lots in the yard, and what happens to them.
 Every lot route is place-aware: a depot manager sees and works only their own yard."""
 
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
@@ -13,7 +14,13 @@ from sqlalchemy.orm import Session
 from app.db.deps import get_db
 from app.iam.service import Access, require_place
 from app.models.plant_unit import PlantUnit
-from app.models.timber import TimberGrade, TimberLot, TimberMovement, TimberSpecies
+from app.models.timber import (
+    TimberGrade,
+    TimberLot,
+    TimberMovement,
+    TimberPrice,
+    TimberSpecies,
+)
 from app.models.user import User
 from app.schemas.timber import (
     AdjustIn,
@@ -26,6 +33,8 @@ from app.schemas.timber import (
     MeasureOut,
     MoveIn,
     MovementOut,
+    PriceIn,
+    PriceOut,
     SeasoningIn,
     SpeciesIn,
     SpeciesOut,
@@ -150,6 +159,103 @@ def edit_grade(
     for k, v in body.model_dump().items():
         setattr(row, k, v)
     return _save(db, row)
+
+
+# ---------------------------------------------------------------- price list
+def _prices(db: Session) -> List[PriceOut]:
+    rows = (
+        db.query(TimberPrice, TimberSpecies.name, TimberGrade.name)
+        .join(TimberSpecies, TimberSpecies.id == TimberPrice.species_id)
+        .outerjoin(TimberGrade, TimberGrade.id == TimberPrice.grade_id)
+        .order_by(
+            TimberSpecies.name,
+            TimberPrice.form,
+            TimberGrade.sort_order.nulls_first(),
+            TimberGrade.name,
+            TimberPrice.unit,
+        )
+        .all()
+    )
+    return [_price(p, species, grade) for p, species, grade in rows]
+
+
+def _price(p: TimberPrice, species: str, grade: Optional[str]) -> PriceOut:
+    return PriceOut(
+        id=p.id,
+        species_id=p.species_id,
+        grade_id=p.grade_id,
+        form=p.form,
+        unit=p.unit,
+        rate=p.rate,
+        species=species,
+        grade=grade,
+    )
+
+
+@router.get("/prices", response_model=List[PriceOut])
+def list_prices(
+    acc: Access = Depends(require_place(READ)), db: Session = Depends(get_db)
+):
+    return _prices(db)
+
+
+@router.put("/prices", response_model=PriceOut)
+def set_price(
+    body: PriceIn,
+    acc: Access = Depends(require_place(MASTER)),
+    db: Session = Depends(get_db),
+):
+    """Add a rate, or change the one for the same species, grade, kind and unit."""
+    acc.check(None)
+    species = db.get(TimberSpecies, body.species_id)
+    grade = db.get(TimberGrade, body.grade_id) if body.grade_id else None
+    if not species or (body.grade_id and not grade):
+        raise HTTPException(
+            status_code=422, detail="That species or grade does not exist"
+        )
+    row = (
+        db.query(TimberPrice)
+        .filter_by(
+            species_id=body.species_id,
+            grade_id=body.grade_id,
+            form=body.form,
+            unit=body.unit,
+        )
+        .first()
+    ) or TimberPrice(**body.model_dump(exclude={"rate"}))
+    row.rate = body.rate
+    row.updated_by = acc.user.id
+    row.updated_at = datetime.now(timezone.utc)
+    row = _save(db, row)
+    return _price(row, species.name, grade.name if grade else None)
+
+
+@router.delete("/prices/{price_id}", status_code=204)
+def remove_price(
+    price_id: UUID,
+    acc: Access = Depends(require_place(MASTER)),
+    db: Session = Depends(get_db),
+):
+    acc.check(None)
+    row = db.get(TimberPrice, price_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Rate not found")
+    db.delete(row)
+    db.commit()
+
+
+@router.get("/prices.pdf")
+def prices_pdf(
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """The price list to print or hand to a customer."""
+    who, picture = demo_agreement_service.printer(db, acc.user, store)
+    pdf = timber_pdf.prices(
+        _prices(db), letter_service.get_profile(db), who, picture, today()
+    )
+    return _pdf(pdf, "timber-price-list.pdf")
 
 
 # ---------------------------------------------------------------- lots
