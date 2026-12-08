@@ -117,3 +117,11 @@ The yard's licence number: `GET` / `PUT /timber/yards/{place_id}/licence` with
 
 This is one common layout, not any state's printed form. Transit permits are not generated; the
 permit number kept on each lot is shown.
+
+## Designs on production jobs
+
+- `GET /production/jobs/{id}/designs` lists the designs of the product the job makes: those linked
+  to the product and those placed on its parts in the Lab, with where each is carved. A one-off
+  piece has none.
+- `GET /production/jobs/{id}/designs/{design_id}/image` serves the picture of one of those only.
+  Anyone who may see jobs may see these; the rest of the library stays owner and artisan only.
