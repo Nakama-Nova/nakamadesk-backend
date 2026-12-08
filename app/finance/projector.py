@@ -85,7 +85,17 @@ OTHER_COSTS, UNSORTED = "5400", "5900"
 AGAIN = "#"  # marks the fingerprint of a version posted once more
 LOCK_KEY = 7420011  # keeps two runs from posting the same record at once
 
-BANK_METHODS = {"upi", "card", "bank", "cheque", "online", "netbanking", "neft", "imps"}
+BANK_METHODS = {
+    "upi",
+    "card",
+    "bank",
+    "cheque",
+    "online",
+    "netbanking",
+    "neft",
+    "imps",
+    "razorpay",
+}
 
 
 @dataclass

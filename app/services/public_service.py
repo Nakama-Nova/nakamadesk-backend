@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import or_
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
 from app.models.category import Category
@@ -315,6 +315,10 @@ def enquiry(
 
 
 def order_for_phone(uow: AbstractUnitOfWork, order_number: str, phone: str) -> Order:
+    return find_order(uow.session, order_number, phone)
+
+
+def find_order(db: Session, order_number: str, phone: str) -> Order:
     """404 for an unknown number AND for a wrong phone, so numbers can't be probed."""
     not_found = HTTPException(status_code=404, detail="Order not found")
     try:
@@ -322,7 +326,7 @@ def order_for_phone(uow: AbstractUnitOfWork, order_number: str, phone: str) -> O
     except HTTPException:
         raise not_found from None
     order = (
-        uow.session.query(Order)
+        db.query(Order)
         .options(joinedload(Order.items), joinedload(Order.customer))
         .filter(Order.order_number == order_number.strip().upper())
         .first()

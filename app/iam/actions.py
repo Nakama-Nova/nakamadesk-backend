@@ -115,6 +115,7 @@ ACTIONS = {
     "letters:experience_letter:issue": "Issue and see experience and relieving letters",
     "people:user:id_card": "Make a staff ID card",
     "letters:profile:write": "Edit the business profile on letters",
+    "sales:online_payments:manage": "Set up and switch on online payments",
     "letters:letter:void": "Void an issued letter",
     "letters:letter:delete": "Delete a letter",
     "budgets:budget:read": "See budgets and warnings",

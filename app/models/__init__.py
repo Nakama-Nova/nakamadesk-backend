@@ -75,6 +75,7 @@ from app.models.office import (  # noqa: E402,F401
     OwnerMail,
     StaffDetails,
 )
+from app.models.online_payment import OnlinePayment, PaymentGateway  # noqa: F401
 from app.models.order import Order  # noqa: F401
 from app.models.order_email_log import OrderEmailLog  # noqa: F401
 from app.models.order_item import OrderItem  # noqa: F401

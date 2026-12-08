@@ -27,7 +27,10 @@ from app.schemas.public import (
     NewsletterStatus,
     NewsletterSubscribe,
     NewsletterToken,
+    PayConfirm,
     PaymentInfo,
+    PayStart,
+    PayStarted,
     PublicAnnouncement,
     PublicBanner,
     PublicComment,
@@ -40,6 +43,7 @@ from app.services import (
     journal_service,
     newsletter_service,
     public_service,
+    razorpay_service,
     site_service,
 )
 
@@ -130,7 +134,62 @@ def track_order(
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     """Order status. Needs the order number AND the phone it was placed with."""
-    return public_service.track(uow, order_number, phone)
+    order = public_service.order_for_phone(uow, order_number, phone)
+    return razorpay_service.show(uow.session, order)
+
+
+@router.post(
+    "/orders/{order_number}/pay",
+    response_model=PayStarted,
+    dependencies=[Depends(public_rate_limit("pay"))],
+)
+def start_payment(order_number: str, body: PayStart, db: Session = Depends(get_db)):
+    """Open a Razorpay payment for a confirmed order: part of it or all that is due."""
+    return razorpay_service.start(db, order_number, body.phone, body.amount)
+
+
+@router.post(
+    "/orders/{order_number}/pay/confirm",
+    response_model=PublicOrder,
+    dependencies=[Depends(public_rate_limit("pay"))],
+)
+def confirm_payment(
+    order_number: str,
+    body: PayConfirm,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Check the payment with Razorpay and put it on the order."""
+    return razorpay_service.confirm(
+        db,
+        order_number,
+        body.phone,
+        body.gateway_order_id,
+        body.payment_id,
+        body.signature,
+        background,
+    )
+
+
+async def _raw_body(request: Request) -> bytes:
+    return await request.body()
+
+
+@router.post(
+    "/razorpay/webhook",
+    dependencies=[Depends(public_rate_limit("razorpay", per_minute=120))],
+)
+def razorpay_webhook(
+    request: Request,
+    background: BackgroundTasks,
+    raw: bytes = Depends(_raw_body),
+    db: Session = Depends(get_db),
+):
+    """Called by Razorpay. Signed with the webhook secret; anything else is refused."""
+    razorpay_service.webhook(
+        db, raw, request.headers.get("x-razorpay-signature", ""), background
+    )
+    return {"ok": True}
 
 
 @router.get("/announcement", response_model=Optional[PublicAnnouncement])

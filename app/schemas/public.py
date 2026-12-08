@@ -81,6 +81,7 @@ class PublicOrder(BaseModel):
     # for the shopper to type (the advance is agreed by phone). Empty when no UPI id
     # is set up.
     upi_link: Optional[str] = None
+    online_payment: bool = False  # the order can be paid here, by Razorpay now
     items: List[PublicOrderLine]
 
 
@@ -191,3 +192,27 @@ class HitIn(BaseModel):
 
 class HitOut(BaseModel):
     ok: bool = True
+
+
+class PayStart(BaseModel):
+    phone: str = Field(max_length=20)
+    # rupees; empty = everything still due
+    amount: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2
+    )
+
+
+class PayStarted(BaseModel):
+    """What the website needs to open Razorpay's payment window. Nothing secret."""
+
+    key_id: str
+    gateway_order_id: str
+    amount_paise: int
+    order_number: str
+
+
+class PayConfirm(BaseModel):
+    phone: str = Field(max_length=20)
+    gateway_order_id: str = Field(max_length=64)
+    payment_id: str = Field(max_length=64, pattern=r"^pay_[A-Za-z0-9]+$")
+    signature: str = Field(max_length=128, pattern=r"^[0-9a-f]+$")
