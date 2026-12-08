@@ -154,3 +154,40 @@ def test_a_job_for_a_product_says_which(client_as, db):
     job = c.post("/production/jobs", json={"item_id": item["id"]}).json()
     assert job["item_name"] == sku
     assert c.get(f"/production/jobs/{job['id']}").json()["item_name"] == sku
+
+
+def test_a_product_with_no_bom_can_start(client_as, db):
+    c, _ = client_as("owner")
+    item = c.post(
+        "/items",
+        json={"name": f"Mandapam {uuid4().hex[:6]}", "selling_price": "1000"},
+    )
+    assert item.status_code in (200, 201), item.text
+    r = c.post("/production/jobs", json={"item_id": item.json()["id"]})
+    assert r.status_code == 201, r.text
+    r = c.patch(f"/production/jobs/{r.json()['id']}/start")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "in_progress"
+
+
+def test_a_lot_cost_entered_later_shows_on_the_job(client_as, db):
+    c, _ = client_as("owner")
+    yard, lot = make_lot(c, db)
+    url = f"/timber/lots/{lot['id']}/cost"
+    assert c.put(url, json={"cost_total": None}).status_code == 200
+    job = make_job(c)
+    issue(c, lot, lot["pieces"], job_id=job["id"])  # used up: still editable
+    assert wood(c, job)["without_cost"] == 1
+
+    r = c.put(url, json={"cost_total": "5000"})
+    assert r.status_code == 200, r.text
+    got = wood(c, job)
+    assert D(got["cost"]) == D("5000") and got["without_cost"] == 0
+
+    assert c.put(url, json={"cost_total": "-1"}).status_code == 422
+    assert c.put(url, json={}).status_code == 422
+    assert c.put(url, json={"cost_total": None}).status_code == 200  # taken off
+    assert wood(c, job)["without_cost"] == 1
+
+    worker, _ = client_as("worker")
+    assert worker.put(url, json={"cost_total": "1"}).status_code == 403

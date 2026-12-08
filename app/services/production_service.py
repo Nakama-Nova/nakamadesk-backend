@@ -74,7 +74,7 @@ def start_job(
 
     Workflow:
       1. Validate job exists and is in 'pending' state.
-      2. Fetch BOM entries for the job's item.
+      2. Fetch BOM entries for the job's item; none means nothing is consumed.
       3. For each BOM entry, call consume_raw_material() — which
          deducts stock and logs an inventory_movement (raw_consumed).
       4. Create a ProductionMaterialAllocation record per material.
@@ -94,7 +94,6 @@ def start_job(
         HTTPException 404: If job not found.
         HTTPException 400: If job is not in 'pending' state.
         HTTPException 400: If any raw material has insufficient stock.
-        HTTPException 400: If job's item has no BOM and item_id is set.
     """
     with uow:
         job = (
@@ -119,15 +118,6 @@ def start_job(
                 .filter(BillOfMaterials.item_id == job.item_id)
                 .all()
             )
-
-            if not bom_entries:
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        f"No BOM found for item {job.item_id}. "
-                        "Add materials to the BOM before starting production."
-                    ),
-                )
 
             for entry in bom_entries:
                 # Calculate total quantity including wastage
