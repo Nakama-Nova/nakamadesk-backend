@@ -55,12 +55,20 @@ else the buyer's GSTIN, else the shop's). Another state than the shop's GSTIN pu
 unchanged. `GET /sales/tax-state` gives the counter the shop's state. Migration `c9e5b7d1f3a6`.
 
 **Not done yet**
-- Lots do not yet move the raw-material totals or the BOM issue to production; an issue is a
-  ledger entry with the job named in the note.
+- Lots do not move the raw-material totals or the BOM. Timber for a job is issued from its lot
+  (below).
 - Valuation into the ledger
   (which would also be where sawing is entered).
-- The permit is a number and an expiry date; the depot's statutory in/out register for the forest
-  office is a report still to build, and its format depends on the state.
+- The permit is a number and an expiry date. The forest register (below) is a common layout.
+
+## Timber for production jobs
+
+- `POST /timber/lots/{id}/issue` takes `job_id` (a pending or in-progress job), a `note`, or both.
+  `GET /timber/open-jobs` lists the jobs to choose from.
+- `POST /timber/lots/{id}/return-from-job` `{"job_id", "pieces"}` brings unused pieces back.
+- `GET /production/jobs/{id}/timber`: lots, pieces, cft and cost. Cost is the lot's own cost for
+  that volume, shown only with `timber:lot:read`; lots with no cost entered are counted in
+  `without_cost`. An offcut lot carries no cost.
 
 ## Timber on the counter bill
 

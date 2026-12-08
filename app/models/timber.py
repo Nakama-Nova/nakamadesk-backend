@@ -134,7 +134,7 @@ class TimberMovement(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('receive', 'move', 'issue', 'adjust', 'write_off', 'seasoning', "
-            "'sale', 'sale_return')",
+            "'sale', 'sale_return', 'job_return')",
             name="ck_timber_movements_kind",
         ),
     )
@@ -152,6 +152,13 @@ class TimberMovement(Base):
         UUID(as_uuid=True), ForeignKey("plant_units.id"), nullable=True
     )
     note = Column(String, nullable=True)
+    # the production job this wood was issued to, or came back from
+    job_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("production_jobs.id"),
+        nullable=True,
+        index=True,
+    )
     created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
 
