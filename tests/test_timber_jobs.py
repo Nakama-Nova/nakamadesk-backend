@@ -1,7 +1,7 @@
 """Yard timber issued to a production job: the job shows the wood and what it cost."""
 
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.models.timber import TimberLot, _today
 from app.services import timber_jobs, timber_register
@@ -142,3 +142,15 @@ def test_cost_is_left_out_for_those_who_may_not_see_the_yard(client_as, db):
     assert got["lots"][0]["cost"] is None
     c, _ = client_as("sales")  # no production jobs at all
     assert c.get(f"/production/jobs/{job['id']}/timber").status_code == 403
+
+
+def test_a_job_for_a_product_says_which(client_as, db):
+    c, _ = client_as("owner")
+    sku = f"MANDIR-{uuid4().hex[:6]}"
+    item = c.post(
+        "/items/",
+        json={"sku": sku, "name": sku, "selling_price": 5000, "current_stock": 0},
+    ).json()
+    job = c.post("/production/jobs", json={"item_id": item["id"]}).json()
+    assert job["item_name"] == sku
+    assert c.get(f"/production/jobs/{job['id']}").json()["item_name"] == sku
