@@ -14,7 +14,7 @@ RBAC design:
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from app.db.deps import get_uow
@@ -22,14 +22,17 @@ from app.iam.service import allowed, require
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.cancel import CancelRequest
+from app.models.design import Design
 from app.schemas.production import (
+    JobDesignOut,
     ProductionJobCreate,
     ProductionJobResponse,
     WorkerAssignmentCreate,
     WorkerAssignmentResponse,
 )
 from app.schemas.timber import JobTimberOut
-from app.services import production_service, timber_jobs
+from app.services import design_service, job_designs, production_service, timber_jobs
+from app.services.object_store import S3Store, get_store_or_none
 
 router = APIRouter(prefix="/production", tags=["Production"])
 
@@ -147,6 +150,40 @@ def get_job_timber(
         raise HTTPException(status_code=404, detail="Production job not found")
     may_cost = allowed(uow.session, current_user, "timber:lot:read")
     return timber_jobs.used(uow.session, job_id, may_cost)
+
+
+def _job_designs(uow: AbstractUnitOfWork, job_id: UUID) -> List[dict]:
+    job = production_service.get_job(uow, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Production job not found")
+    return job_designs.of_item(uow.session, job.item_id)
+
+
+@router.get("/jobs/{job_id}/designs", response_model=List[JobDesignOut])
+def get_job_designs(
+    job_id: UUID,
+    current_user: User = Depends(require("production:job:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """The designs of the product this job makes, and where each is carved on it."""
+    return _job_designs(uow, job_id)
+
+
+@router.get("/jobs/{job_id}/designs/{design_id}/image")
+def get_job_design_image(
+    job_id: UUID,
+    design_id: UUID,
+    current_user: User = Depends(require("production:job:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+) -> Response:
+    """
+    The picture of one of this job's designs. The rest of the design library stays
+    owner and artisan only.
+    """
+    mine = any(d["id"] == design_id for d in _job_designs(uow, job_id))
+    design = uow.session.get(Design, design_id) if mine else None
+    return design_service.image_response(design, store)
 
 
 @router.post(

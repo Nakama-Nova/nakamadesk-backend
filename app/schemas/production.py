@@ -77,6 +77,18 @@ class ProductionJobStatusUpdate(BaseModel):
     notes: Optional[str] = None
 
 
+class JobDesignOut(BaseModel):
+    """A design of the product a job makes."""
+
+    id: UUID
+    sku: str
+    name: str
+    description: Optional[str] = None
+    status: str
+    has_image: bool
+    carved: List[str]  # where on the piece; empty if only linked to the product
+
+
 class ProductionJobResponse(BaseModel):
     """
     Data Transfer Object for a production job, including its worker
