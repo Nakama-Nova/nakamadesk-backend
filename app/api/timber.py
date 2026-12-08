@@ -26,6 +26,7 @@ from app.schemas.timber import (
     AdjustIn,
     ConvertIn,
     ConvertOut,
+    CostIn,
     GradeIn,
     GradeOut,
     IssueIn,
@@ -46,6 +47,7 @@ from app.schemas.timber import (
     TakeIn,
 )
 from app.services import (
+    audit,
     demo_agreement_service,
     letter_service,
     report_pdf,
@@ -544,6 +546,31 @@ def get_lot(
     db: Session = Depends(get_db),
 ):
     return _out(db, _lot(db, acc, lot_id), True)
+
+
+@router.put("/lots/{lot_id}/cost", response_model=LotOut)
+def set_cost(
+    lot_id: UUID,
+    body: CostIn,
+    acc: Access = Depends(require_place(RECEIVE)),
+    db: Session = Depends(get_db),
+):
+    """Enter or correct what a lot cost, also after its wood is used. Job costs and profit
+    work from this figure, so they follow it."""
+    lot = _lot(db, acc, lot_id, True)
+    audit.record(
+        db,
+        acc.user.id,
+        "timber_lots",
+        lot.id,
+        "UPDATE",
+        old={"cost_total": lot.cost_total},
+        new={"cost_total": body.cost_total},
+    )
+    lot.cost_total = body.cost_total
+    db.commit()
+    db.refresh(lot)
+    return _out(db, lot, True)
 
 
 @router.post("/lots/{lot_id}/move", response_model=LotOut)

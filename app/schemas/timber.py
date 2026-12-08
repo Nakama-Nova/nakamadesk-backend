@@ -149,6 +149,12 @@ class LotOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class CostIn(BaseModel):
+    """What the whole lot cost; null takes the figure off."""
+
+    cost_total: Optional[Decimal] = Field(ge=0, max_digits=14, decimal_places=2)
+
+
 class MoveIn(BaseModel):
     place_id: UUID
     bay: Optional[str] = Field(default=None, max_length=60)
