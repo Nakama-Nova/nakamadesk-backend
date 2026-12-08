@@ -19,10 +19,10 @@ from pydantic import BaseModel, Field
 
 from app.db.deps import get_uow
 from app.iam.service import allowed, require
+from app.models.design import Design
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.cancel import CancelRequest
-from app.models.design import Design
 from app.schemas.production import (
     JobDesignOut,
     ProductionJobCreate,

@@ -1,5 +1,7 @@
 """A production job shows the designs of the product it makes, and where each is carved."""
 
+# ruff: noqa: F811 -- the imported names are pytest fixtures
+
 from tests.test_lab_carvings import (  # noqa: F401
     cabinet,
     carving,
@@ -18,7 +20,9 @@ def job_for(client, people, **what):
 
 
 def designs_of(client, people, job, role="achari"):
-    return client.get(f"/production/jobs/{job['id']}/designs", headers=people[role]["h"])
+    return client.get(
+        f"/production/jobs/{job['id']}/designs", headers=people[role]["h"]
+    )
 
 
 def picture(client, people, job, design, role="achari"):
