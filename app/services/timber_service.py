@@ -27,6 +27,7 @@ MOVEMENT_KINDS = (
     "seasoning",
     "sale",
     "sale_return",
+    "job_return",
 )
 
 
@@ -86,9 +87,19 @@ def get_lot(db: Session, lot_id: UUID, lock: bool = False) -> TimberLot:
     return lot
 
 
-def _move(
-    db, lot, kind, user_id, pieces=0, cft=Decimal("0"), frm=None, to=None, note=None
+def record(
+    db,
+    lot,
+    kind,
+    user_id,
+    pieces=0,
+    cft=Decimal("0"),
+    frm=None,
+    to=None,
+    note=None,
+    job_id=None,
 ):
+    """One line in the lot's ledger. The caller commits."""
     db.add(
         TimberMovement(
             lot_id=lot.id,
@@ -98,6 +109,7 @@ def _move(
             from_place_id=frm,
             to_place_id=to,
             note=note,
+            job_id=job_id,
             created_by=user_id,
         )
     )
@@ -128,7 +140,7 @@ def receive(
     )
     db.add(lot)
     db.flush()
-    _move(
+    record(
         db,
         lot,
         "receive",
@@ -157,7 +169,7 @@ def move(
     _guard_open(lot)
     frm = lot.place_id
     lot.place_id, lot.bay = place_id, bay
-    _move(db, lot, "move", user_id, frm=frm, to=place_id, note=note)
+    record(db, lot, "move", user_id, frm=frm, to=place_id, note=note)
     db.commit()
     db.refresh(lot)
     return lot
@@ -178,6 +190,7 @@ def take(
     kind: str,
     note: str,
     commit: bool = True,
+    job_id=None,
 ) -> TimberLot:
     """Take pieces out of a lot (issued to production, written off). The cft leaving is the
     pieces' share of what is left; the last piece takes whatever remains, so rounding never
@@ -192,7 +205,17 @@ def take(
     lot.cft = _d(lot.cft) - share
     if lot.pieces == 0:
         lot.status = "written_off" if kind == "write_off" else "used_up"
-    _move(db, lot, kind, user_id, -pieces, -share, frm=lot.place_id, note=note)
+    record(
+        db,
+        lot,
+        kind,
+        user_id,
+        -pieces,
+        -share,
+        frm=lot.place_id,
+        note=note,
+        job_id=job_id,
+    )
     if commit:
         db.commit()
         db.refresh(lot)
@@ -269,7 +292,7 @@ def put_back(db: Session, lot: TimberLot, pieces: int, cft, user_id, note: str) 
     lot.pieces += pieces
     lot.cft = _d(lot.cft) + _d(cft)
     lot.status = "in_stock"
-    _move(db, lot, "sale_return", user_id, pieces, _d(cft), to=lot.place_id, note=note)
+    record(db, lot, "sale_return", user_id, pieces, _d(cft), to=lot.place_id, note=note)
 
 
 def adjust(
@@ -287,7 +310,7 @@ def adjust(
     lot.pieces, lot.cft = counted_pieces, new_cft
     if counted_pieces == 0:
         lot.status = "written_off"
-    _move(db, lot, "adjust", user_id, d_pieces, d_cft, frm=lot.place_id, note=note)
+    record(db, lot, "adjust", user_id, d_pieces, d_cft, frm=lot.place_id, note=note)
     db.commit()
     db.refresh(lot)
     return lot
@@ -296,7 +319,7 @@ def adjust(
 def set_seasoning(db: Session, lot: TimberLot, state: str, on, user_id) -> TimberLot:
     _guard_open(lot)
     lot.seasoning, lot.seasoning_changed_on = state, on
-    _move(db, lot, "seasoning", user_id, note=state)
+    record(db, lot, "seasoning", user_id, note=state)
     db.commit()
     db.refresh(lot)
     return lot

@@ -28,12 +28,15 @@ from app.schemas.timber import (
     ConvertOut,
     GradeIn,
     GradeOut,
+    IssueIn,
+    JobReturnIn,
     LicenceIn,
     LotIn,
     LotOut,
     MeasureOut,
     MoveIn,
     MovementOut,
+    OpenJob,
     PriceIn,
     PriceOut,
     SeasoningIn,
@@ -46,6 +49,7 @@ from app.services import (
     demo_agreement_service,
     letter_service,
     report_pdf,
+    timber_jobs,
     timber_pdf,
     timber_register,
 )
@@ -560,15 +564,35 @@ def move_lot(
 @router.post("/lots/{lot_id}/issue", response_model=LotOut)
 def issue_pieces(
     lot_id: UUID,
-    body: TakeIn,
+    body: IssueIn,
     acc: Access = Depends(require_place(ISSUE)),
     db: Session = Depends(get_db),
 ):
-    """Send pieces to production (say which job in the note)."""
+    """Send pieces to production, for a job (see /timber/open-jobs) or with a note."""
     lot = _lot(db, acc, lot_id, True)
-    return _out(
-        db, svc.take(db, lot, body.pieces, acc.user.id, "issue", body.note), True
-    )
+    lot = timber_jobs.issue(db, lot, body.pieces, acc.user.id, body.job_id, body.note)
+    return _out(db, lot, True)
+
+
+@router.get("/open-jobs", response_model=List[OpenJob])
+def open_jobs(
+    acc: Access = Depends(require_place(ISSUE)), db: Session = Depends(get_db)
+):
+    """Production jobs that can still take wood."""
+    return timber_jobs.open_jobs(db)
+
+
+@router.post("/lots/{lot_id}/return-from-job", response_model=LotOut)
+def return_from_job(
+    lot_id: UUID,
+    body: JobReturnIn,
+    acc: Access = Depends(require_place(ISSUE)),
+    db: Session = Depends(get_db),
+):
+    """Unused pieces come back from a job into the lot."""
+    lot = _lot(db, acc, lot_id, True)
+    lot = timber_jobs.give_back(db, lot, body.job_id, body.pieces, acc.user.id)
+    return _out(db, lot, True)
 
 
 @router.post("/lots/{lot_id}/convert", response_model=ConvertOut, status_code=201)

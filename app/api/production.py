@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.db.deps import get_uow
-from app.iam.service import require
+from app.iam.service import allowed, require
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.cancel import CancelRequest
@@ -28,7 +28,8 @@ from app.schemas.production import (
     WorkerAssignmentCreate,
     WorkerAssignmentResponse,
 )
-from app.services import production_service
+from app.schemas.timber import JobTimberOut
+from app.services import production_service, timber_jobs
 
 router = APIRouter(prefix="/production", tags=["Production"])
 
@@ -133,6 +134,19 @@ def get_production_job(
     if not job:
         raise HTTPException(status_code=404, detail="Production job not found")
     return job
+
+
+@router.get("/jobs/{job_id}/timber", response_model=JobTimberOut)
+def get_job_timber(
+    job_id: UUID,
+    current_user: User = Depends(require("production:job:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """The yard timber in a job. Its cost is shown to those who may see the timber yard."""
+    if not production_service.get_job(uow, job_id):
+        raise HTTPException(status_code=404, detail="Production job not found")
+    may_cost = allowed(uow.session, current_user, "timber:lot:read")
+    return timber_jobs.used(uow.session, job_id, may_cost)
 
 
 @router.post(

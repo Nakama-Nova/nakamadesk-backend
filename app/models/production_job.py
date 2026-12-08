@@ -88,6 +88,10 @@ class ProductionJob(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
 
+    @property
+    def item_name(self):
+        return self.item.name if self.item else None
+
     # Relationships
     order = relationship("Order", back_populates="production_jobs")
     item = relationship("Item", foreign_keys=[item_id])

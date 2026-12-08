@@ -88,6 +88,7 @@ class ProductionJobResponse(BaseModel):
     order_id: Optional[UUID] = None
     item_id: Optional[UUID] = None
     custom_desc: Optional[str] = None
+    item_name: Optional[str] = None  # the catalogue product, when it is one
 
     target_quantity: int
     produced_quantity: Decimal

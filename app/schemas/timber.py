@@ -162,6 +162,48 @@ class TakeIn(BaseModel):
     )  # which job, or why it is written off
 
 
+class IssueIn(BaseModel):
+    """Pieces to production: for a job, or with a note saying what for."""
+
+    pieces: int = Field(gt=0, le=100000)
+    job_id: Optional[UUID] = None
+    note: Optional[str] = Field(default=None, min_length=3, max_length=200)
+
+    @model_validator(mode="after")
+    def says_what_for(self):
+        if not self.job_id and not self.note:
+            raise ValueError("choose the job, or say what the wood is for")
+        return self
+
+
+class JobReturnIn(BaseModel):
+    job_id: UUID
+    pieces: int = Field(gt=0, le=100000)
+
+
+class OpenJob(BaseModel):
+    id: UUID
+    job_number: str
+    what: str
+
+
+class JobTimberRow(BaseModel):
+    lot_id: UUID
+    lot_code: str
+    species: str
+    form: str
+    pieces: int
+    cft: Decimal
+    cost: Optional[Decimal] = None
+
+
+class JobTimberOut(BaseModel):
+    lots: List[JobTimberRow]
+    cft: Decimal
+    cost: Optional[Decimal] = None  # none for those who may not see timber
+    without_cost: int = 0  # lots with no cost entered, left out of the total
+
+
 class SawnIn(BaseModel):
     """One size that came off the saw."""
 
