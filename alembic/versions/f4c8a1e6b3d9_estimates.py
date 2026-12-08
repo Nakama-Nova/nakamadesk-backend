@@ -1,7 +1,7 @@
 """estimates, GST on custom order pieces, and the rights for estimates
 
-Revision ID: e2b7a9c4d6f8
-Revises: d1a6f8c3e5b7
+Revision ID: f4c8a1e6b3d9
+Revises: e2b7a9d4f6c1
 
 Only the manager is granted the new rights (the owner holds *). Safe to run on data:
 existing order pieces get 0% GST, which is how they were billed before.
@@ -15,8 +15,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "e2b7a9c4d6f8"
-down_revision: Union[str, Sequence[str], None] = "d1a6f8c3e5b7"
+revision: str = "f4c8a1e6b3d9"
+down_revision: Union[str, Sequence[str], None] = "e2b7a9d4f6c1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
