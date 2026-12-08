@@ -250,6 +250,8 @@ def build_sale(
     new_sale.sub_total = sub_total
     new_sale.tax_total = tax_total
     new_sale.total_amount = sub_total + tax_total - discount
+    if discount:  # GST is on what is really paid
+        gst.discount_lines(new_sale, sale_items, q(new_sale.total_amount))
     _first_payments(new_sale, sale_data, current_user_id)
 
     # 5. Attach items and persist

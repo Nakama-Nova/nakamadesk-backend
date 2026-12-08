@@ -10,7 +10,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.models.customer import Customer
@@ -87,7 +87,10 @@ def product_earnings(db: Session, start: Optional[date], end: Optional[date], li
         .group_by(SaleItem.sale_id)
         .subquery()
     )
-    discount_share = func.coalesce(Sale.discount, 0) / func.nullif(totals.c.total, 0)
+    discount_share = case(
+        (SaleItem.discount.isnot(None), 0),  # already off this line
+        else_=func.coalesce(Sale.discount, 0) / func.nullif(totals.c.total, 0),
+    )
     # a bill line before tax, with its share of the bill's discount taken off
     net = (
         func.coalesce(SaleItem.total_price, 0)

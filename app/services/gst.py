@@ -1,7 +1,7 @@
 """Which GST a bill carries. Goods going to another state: IGST. Staying: CGST and SGST.
 States are the two-digit GST codes; ours is the start of the shop's GSTIN."""
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy.orm import Session
 
@@ -75,3 +75,34 @@ def apply(db: Session, sale, lines, chosen, customer) -> None:
         if away:
             x.igst_amount = Decimal(x.cgst_amount or 0) + Decimal(x.sgst_amount or 0)
             x.cgst_amount = x.sgst_amount = Decimal(0)
+
+
+def _q(value) -> Decimal:
+    return Decimal(value or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def discount_lines(sale, lines, payable) -> None:
+    """Bring a bill down to `payable` by discounting the value before GST.
+
+    What is let off is shared over the lines by their totals, and each line's tax shrinks
+    with it. Afterwards a line holds what was paid for it, and `discount` on the line and
+    on the bill is the amount before GST: sub_total - discount + tax_total = total."""
+    totals = [_q(x.total_price) for x in lines]
+    left_off, left_total = sum(totals) - payable, sum(totals)
+    sub_total = discount = tax_total = Decimal("0")
+    for x, total in zip(lines, totals, strict=True):
+        # a share of what is left, so the last line takes the odd paise
+        share = _q(left_off * total / left_total) if left_total else Decimal("0")
+        left_off, left_total = left_off - share, left_total - total
+        taxes = [_q(t) for t in (x.cgst_amount, x.sgst_amount, x.igst_amount)]
+        keep = (total - share) / total if total else Decimal("0")
+        new = [_q(t * keep) for t in taxes]
+        before = total - sum(taxes)
+        x.total_price = total - share
+        x.cgst_amount, x.sgst_amount, x.igst_amount = new
+        x.discount = before - (x.total_price - sum(new))
+        sub_total += before
+        discount += x.discount
+        tax_total += sum(new)
+    sale.sub_total, sale.discount, sale.tax_total = sub_total, discount, tax_total
+    sale.total_amount = payable

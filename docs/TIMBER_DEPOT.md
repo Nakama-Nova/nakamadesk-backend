@@ -125,3 +125,11 @@ permit number kept on each lot is shown.
   piece has none.
 - `GET /production/jobs/{id}/designs/{design_id}/image` serves the picture of one of those only.
   Anyone who may see jobs may see these; the rest of the library stays owner and artisan only.
+
+## Bill discounts and GST
+
+A discount is typed as rupees off what the customer pays. The server shares it over the lines and
+works GST on what is left (`gst.discount_lines`), so on a discounted bill `sub_total - discount +
+tax_total = total_amount`, where `discount` is the amount before GST. Each line keeps its own
+`discount`, and its `total_price` and tax are after it. Bills made before this keep their figures:
+their lines have no `discount`, and returns and reports share the bill's discount over them as before.
