@@ -177,3 +177,26 @@ def test_the_bill_pdf_is_drawn_in_memory_and_never_written_to_disk(
     assert sale["invoice_number"] in r.headers["content-disposition"]
     assert list(tmp_path.iterdir()) == []  # nothing was written anywhere
     assert auth_client.get("/invoices/NOPE-1/pdf").status_code == 404
+
+
+def test_a_bill_is_stamped_paid_or_cancelled_as_it_stands(auth_client: TestClient):
+    item = auth_client.post(
+        "/items/",
+        json={
+            "sku": "BILL-003",
+            "name": "Stamped Stool",
+            "selling_price": 500,
+            "current_stock": 5,
+        },
+    ).json()
+    line = {"items": [{"item_id": item["id"], "quantity": 1}]}
+    due = auth_client.post("/sales/", json=line).json()
+    text = _pdf_text(auth_client, due["invoice_number"])
+    assert "(PAID)" not in text and "(CANCELLED)" not in text
+    paid = auth_client.post(
+        "/sales/", json={**line, "payment_status": "paid", "payment_method": "cash"}
+    ).json()
+    assert "(PAID)" in _pdf_text(auth_client, paid["invoice_number"])
+    auth_client.delete(f"/sales/{paid['id']}", params={"reason": "entered twice"})
+    text = _pdf_text(auth_client, paid["invoice_number"])
+    assert "(CANCELLED)" in text and "(PAID)" not in text
