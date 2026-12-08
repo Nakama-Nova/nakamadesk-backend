@@ -156,6 +156,8 @@ def invoice_order(
             uow.session.get(Customer, order.customer_id) if order.customer_id else None
         )
         gst.apply(uow.session, sale, sale_items, None, customer)
+        if discount > 0:  # GST is on what is really paid
+            gst.discount_lines(sale, sale_items, total)
         sale.items = sale_items
         uow.sales.add(sale)
         order.sale_id = sale_id

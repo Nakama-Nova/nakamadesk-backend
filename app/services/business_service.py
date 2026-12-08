@@ -84,7 +84,7 @@ def _bills(db: Session, book: _Book, start, end):
     )
     for bill in _between(bills, Sale.created_at + profit_service.IST_AHEAD, start, end):
         total = sum((Decimal(x.total_price or 0) for x in bill.items), ZERO)
-        keep = 1 - (Decimal(bill.discount or 0) / total if total else ZERO)
+        keep = 1 - (bill.discount_not_on_lines / total if total else ZERO)
         for line in bill.items:
             who = _business_of(line, lots_of_buildings)
             net = (

@@ -171,6 +171,8 @@ class SaleItemResponse(BaseModel):
     sgst_amount: Decimal = Decimal("0.00")
     igst_amount: Optional[Decimal] = Decimal("0.00")
     total_price: Decimal = Decimal("0.00")
+    # before GST, already taken off total_price and the tax
+    discount: Optional[Decimal] = None
     timber_lot_id: Optional[UUID] = None
     timber_unit: Optional[str] = None
     timber_qty: Optional[Decimal] = None

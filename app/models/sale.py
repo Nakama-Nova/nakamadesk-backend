@@ -90,6 +90,14 @@ class Sale(Base):
         "Order", foreign_keys="Order.sale_id", uselist=False, viewonly=True
     )
 
+    @property
+    def discount_not_on_lines(self):
+        """The discount still to be shared over the lines: only on older bills, whose
+        line totals are from before the discount."""
+        if any(line.discount is not None for line in self.items):
+            return Decimal("0")
+        return Decimal(self.discount or 0)
+
     # --- money, derived from the payment rows and the credit notes -------------
 
     @property

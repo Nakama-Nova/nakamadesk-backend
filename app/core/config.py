@@ -111,7 +111,11 @@ class Settings:
         "no",
         "off",
     )
-    # --- Paying by cash or UPI (no payment gateway) --------------------------
+    # Where this API is reached from outside (shown to the owner as the webhook address).
+    API_PUBLIC_URL: str = (
+        os.getenv("API_PUBLIC_URL") or "https://api.vrikshastudios.com"
+    ).rstrip("/")
+    # --- Paying by cash or UPI (card and online keys are set in the desktop app) --
     # The shop's UPI id and the name it shows under; shoppers pay after staff confirm
     # the order by phone. Empty PAY_UPI_ID = no UPI link is shown.
     PAY_UPI_ID: str = os.getenv("PAY_UPI_ID", "")

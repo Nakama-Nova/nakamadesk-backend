@@ -450,6 +450,12 @@ def update_payment(
     changes = data.model_dump(exclude_unset=True)
     with uow:
         order, payment = _locked_payment(uow, order_id, payment_id)
+        if payment.method == "razorpay" and {"amount", "method"} & set(changes):
+            raise HTTPException(
+                status_code=409,
+                detail="Razorpay took this money: its amount cannot be edited. "
+                "If you refunded it there, void the payment.",
+            )
         if "amount" in changes:
             others = sum(
                 (Decimal(p.amount) for p in _live_payments(order) if p is not payment),

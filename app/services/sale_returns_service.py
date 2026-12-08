@@ -59,7 +59,7 @@ def create_return(
         bill_lines = sum(
             (Decimal(ln.total_price or 0) for ln in sale.items), Decimal(0)
         )
-        discount = Decimal(sale.discount or 0)
+        discount = sale.discount_not_on_lines
         rows: List[SaleReturnItem] = []
         for line_id, qty in wanted.items():
             line = by_id.get(line_id)

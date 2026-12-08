@@ -170,6 +170,7 @@ LEGACY_DOCS = {
     "letters:purchase_receipt:issue": OM,
     "letters:completion_certificate:issue": {"owner"},
     "letters:profile:write": {"owner"},
+    "sales:online_payments:manage": {"owner"},
     "letters:letter:void": {"owner"},
     "letters:letter:delete": {"owner"},
     "budgets:budget:read": OM,

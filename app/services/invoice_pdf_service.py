@@ -72,6 +72,8 @@ def render_invoice_pdf(sale: Sale) -> bytes:
     # state carry IGST in place of CGST and SGST.
     away = any(line.igst_amount for line in sale.items)
     has_tax = bool(sale.tax_total)
+    # The discount is kept on the lines (older bills only have it on the whole bill)
+    cut = any(line.discount for line in sale.items)
     label = "Invoice" if has_tax else "Bill"
     customer_name = sale.customer.name if sale.customer else "Walk-in Customer"
     # safe(): Paragraph parses markup and the name can come from the public checkout,
@@ -100,6 +102,8 @@ def render_invoice_pdf(sale: Sale) -> bytes:
         igst = line.igst_amount or Decimal("0")
         shown = _figure if has_tax else money
         row = [str(number), safe(name), qty, shown(line.price_at_sale or 0)]
+        if cut:
+            row.append(shown(line.discount or 0))
         if has_tax:
             row += [_figure(igst)] if away else [_figure(cgst), _figure(sgst)]
         row.append(shown(line.total_price or 0))
@@ -121,16 +125,30 @@ def render_invoice_pdf(sale: Sale) -> bytes:
         header = ["#", "Item", "Qty", "Price", "Total"]
         widths = [10 * mm, 78 * mm, 22 * mm, 28 * mm, 28 * mm]
         right = (2, 3, 4)
+    if cut:  # a discount column after the price, the same table width
+        room = 19 * mm
+        header.insert(4, "Disc. Rs." if has_tax else "Discount")
+        widths.insert(4, room)
+        widths[1] -= 14 * mm
+        widths[2] -= 5 * mm
+        right = tuple(range(2, len(header)))
     story += [_grid(header, rows, widths, right_cols=right), Spacer(1, 4)]
 
     # the bill's own total is authoritative (it already has the discount taken off)
     total = sale.total_amount if sale.total_amount is not None else lines_total
     totals = []
+    if cut:  # value, less discount, is what GST is worked on
+        totals += [
+            ("Value", money(sale.sub_total)),
+            ("Discount", "- " + money(sale.discount)),
+        ]
+        if has_tax:
+            totals.append(("Taxable value", money(sale.sub_total - sale.discount)))
     if has_tax and away:
         totals.append(("IGST total", money(total_igst)))
     elif has_tax:
         totals += [("CGST total", money(total_cgst)), ("SGST total", money(total_sgst))]
-    if (sale.discount or 0) > 0:
+    if not cut and (sale.discount or 0) > 0:
         totals.append(("Discount", "- " + money(sale.discount)))
     totals.append(("Grand total", money(total)))
     story += [

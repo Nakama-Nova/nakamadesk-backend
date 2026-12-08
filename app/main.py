@@ -50,6 +50,7 @@ from app.api import (
     media,
     notifications,
     office,
+    online_payments,
     orders,
     payroll,
     people,
@@ -180,6 +181,7 @@ app.include_router(production.router)
 app.include_router(purchases.router)
 app.include_router(assets.router)
 app.include_router(public.router)
+app.include_router(online_payments.router)
 app.include_router(media.router)
 app.include_router(uploads.router)
 app.include_router(lab.router)
