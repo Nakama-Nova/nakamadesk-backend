@@ -58,6 +58,8 @@ class OrderItem(Base):
     quantity = Column(Integer, nullable=False, default=1)
     unit_price = Column(Numeric(12, 2), nullable=False, default=0)
     notes = Column(Text, nullable=True)
+    # GST inside unit_price for a custom piece (a catalogue piece uses its item's rate)
+    gst_percent = Column(Numeric(5, 2), nullable=False, default=0, server_default="0")
 
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())

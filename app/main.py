@@ -32,6 +32,7 @@ from app.api import (
     demo_partners,
     demolition,
     designs,
+    estimates,
     events,
     expenses,
     health,
@@ -174,6 +175,7 @@ app.include_router(expenses.router)
 app.include_router(payroll.router)
 app.include_router(sync.router)
 app.include_router(orders.router)
+app.include_router(estimates.router)
 app.include_router(production.router)
 app.include_router(purchases.router)
 app.include_router(assets.router)

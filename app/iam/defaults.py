@@ -45,6 +45,8 @@ SALES_BOSS = SALES_DESK + (
     "sales:sale:edit",
     "sales:sale:return",
     "sales:payment:void",
+    "sales:estimate:read",
+    "sales:estimate:write",
     "sales:order:update",
     "sales:order:delete",
     "sales:customer:delete",

@@ -84,7 +84,12 @@ def financial_year(d: date) -> str:
 def next_number(db: Session, kind: str, d: date) -> str:
     """QTN-2026-27-0001. The counter row stays locked until the caller commits, so two
     letters saved at the same moment never share a number."""
-    prefix = f"{KINDS[kind][0]}-{financial_year(d)}"
+    return numbered(db, KINDS[kind][0], d)
+
+
+def numbered(db: Session, series: str, d: date) -> str:
+    """The next number of a series (QTN, EST...) in the financial year of `d`."""
+    prefix = f"{series}-{financial_year(d)}"
     n = db.execute(
         text(
             "INSERT INTO sku_counters (prefix, last_no) VALUES (:p, 1) "
