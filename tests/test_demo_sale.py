@@ -84,6 +84,7 @@ def test_part_of_the_iron_is_sold_by_weight_and_the_rest_stays(client_as, db):
         c.delete(f"/sales/{bill['id']}", params={"reason": "wrong price"}).status_code
         == 200
     )
+    db.expire_all()  # requests here share one session; the server gives each its own
     s = statement(c, b)
     assert D(s["sold"]) == 0 and D(s["yard_estimate"]) == 90000
 

@@ -558,6 +558,19 @@ def test_till_actions_follow_the_role(role, action):
     assert evaluator.decide(stmts(role), action) == (role in POS_TABLE[action])
 
 
+# Estimates show costs and profit: not for the sales desk.
+ESTIMATE_TABLE = {
+    "sales:estimate:read": {"owner", "manager"},
+    "sales:estimate:write": {"owner", "manager"},
+}
+
+
+@pytest.mark.parametrize("action", ESTIMATE_TABLE)
+@pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
+def test_estimate_actions_follow_the_role(role, action):
+    assert evaluator.decide(stmts(role), action) == (role in ESTIMATE_TABLE[action])
+
+
 # The task board: everyone who does the shop's work (new, so no old list).
 TASK_TABLE = {"tasks:task:work": EVERYONE - {"accountant"}}
 
@@ -570,6 +583,7 @@ def test_task_actions_follow_the_role(role, action):
 
 def test_every_registered_action_is_covered_by_a_parity_table():
     tables = {
+        **ESTIMATE_TABLE,
         **TASK_TABLE,
         **POS_TABLE,
         **STATUTORY_TABLE,

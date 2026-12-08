@@ -103,7 +103,7 @@ def invoice_order(
                         line.item_name or "Custom piece",
                         line.quantity,
                         gross,
-                        Decimal("0"),
+                        Decimal(line.gst_percent or 0),
                     )
                 )
 

@@ -42,6 +42,8 @@ ACTIONS = {
     "sales:payment:add": "Record a payment on a bill",
     "sales:payment:void": "Void a payment on a bill",
     "sales:credit_note:read": "See credit notes and their PDFs",
+    "sales:estimate:read": "See estimates, with their costs and profit",
+    "sales:estimate:write": "Work out estimates, quote them and mark them accepted",
     "sales:order:create": "Take an order",
     "sales:order:read": "See orders",
     "sales:order:update": "Change an order, its items and its status",

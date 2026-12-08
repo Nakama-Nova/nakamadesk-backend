@@ -33,6 +33,7 @@ from app.models.demolition import (  # noqa: E402,F401
     UserSignature,
 )
 from app.models.design import Design, DesignProduct  # noqa: F401
+from app.models.estimate import Estimate  # noqa: F401
 from app.models.expense import Expense  # noqa: F401
 from app.models.furniture_carving import FurnitureCarving  # noqa: F401
 from app.models.furniture_hardware import FurnitureHardware  # noqa: F401
