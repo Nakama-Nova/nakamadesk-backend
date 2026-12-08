@@ -1,7 +1,7 @@
 """each bill line keeps its part of the discount, before GST
 
 Revision ID: f3c8a1d5b9e2
-Revises: e2b7a9d4f6c1
+Revises: f4c8a1e6b3d9
 """
 
 from typing import Sequence, Union
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "f3c8a1d5b9e2"
-down_revision: Union[str, Sequence[str], None] = "e2b7a9d4f6c1"
+down_revision: Union[str, Sequence[str], None] = "f4c8a1e6b3d9"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
