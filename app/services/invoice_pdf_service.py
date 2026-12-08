@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import Spacer
+from reportlab.platypus import KeepTogether, Spacer, Table, TableStyle
 from sqlalchemy.orm import object_session
 
 from app.models.order import Order
@@ -10,6 +11,8 @@ from app.models.sale import Sale
 from app.services import gst, letter_service
 from app.services.letter_pdf_service import (
     P,
+    Seal,
+    Stamp,
     _grid,
     _kv,
     _totals,
@@ -19,6 +22,8 @@ from app.services.letter_pdf_service import (
     safe,
 )
 from app.services.profit_service import IST_AHEAD
+
+GREEN, RED = colors.HexColor("#1E5B36"), colors.HexColor("#A32A1E")
 
 
 def _india_date(stamp: datetime) -> str:
@@ -31,6 +36,20 @@ def _india_date(stamp: datetime) -> str:
 def _figure(amount) -> str:
     """money() without "Rs.": in the tax tables the column heading says it, so six fit."""
     return money(amount).replace("Rs. ", "")
+
+
+def _sealed(head: dict, paid: bool = False) -> KeepTogether:
+    """The accounts seal under "For <shop>", with a PAID stamp beside it when settled."""
+    name = head["name"]
+    seal = [P(f"For {safe(name)}", "small_right"), Seal(name, "ACCOUNTS")]
+    stamp = Stamp(name, "PAID", GREEN) if paid else ""
+    row = Table([[stamp, seal]], colWidths=[83 * mm, 83 * mm], hAlign="LEFT")
+    row.setStyle(
+        TableStyle(
+            [("VALIGN", (0, 0), (-1, -1), "BOTTOM"), ("ALIGN", (1, 0), (1, 0), "RIGHT")]
+        )
+    )
+    return KeepTogether([Spacer(1, 10), row])
 
 
 def render_invoice_pdf(sale: Sale) -> bytes:
@@ -133,8 +152,14 @@ def render_invoice_pdf(sale: Sale) -> bytes:
             ),
         ]
 
+    head = letter_service.get_profile(db)
+    if sale.order_status == "cancelled":  # no seal: it is no longer a bill to act on
+        story += [Spacer(1, 14), Stamp(head["name"], "CANCELLED", RED)]
+    else:
+        story.append(_sealed(head, bool(total) and not sale.balance_due))
+
     return document(
-        letter_service.get_profile(db),
+        head,
         sale.invoice_number,
         "TAX INVOICE" if has_tax else "BILL",
         story,
@@ -199,4 +224,5 @@ def render_credit_note_pdf(ret, profile: dict) -> bytes:
             ]
         ),
     ]
+    story.append(_sealed(profile))
     return document(profile, ret.credit_note_number, "CREDIT NOTE", story)

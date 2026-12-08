@@ -6,6 +6,7 @@ generated" line in the footer, and a VOID watermark on a letter that was voided.
 """
 
 import io
+import math
 import os
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -17,7 +18,9 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import (
+    Flowable,
     KeepTogether,
     Paragraph,
     SimpleDocTemplate,
@@ -26,9 +29,10 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.services.brand import LOGO_PATH, LOGO_RATIO, contact_lines
+from app.services.brand import LOGO_PATH, LOGO_RATIO, WEBSITE, contact_lines
 
 BROWN = colors.HexColor("#5A2A06")
+BLUE = colors.HexColor("#17406D")
 GOLD = colors.HexColor("#BF830B")
 WARM = colors.HexColor("#FBF6EC")
 TEXT = colors.HexColor("#3A1B04")
@@ -548,6 +552,100 @@ BODIES = {
 }
 
 
+# -------------------------------------------------------------------- seal
+class Seal(Flowable):
+    """The shop's round seal: its name around the logo (the company seal), or around the
+    words in `middle`. It is a picture of a rubber stamp, not a cryptographic signature.
+    """
+
+    def __init__(
+        self, name, middle="", bottom=WEBSITE, colour=BROWN, size=28 * mm, align="RIGHT"
+    ):
+        super().__init__()
+        self.name, self.hAlign = name, align
+        self.middle, self.bottom, self.colour = middle, bottom, colour
+        self.width = self.height = size
+
+    def wrap(self, *_):
+        return self.width, self.height
+
+    def _around(self, text, radius, top):
+        """Write text along the ring, upright, centred at the top or the bottom."""
+        c, size, gap = self.canv, 7.0, 0.5
+        while True:
+            widths = [stringWidth(ch, "Helvetica-Bold", size) + gap for ch in text]
+            if sum(widths) / radius <= math.radians(200) or size <= 4:
+                break
+            size -= 0.25
+        way = -1 if top else 1
+        angle = math.radians(90 if top else 270) - way * sum(widths) / radius / 2
+        c.setFont("Helvetica-Bold", size)
+        for ch, w in zip(text, widths, strict=True):
+            a = angle + way * w / radius / 2
+            c.saveState()
+            c.translate(radius * math.cos(a), radius * math.sin(a))
+            c.rotate(math.degrees(a) + (-90 if top else 90))
+            c.drawCentredString(0, 0, ch)
+            c.restoreState()
+            angle += way * w / radius
+
+    def draw(self):
+        c, r = self.canv, self.width / 2
+        c.saveState()
+        c.translate(r, r)
+        if not self.middle and os.path.exists(LOGO_PATH):
+            h = r * 1.25
+            c.drawImage(LOGO_PATH, -h * LOGO_RATIO / 2, -h / 2, width=h * LOGO_RATIO, height=h, mask="auto")  # fmt: skip
+        c.setStrokeColor(self.colour)
+        c.setFillColor(self.colour)
+        for ring, line in ((0.97, 1.4), (0.73, 0.6)):
+            c.setLineWidth(line)
+            c.circle(0, 0, r * ring)
+        self._around(self.name.upper(), r * 0.785, True)
+        self._around(self.bottom, r * 0.915, False)
+        if self.middle:
+            size = 9.0
+            while stringWidth(self.middle, "Helvetica-Bold", size) > r * 1.3:
+                size -= 0.25
+            c.setFont("Helvetica-Bold", size)
+            c.drawCentredString(0, -size / 3, self.middle)
+        c.restoreState()
+
+
+class Stamp(Flowable):
+    """A rectangular status stamp, such as PAID or CANCELLED."""
+
+    def __init__(self, name, word, colour):
+        super().__init__()
+        self.name, self.word, self.colour, self.hAlign = name, word, colour, "LEFT"
+        self.width, self.height = 48 * mm, 17 * mm
+
+    def wrap(self, *_):
+        return self.width, self.height
+
+    def draw(self):
+        c, w, h = self.canv, self.width, self.height
+        c.saveState()
+        c.setStrokeColor(self.colour)
+        c.setFillColor(self.colour)
+        c.setLineWidth(1.8)
+        c.roundRect(0, 0, w, h, 2.5 * mm)
+        c.setLineWidth(0.5)
+        c.roundRect(1.2 * mm, 1.2 * mm, w - 2.4 * mm, h - 2.4 * mm, 1.8 * mm)
+        c.setFont("Helvetica-Bold", 7)
+        c.drawCentredString(w / 2, h - 5.5 * mm, self.name.upper())
+        c.setFont("Helvetica-Bold", 15)
+        c.drawCentredString(w / 2, 4 * mm, self.word)
+        c.restoreState()
+
+
+def _seal_for(kind, name) -> Seal:
+    """Letters about a person's job carry the proprietor's seal, the rest the company's."""
+    if kind in ("offer_letter", "experience_letter"):
+        return Seal(name, "PROPRIETOR", "AUTHORISED SIGNATORY", BLUE)
+    return Seal(name)
+
+
 # -------------------------------------------------------------------- page
 FOOT = (
     "System generated document, no signature required unless a signature line is shown."
@@ -641,6 +739,12 @@ def render(letter) -> bytes:
         reason = safe(letter.void_reason, "no reason given")
         story += [P(f"VOID: this letter was cancelled. Reason: {reason}", "void"), Spacer(1, 8)]  # fmt: skip
     story += BODIES[letter.kind](letter, p)
+    if not voided:  # a cancelled letter must not look like a live one
+        seal = _seal_for(letter.kind, p["letterhead"]["name"])
+        if isinstance(story[-1], KeepTogether):  # never alone on the next page
+            story[-1] = KeepTogether([*story[-1]._content, seal])
+        else:
+            story += [Spacer(1, 8), seal]
     return document(
         p["letterhead"],
         letter.number,

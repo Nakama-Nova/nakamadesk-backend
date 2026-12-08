@@ -16,7 +16,7 @@ from reportlab.platypus import (
 
 from app.services import media_service
 from app.services.labour_service import IST
-from app.services.letter_pdf_service import P, _page, day, safe
+from app.services.letter_pdf_service import P, Seal, _page, day, safe
 
 LINE = "_" * 34
 BOX_W, BOX_H = 55 * mm, 18 * mm
@@ -59,7 +59,7 @@ def _two_columns(cells) -> Table:
     return t
 
 
-def _signatures(row, p, store) -> list:
+def _signatures(row, p, store, final) -> list:
     shop = safe(p["letterhead"]["name"])
     ours = [f"For {shop} (Contractor)", safe(p.get("approver_name"), "Name:")]
     if row.approved_at:
@@ -75,7 +75,13 @@ def _signatures(row, p, store) -> list:
                         f"Owner of the building<br/>{safe(p.get('party_name'))}",
                         "small",
                     ),
-                    P("<br/>".join(ours), "small"),
+                    [P("<br/>".join(ours), "small")]
+                    # the seal only on an agreement the owner has approved
+                    + (
+                        [Seal(p["letterhead"]["name"], align="LEFT")]
+                        if final and row.approved_at
+                        else []
+                    ),
                 ],
             ]
         ),
@@ -143,6 +149,6 @@ def render(row, payload: dict, store=None) -> bytes:
         story += block
     # the signatures never sit on a page without some of the wording
     tail = [item for block in blocks[-2:] for item in block]
-    story.append(KeepTogether(tail + _signatures(row, payload, store)))
+    story.append(KeepTogether(tail + _signatures(row, payload, store, stamp is None)))
     doc.build(story, onFirstPage=page, onLaterPages=page)
     return buf.getvalue()
