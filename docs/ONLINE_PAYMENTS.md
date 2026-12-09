@@ -20,6 +20,14 @@ Off until the owner switches it on. The free "pay by UPI" link keeps working eit
 - Razorpay settles to the bank after taking its fee. The books show the full amount
   into the bank; record Razorpay's fee as an expense from the settlement report.
 
+## At the counter
+
+With online payments on, New Bill has a **Razorpay** button: it shows a QR of a Razorpay
+payment link for the whole bill, waits until Razorpay says it is paid, and makes the bill
+with the payment number on it. The link dies after 30 minutes or when the window is
+closed. Money taken with no bill made (a lost connection) is handed back the next time
+the same person asks for the same amount that day.
+
 ## Refunds
 
 Refund in the Razorpay dashboard, then void the payment on the order. A payment whose

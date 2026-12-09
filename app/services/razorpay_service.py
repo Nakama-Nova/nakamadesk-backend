@@ -12,6 +12,8 @@ import hashlib
 import hmac
 import json
 import logging
+import time
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 from uuid import uuid4
@@ -27,7 +29,7 @@ from app.models.online_payment import OnlinePayment, PaymentGateway
 from app.models.order import Order
 from app.models.order_payment import OrderPayment
 from app.models.sale import Sale
-from app.models.sale_payment import paid_today
+from app.models.sale_payment import SalePayment, paid_today
 from app.services import order_email_service, public_service
 from app.services.order_invoice_service import payment_status as invoice_status
 
@@ -307,3 +309,154 @@ def webhook(
         return
     if gateway_order_id:
         settle(db, gateway_order_id, payment_id, background)
+
+
+# ----------------------------------------------------------------------- counter
+LINK_MINUTES = 30  # Razorpay wants at least 15
+
+
+def _counter_view(attempt: OnlinePayment, url: Optional[str] = None) -> dict:
+    return {
+        "id": attempt.id,
+        "url": url,
+        "amount": attempt.amount,
+        "paid": attempt.payment_id is not None,
+        "payment_id": attempt.payment_id,
+    }
+
+
+def _check_link(db: Session, row: PaymentGateway, attempt: OnlinePayment) -> str:
+    """Ask Razorpay about the link; notes the payment number once it is paid in full."""
+    link = _call(
+        "GET",
+        f"/payment_links/{attempt.gateway_order_id}",
+        row.key_id,
+        _open(row.key_secret_enc),
+    )
+    if link.get("status") == "paid" and link.get("amount_paid") == int(
+        attempt.amount * 100
+    ):
+        paid = next(
+            (p for p in link.get("payments") or [] if p.get("status") == "captured"),
+            None,
+        )
+        if paid:
+            attempt.payment_id = paid["payment_id"]
+            db.commit()
+    return link.get("short_url") or ""
+
+
+def _counter_attempt(db: Session, attempt_id) -> OnlinePayment:
+    attempt = db.get(OnlinePayment, attempt_id)
+    if not attempt or attempt.order_id is not None:
+        raise HTTPException(404, "Payment not found")
+    return attempt
+
+
+def counter_start(db: Session, amount: Decimal, user_id) -> dict:
+    """
+    A payment link for a bill at the counter. If the same person already took this
+    amount today and no bill was made from it, that payment is handed back instead,
+    so a buyer is never asked to pay twice.
+    """
+    row = _gateway(db)
+    if not row:
+        raise HTTPException(409, "Online payments are switched off")
+    amount = Decimal(amount).quantize(Decimal("0.01"))
+    earlier = (
+        db.query(OnlinePayment)
+        .filter(
+            OnlinePayment.order_id.is_(None),
+            OnlinePayment.sale_id.is_(None),
+            OnlinePayment.created_by == user_id,
+            OnlinePayment.amount == amount,
+            OnlinePayment.created_at > datetime.now(timezone.utc) - timedelta(days=1),
+        )
+        .order_by(OnlinePayment.created_at.desc())
+        .limit(5)
+        .all()
+    )
+    for attempt in earlier:
+        if not attempt.payment_id:
+            _check_link(db, row, attempt)
+        if attempt.payment_id:
+            return _counter_view(attempt)
+    link = _call(
+        "POST",
+        "/payment_links",
+        row.key_id,
+        _open(row.key_secret_enc),
+        {
+            "amount": int(amount * 100),
+            "currency": "INR",
+            "accept_partial": False,
+            "description": "Counter bill",
+            "reminder_enable": False,
+            "expire_by": int(time.time()) + LINK_MINUTES * 60,
+        },
+    )
+    attempt = OnlinePayment(
+        gateway_order_id=link["id"], amount=amount, created_by=user_id
+    )
+    db.add(attempt)
+    db.commit()
+    return _counter_view(attempt, link["short_url"])
+
+
+def counter_status(db: Session, attempt_id) -> dict:
+    attempt = _counter_attempt(db, attempt_id)
+    if attempt.payment_id:
+        return _counter_view(attempt)
+    row = db.get(PaymentGateway, 1)
+    return _counter_view(attempt, _check_link(db, row, attempt))
+
+
+def counter_cancel(db: Session, attempt_id) -> dict:
+    """Close the link so it cannot be paid later. A payment already made is reported."""
+    attempt = _counter_attempt(db, attempt_id)
+    if attempt.payment_id:
+        return _counter_view(attempt)
+    row = db.get(PaymentGateway, 1)
+    try:
+        _call(
+            "POST",
+            f"/payment_links/{attempt.gateway_order_id}/cancel",
+            row.key_id,
+            _open(row.key_secret_enc),
+        )
+    except HTTPException:
+        _check_link(db, row, attempt)  # refused because it was paid meanwhile?
+        if not attempt.payment_id:
+            raise
+    return _counter_view(attempt)
+
+
+def put_on_bill(db: Session, sale: Sale, attempt_id, user_id) -> None:
+    """Record a counter payment on the bill being made. Each payment goes on one bill."""
+    attempt = (
+        db.query(OnlinePayment)
+        .filter(OnlinePayment.id == attempt_id, OnlinePayment.order_id.is_(None))
+        .with_for_update()
+        .first()
+    )
+    if not attempt or not attempt.payment_id:
+        raise HTTPException(409, "Razorpay has not confirmed this payment")
+    if attempt.sale_id:
+        raise HTTPException(409, "This payment is already on another bill")
+    total = Decimal(sale.total_amount).quantize(Decimal("0.01"))
+    if attempt.amount - total >= 1:  # under a rupee is rounding
+        raise HTTPException(
+            409,
+            f"Razorpay took Rs {attempt.amount} but the bill comes to Rs {total}",
+        )
+    sale.payments = [
+        SalePayment(
+            id=uuid4(),
+            amount=min(attempt.amount, total),
+            method=METHOD,
+            reference=attempt.payment_id,
+            paid_on=paid_today(),
+            created_by=user_id,
+        )
+    ]
+    attempt.sale = sale
