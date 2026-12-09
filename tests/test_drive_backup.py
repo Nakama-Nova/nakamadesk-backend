@@ -58,8 +58,15 @@ class Server:
 
     def run(self, *args, **env):
         got = subprocess.run(
-            [BASH, "-c", 'PATH="$(cd "$1" && pwd):$PATH" exec bash "$2" "${@:3}"', "_",
-             self.bin.as_posix(), SCRIPT.as_posix(), *args],
+            [
+                BASH,
+                "-c",
+                'PATH="$(cd "$1" && pwd):$PATH" exec bash "$2" "${@:3}"',
+                "_",
+                self.bin.as_posix(),
+                SCRIPT.as_posix(),
+                *args,
+            ],
             env={
                 **os.environ,
                 "NAKAMA_HOME": self.home.as_posix(),
@@ -75,8 +82,17 @@ class Server:
 
     def files(self, folder=""):
         got = subprocess.run(
-            [RCLONE, "--config", str(self.home / "rclone.conf"), "lsf", "-R",
-             "--files-only", "--format", "sp", f"backup:{folder}"],
+            [
+                RCLONE,
+                "--config",
+                str(self.home / "rclone.conf"),
+                "lsf",
+                "-R",
+                "--files-only",
+                "--format",
+                "sp",
+                f"backup:{folder}",
+            ],
             capture_output=True,
             text=True,
         )
@@ -113,7 +129,9 @@ def test_a_copy_less_than_half_the_size_does_not_replace_the_good_one(server):
     assert list(server.files("held").values()) == [15000]
     assert "status='shrunk'" in server.said()
     # the owner has looked and the smaller database is right
-    assert server.run(FAKE_DUMP_BYTES=15000, DRIVE_BACKUP_ACCEPT_SMALLER=1).returncode == 0
+    assert (
+        server.run(FAKE_DUMP_BYTES=15000, DRIVE_BACKUP_ACCEPT_SMALLER=1).returncode == 0
+    )
     assert server.files("latest")["database.dump"] == 15000
 
 
