@@ -36,6 +36,7 @@ class Answer:
 class FakeRazorpay:
     def __init__(self):
         self.orders, self.payments, self.captures = {}, {}, 0
+        self.links = {}
 
     def __call__(self, method, url, json=None, auth=None, timeout=None):
         path = url.removeprefix(razorpay_service.API)
@@ -47,11 +48,40 @@ class FakeRazorpay:
             made = f"order_{uuid.uuid4().hex[:12]}"
             self.orders[made] = json["amount"]
             return Answer({"id": made})
+        if path.startswith("/payment_links"):
+            return self.link(path, json)
         payment_id = path.split("/")[2]
         if path.endswith("/capture"):
             self.captures += 1
             self.payments[payment_id]["status"] = "captured"
         return Answer(self.payments[payment_id])
+
+    def link(self, path, body):
+        if path == "/payment_links":
+            made = f"plink_{uuid.uuid4().hex[:12]}"
+            self.links[made] = {
+                "id": made,
+                "short_url": f"https://rzp.io/i/{made}",
+                "amount": body["amount"],
+                "amount_paid": 0,
+                "status": "created",
+                "payments": None,
+            }
+            return Answer(self.links[made])
+        found = self.links[path.split("/")[2]]
+        if path.endswith("/cancel"):
+            if found["status"] == "paid":
+                return Answer({}, 400)
+            found["status"] = "cancelled"
+        return Answer(found)
+
+    def pay_link(self, url):
+        found = self.links[url.rsplit("/", 1)[1]]
+        found.update(
+            status="paid",
+            amount_paid=found["amount"],
+            payments=[{"payment_id": PAY_ID, "status": "captured"}],
+        )
 
     def pay(self, order_id, payment_id=None, status="captured"):
         payment_id = payment_id or PAY_ID
@@ -213,3 +243,62 @@ def test_a_draft_order_cannot_be_paid(auth_client, razorpay):
         "/public/checkout", json=checkout_body(item["slug"])
     ).json()["order_number"]
     assert start(auth_client, number).status_code == 409
+
+
+def counter_bill(client, item, attempt_id):
+    return client.post(
+        "/sales/",
+        json={
+            "items": [{"item_id": item["id"], "quantity": 1}],
+            "counter_payment_id": attempt_id,
+        },
+    )
+
+
+def test_a_counter_bill_takes_a_payment_only_razorpay_confirmed(auth_client, razorpay):
+    start_url = "/online-payments/counter"
+    auth_client.put("/online-payments/settings", json={"enabled": False})
+    assert not auth_client.get("/online-payments/available").json()["enabled"]
+    assert auth_client.post(start_url, json={"amount": "100"}).status_code == 409
+    switch_on(auth_client)
+    assert auth_client.get("/online-payments/available").json()["enabled"]
+    item = make_item(auth_client, selling_price=1000, gst_percent=18)
+
+    took = auth_client.post(start_url, json={"amount": "1180"}).json()
+    assert took["url"] and not took["paid"]
+    assert counter_bill(auth_client, item, took["id"]).status_code == 409  # unpaid
+    razorpay.pay_link(took["url"])
+    seen = auth_client.get(f"{start_url}/{took['id']}").json()
+    assert seen["paid"] and seen["payment_id"] == PAY_ID
+
+    # asking again for the same amount hands back the money already taken
+    again = auth_client.post(start_url, json={"amount": "1180"}).json()
+    assert again["id"] == took["id"] and again["paid"]
+
+    bill = counter_bill(auth_client, item, took["id"])
+    assert bill.status_code == 200, bill.text
+    assert bill.json()["payment_status"] == "paid"
+    assert bill.json()["payment_method"] == "razorpay"
+    assert bill.json()["payments"][0]["reference"] == PAY_ID
+    assert counter_bill(auth_client, item, took["id"]).status_code == 409  # used
+
+
+def test_a_payment_bigger_than_the_bill_is_refused(auth_client, razorpay):
+    switch_on(auth_client)
+    item = make_item(auth_client, selling_price=1000, gst_percent=18)
+    took = auth_client.post("/online-payments/counter", json={"amount": "5000"}).json()
+    razorpay.pay_link(took["url"])
+    auth_client.get(f"/online-payments/counter/{took['id']}")
+    assert counter_bill(auth_client, item, took["id"]).status_code == 409
+
+
+def test_closing_the_window_kills_the_link_unless_it_was_paid(auth_client, razorpay):
+    switch_on(auth_client)
+    took = auth_client.post("/online-payments/counter", json={"amount": "200"}).json()
+    url = f"/online-payments/counter/{took['id']}/cancel"
+    assert not auth_client.post(url).json()["paid"]
+    assert razorpay.links[took["url"].rsplit("/", 1)[1]]["status"] == "cancelled"
+    other = auth_client.post("/online-payments/counter", json={"amount": "300"}).json()
+    razorpay.pay_link(other["url"])  # paid just as the cashier pressed Cancel
+    late = auth_client.post(f"/online-payments/counter/{other['id']}/cancel").json()
+    assert late["paid"]

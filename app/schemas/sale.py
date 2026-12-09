@@ -140,6 +140,8 @@ class SaleCreate(BaseModel):
 
     customer_id: Optional[UUID] = None
     user_id: Optional[UUID] = None
+    # a Razorpay payment taken at the counter (POST /online-payments/counter)
+    counter_payment_id: Optional[UUID] = None
     client_id: Optional[UUID] = None  # For idempotency
     items: List[SaleItemCreate]
     order_type: str = "in-store"

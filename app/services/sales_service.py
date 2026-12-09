@@ -252,7 +252,15 @@ def build_sale(
     new_sale.total_amount = sub_total + tax_total - discount
     if discount:  # GST is on what is really paid
         gst.discount_lines(new_sale, sale_items, q(new_sale.total_amount))
-    _first_payments(new_sale, sale_data, current_user_id)
+    if sale_data.counter_payment_id:  # Razorpay says what was paid, not the till
+        from app.services import razorpay_service  # it imports this module's users
+
+        razorpay_service.put_on_bill(
+            uow.session, new_sale, sale_data.counter_payment_id, current_user_id
+        )
+        _derive(new_sale)
+    else:
+        _first_payments(new_sale, sale_data, current_user_id)
 
     # 5. Attach items and persist
     new_sale.items = sale_items

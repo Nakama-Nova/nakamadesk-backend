@@ -1,13 +1,18 @@
-"""The owner's Razorpay settings. The customer's side is in app/api/public.py."""
+"""
+The owner's Razorpay settings, and taking a payment at the counter. The website
+customer's side is in app/api/public.py.
+"""
 
+from decimal import Decimal
 from typing import Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.db.deps import get_db
-from app.iam.service import require
+from app.iam.service import Access, require, require_place
 from app.models.user import User
 from app.services import razorpay_service
 
@@ -55,3 +60,55 @@ def save(
         raise
     db.commit()
     return view
+
+
+class CounterStart(BaseModel):
+    amount: Decimal = Field(ge=1, max_digits=12, decimal_places=2)
+
+
+class CounterPayment(BaseModel):
+    id: UUID
+    url: Optional[str]  # what the buyer scans; empty once paid or cancelled
+    amount: Decimal
+    paid: bool
+    payment_id: Optional[str]
+
+
+class Available(BaseModel):
+    enabled: bool
+
+
+@router.get("/available", response_model=Available)
+def available(
+    db: Session = Depends(get_db),
+    acc: Access = Depends(require_place("sales:sale:create")),
+):
+    """Whether the till should offer Razorpay."""
+    return {"enabled": razorpay_service.get_settings(db)["enabled"]}
+
+
+@router.post("/counter", response_model=CounterPayment)
+def counter_start(
+    body: CounterStart,
+    db: Session = Depends(get_db),
+    acc: Access = Depends(require_place("sales:sale:create")),
+):
+    return razorpay_service.counter_start(db, body.amount, acc.user.id)
+
+
+@router.get("/counter/{attempt_id}", response_model=CounterPayment)
+def counter_status(
+    attempt_id: UUID,
+    db: Session = Depends(get_db),
+    acc: Access = Depends(require_place("sales:sale:create")),
+):
+    return razorpay_service.counter_status(db, attempt_id)
+
+
+@router.post("/counter/{attempt_id}/cancel", response_model=CounterPayment)
+def counter_cancel(
+    attempt_id: UUID,
+    db: Session = Depends(get_db),
+    acc: Access = Depends(require_place("sales:sale:create")),
+):
+    return razorpay_service.counter_cancel(db, attempt_id)
