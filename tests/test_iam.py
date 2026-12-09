@@ -581,8 +581,19 @@ def test_task_actions_follow_the_role(role, action):
     assert evaluator.decide(stmts(role), action) == (role in TASK_TABLE[action])
 
 
+# The Google Drive backup is the owner's alone.
+BACKUP_TABLE = {"system:backup:read": {"owner"}, "system:backup:run": {"owner"}}
+
+
+@pytest.mark.parametrize("action", BACKUP_TABLE)
+@pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
+def test_backup_actions_follow_the_role(role, action):
+    assert evaluator.decide(stmts(role), action) == (role in BACKUP_TABLE[action])
+
+
 def test_every_registered_action_is_covered_by_a_parity_table():
     tables = {
+        **BACKUP_TABLE,
         **ESTIMATE_TABLE,
         **TASK_TABLE,
         **POS_TABLE,
