@@ -1,7 +1,7 @@
 """what the Drive backup did
 
 Revision ID: b6e1f4a9c3d7
-Revises: a4d9c2e7f1b8
+Revises: b5e1f3a8c2d7
 """
 
 import sqlalchemy as sa
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "b6e1f4a9c3d7"
-down_revision = "a4d9c2e7f1b8"
+down_revision = "b5e1f3a8c2d7"
 branch_labels = None
 depends_on = None
 
