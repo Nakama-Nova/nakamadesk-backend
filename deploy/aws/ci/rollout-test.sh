@@ -154,12 +154,18 @@ bash "$D/deploy/aws/drive-backup.sh"
 rcl() { rclone --config /opt/nakama/rclone.conf "$@"; }
 aws s3 ls s3://nakama-ci/setup/rclone.conf >/dev/null 2>&1 && fail "the sign-in was left in the bucket"
 want "$(stat -c %a /opt/nakama/rclone.conf)" 600 "the sign-in is readable by root only"
-want "$(rcl lsf backup:db | grep -c 'dump$')" 1 "dumps (today's is there, the 2020 one is gone)"
+want "$(rcl lsf backup:latest | LC_ALL=C sort | tr '\n' ' ')" "database.dump settings.tar.gz " "the one latest backup"
+want "$(rcl lsf backup:older | grep -c 'dump$')" 1 "today's copy"
+want "$(rcl lsf backup:db 2>/dev/null | grep -c 'dump$' || true)" 0 "the old layout's 2020 dump is pruned"
+want "$(dc exec -T db psql -U nakama -d nakama -Atc "select status from backup_runs order by id desc limit 1")" ok "the run is written down for the app"
+dc exec -T db psql -U nakama -d nakama -qc "insert into backup_runs (status, requested_at) values ('requested', now())"
+bash "$D/deploy/aws/drive-backup.sh" --if-requested
+want "$(dc exec -T db psql -U nakama -d nakama -Atc "select count(*) from backup_runs where status = 'requested'")" 0 "Back up now is picked up"
 rcl lsf backup:files/public/items/ci > /tmp/files.txt
 grep -qx p.jpg /tmp/files.txt || fail "the photo was not copied"
 rcl lsf -R --files-only backup:files > /tmp/files.txt
-grep -qE '^(db|setup)/' /tmp/files.txt && fail "dumps or the sign-in were copied as files"
-rcl cat "backup:settings/$(rcl lsf backup:settings | tail -n 1)" > /tmp/settings.tar.gz
+grep -qE '^(db|setup|deploy)/' /tmp/files.txt && fail "dumps, the sign-in or release packages were copied as files"
+rcl cat backup:latest/settings.tar.gz > /tmp/settings.tar.gz
 tar tzf /tmp/settings.tar.gz > /tmp/files.txt
 grep -qx app.env /tmp/files.txt || fail "the settings were not copied"
 find /tmp/fake-drive -type f > /tmp/files.txt
@@ -167,5 +173,11 @@ grep -qE '(dump|jpg|tar\.gz)$' /tmp/files.txt && fail "file names are not encryp
 bash "$D/deploy/aws/db-restore-test.sh" drive | tee /tmp/restore-drive.log
 grep -q "OK: restored cleanly" /tmp/restore-drive.log || fail "the Drive copy did not restore"
 echo "ok: encrypted, complete, pruned, and it restores"
+
+step "9. the system rebuilt from that copy alone, with no AWS and no way out to the internet"
+bash "$D/deploy/restore/restore.sh" --sign-in /opt/nakama/rclone.conf --rehearse --yes | tee /tmp/rebuild.log
+grep -q "REHEARSAL OK" /tmp/rebuild.log || fail "the system did not come back from the Drive copy"
+bash "$D/deploy/restore/restore.sh" --cleanup
+echo "ok: rebuilt from the Drive copy"
 
 step "ALL GOOD"

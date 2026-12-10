@@ -157,10 +157,17 @@ cd /opt/nakama/current/deploy/aws && docker compose exec api python -m app.cli c
 
 ### Google Drive copy
 Everything above lives in the AWS account and goes if the account closes. `nakama-drive-backup`
-(12:30 India time, once a day) sends to Google Drive: a database dump, every file in the bucket and
-the settings typed on the server (`app.env`, `aws.env`). All of it is encrypted on the server first,
-names included. Dumps and settings older than 30 days are deleted; files are never deleted there.
-It does nothing until it is set up. Free within Google's 15 GB.
+(06:00, 12:00, 18:00 and 23:30 India time) keeps one backup in Google Drive, encrypted on the server
+first, names included:
+
+- `latest/`: the database and the settings typed on the server (`app.env`, `aws.env`), replaced each time.
+- `files/`: one copy of every file in the bucket; never deleted there.
+- `older/`: one database copy a day, for 7 days.
+
+A database copy under half the size of the last one does not replace `latest/`: it goes to `held/`
+and the owner is warned. If the smaller size is right, run once with `DRIVE_BACKUP_ACCEPT_SMALLER=1`.
+The owner sees the last backup and can ask for one from the desktop app. It does nothing until it is
+set up. Free within Google's 15 GB.
 
 **Set up once, by the owner:**
 1. In [Google Cloud Console](https://console.cloud.google.com): make a project, enable the **Google
@@ -173,16 +180,10 @@ It does nothing until it is set up. Free within Google's 15 GB.
 4. The server takes the sign-in at its next run. To run it now, in a Session Manager shell:
    `sudo systemctl start nakama-drive-backup`, then `journalctl -u nakama-drive-backup -n 20`.
 5. Prove it restores: `sudo /opt/nakama/current/deploy/aws/db-restore-test.sh drive`. Repeat about
-   once a month, and look in Drive now and then that new files appear each day. To be told when a
+   once a month, and check the last backup time in the app. To be told when a
    run is missed, put `BACKUP_PING_URL=...` (a free healthchecks.io check) in `app.env`.
 
-**Getting it back when AWS is gone**, from the computer used for the setup:
-`rclone --config $env:LOCALAPPDATA\VrikshaStudios\backup-rclone.conf copy backup: C:\restore`.
-On another computer run `rclone config` there: a `drive` remote, then a `crypt` remote called
-`backup` over `<drive remote>:VrikshaBackup` with the written-down password. A `drive.file` sign-in
-sees only files made with the same Google client ID, so keep the ID and secret with the password.
-Then restore the newest dump with `pg_restore` as under "Database". A new server makes new passwords
-of its own, so staff sign in again; copy the keys you need from the saved `app.env`.
+**Getting it back when AWS is gone:** [RESTORE.md](RESTORE.md).
 
 ## Not done yet
 Multi-AZ database, a load balancer, alarms beyond auto-recover, and cost alerts. Add them when downtime or spend starts to matter.

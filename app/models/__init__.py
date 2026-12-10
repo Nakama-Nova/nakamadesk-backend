@@ -8,6 +8,7 @@ from app.models.access import AccessEvent, AccessReader, StaffCredential  # noqa
 from app.models.activity import ActivityDevice, ActivityLog  # noqa: E402,F401
 from app.models.attendance import Attendance  # noqa: F401
 from app.models.audit_log import AuditLog  # noqa: F401
+from app.models.backup_run import BackupRun  # noqa: E402,F401
 from app.models.bom import BillOfMaterials  # noqa: F401
 from app.models.budget import Budget  # noqa: F401
 from app.models.category import Category  # noqa: F401

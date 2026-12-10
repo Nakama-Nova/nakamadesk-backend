@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up NakamaDesk now, if the owner asked in the app
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nakama-drive-backup --if-requested
+TimeoutStartSec=3600

@@ -14,9 +14,9 @@ dc() { docker compose --profile localdb "$@"; }
 tmp=$(mktemp /var/tmp/nakama-restore.XXXXXX)
 trap 'rm -f "$tmp"; dc exec -T db psql -U nakama -d postgres -q -c "DROP DATABASE IF EXISTS nakama_restore_test WITH (FORCE)" >/dev/null 2>&1 || true' EXIT
 if [ "${1:-}" = drive ]; then
-  key=$(rclone --config /opt/nakama/rclone.conf lsf backup:db | LC_ALL=C sort | tail -n 1)
-  [ -n "$key" ] || { echo "there is no dump in Google Drive yet" >&2; exit 1; }
-  rclone --config /opt/nakama/rclone.conf copyto "backup:db/$key" "$tmp"
+  key=latest/database.dump
+  rclone --config /opt/nakama/rclone.conf copyto "backup:$key" "$tmp" \
+    || { echo "there is no dump in Google Drive yet" >&2; exit 1; }
 else
   key=$(aws s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix db/ --region "$AWS_REGION" \
     --query 'sort_by(Contents,&LastModified)[-1].Key' --output text)

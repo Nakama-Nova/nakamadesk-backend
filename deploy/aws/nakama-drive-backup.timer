@@ -1,10 +1,14 @@
 [Unit]
-Description=Copy NakamaDesk to Google Drive once a day
+Description=Copy NakamaDesk to Google Drive four times a day
 
 [Timer]
-# 07:00 server time (UTC) is 12:30 in India, well clear of the night stop. Persistent: a run
-# missed while the server was off happens when it starts again.
-OnCalendar=*-*-* 07:00:00
+# Server time is UTC: these are 06:00, 12:00, 18:00 and 23:30 in India, clear of the night stop.
+# The app shows the next one (app/services/backup_service.py TIMES must match; a test checks).
+# Persistent: a run missed while the server was off happens when it starts again.
+OnCalendar=*-*-* 00:30:00
+OnCalendar=*-*-* 06:30:00
+OnCalendar=*-*-* 12:30:00
+OnCalendar=*-*-* 18:00:00
 Persistent=true
 
 [Install]

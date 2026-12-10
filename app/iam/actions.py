@@ -5,6 +5,8 @@ a module; policies may use * in any part (finance:*:read, *).
 """
 
 ACTIONS = {
+    "system:backup:read": "See when the Google Drive backup last ran (owner)",
+    "system:backup:run": "Ask for a backup now (owner)",
     "tasks:task:work": "Use the task board: my own work and that of people under me",
     "demolition:building:read": "See demolition buildings, their money, costs and what came out",
     "demolition:building:write": "Add buildings, their costs and the list of what came out",
