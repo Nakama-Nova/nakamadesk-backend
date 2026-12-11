@@ -145,12 +145,11 @@ def test_sales_sees_selling_not_money_or_pay(db):
         assert hidden not in got
 
 
-def test_accountant_gets_the_ledger_and_own_things_only(db):
+def test_accountant_can_ask_about_the_books_bills_and_pay(db):
     got = names(T.offered(db, make_user(db, "accountant")))
     assert {"trial_balance", "balance_sheet", "ledger_profit_loss", "my_pay"} <= got
-    assert (
-        "sales_list" not in got and "items" not in got and "payroll_summary" not in got
-    )
+    assert {"sales_list", "items", "payroll_summary"} <= got
+    assert "attendance_all" not in got  # not money: stays with the shop
 
 
 def test_manager_has_reports_and_pay_but_not_the_owner_only_ledger_balance_sheet(db):
