@@ -8,6 +8,7 @@ from sending the same news twice.
 """
 
 import logging
+import shutil
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func
@@ -25,7 +26,7 @@ from app.models.plant_unit import PlantUnit
 from app.models.sale import Sale
 from app.models.sale_return import SaleReturn
 from app.models.user import User
-from app.services import email_service
+from app.services import email_service, object_store
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +206,43 @@ def _instalments(db: Session, today: date) -> None:
             )
 
 
+DISK_FULL_PERCENT = 85
+# Dumps are made every 6 hours, so this is two missed in a row.
+BACKUP_STALE = timedelta(hours=14)
+
+
+def _server(db: Session, now: datetime) -> None:
+    """The server's own health: disk nearly full, database backups stopped. One mail a day
+    each while it lasts. A server that is down cannot mail: .github/workflows/uptime.yml
+    watches for that from outside."""
+    disk = shutil.disk_usage("/")
+    percent = round(100 * disk.used / disk.total)
+    if percent >= DISK_FULL_PERCENT:
+        queue(
+            db,
+            "server",
+            f"Server disk is {percent}% full",
+            f"The server's disk is {percent}% full, {disk.free / 1e9:.1f} GB free.\n"
+            "When it fills up, billing stops working. Ask for it to be cleared.",
+            dedupe=f"disk:{now.date()}",
+        )
+    store = object_store.get_store_or_none()
+    if not store:
+        return
+    last = store.newest("db/")
+    if last and now - last < BACKUP_STALE:
+        return
+    when = f"{last.astimezone(IST):%d %b, %I:%M %p}" if last else "never"
+    queue(
+        db,
+        "server",
+        "Database backup has stopped",
+        f"Last database backup: {when}. One should be made every 6 hours.\n"
+        "The shop still works, but newer data has no backup. Ask for it to be checked.",
+        dedupe=f"backup:{now.date()}",
+    )
+
+
 def send_pending(db: Session, limit: int = 20) -> int:
     now = datetime.now(timezone.utc)
     rows = (
@@ -238,6 +276,8 @@ def run_once(db: Session, now: datetime = None) -> None:
     now = (now or datetime.now(IST)).astimezone(IST)
     for step in (
         lambda: _off_site(db),
+        # In the first minutes of each hour: listing the backups costs a little.
+        lambda: now.minute < 5 and _server(db, now),
         lambda: now.hour >= 8 and _instalments(db, now.date()),
         lambda: now.hour >= DIGEST_HOUR
         and queue(

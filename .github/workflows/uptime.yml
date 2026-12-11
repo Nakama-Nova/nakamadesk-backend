@@ -1,0 +1,20 @@
+name: Uptime
+
+# Asks the live server if it is up. A failed run makes GitHub send an email.
+# Only while the server is meant to be on: it is stopped 00:00-04:55 IST on purpose
+# (deploy/aws/schedule.yaml). Cron is UTC, so this runs 05:37-23:37 IST.
+on:
+  schedule:
+    - cron: "7,37 0-17 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Retries for a few minutes, so a release restarting the API is not an alarm.
+      - name: Server answers
+        run: curl --fail --silent --show-error --max-time 20 --retry 4 --retry-delay 60 --retry-all-errors https://api.vrikshastudios.com/health/

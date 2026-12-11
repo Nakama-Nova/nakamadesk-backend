@@ -11,6 +11,7 @@ presigned URLs.
 Tests replace the store with an in-memory fake (see get_store).
 """
 
+from datetime import datetime
 from typing import Dict, Optional
 
 import boto3
@@ -104,6 +105,12 @@ class S3Store:
                 raise KeyError(key) from None
             raise
         return body.read(max_bytes + 1)
+
+    def newest(self, prefix: str) -> Optional[datetime]:
+        """When the latest object under `prefix` was written, or None if there is none.
+        Reads one page (1000 keys): a month of database dumps is about 120."""
+        page = self._client.list_objects_v2(Bucket=self.bucket, Prefix=prefix)
+        return max((o["LastModified"] for o in page.get("Contents", [])), default=None)
 
     def delete(self, key: str) -> None:
         self._client.delete_object(Bucket=self.bucket, Key=key)
