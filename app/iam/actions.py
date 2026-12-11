@@ -121,6 +121,7 @@ ACTIONS = {
     "people:user:id_card": "Make a staff ID card",
     "letters:profile:write": "Edit the business profile on letters",
     "sales:online_payments:manage": "Set up and switch on online payments",
+    "system:sms:manage": "Set up text messages (owner)",
     "letters:letter:void": "Void an issued letter",
     "letters:letter:delete": "Delete a letter",
     "budgets:budget:read": "See budgets and warnings",
