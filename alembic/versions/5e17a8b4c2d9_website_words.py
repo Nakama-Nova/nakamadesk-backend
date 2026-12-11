@@ -1,6 +1,6 @@
 """words on the website that staff can change
 
-Revision ID: a7c3e9b1d5f2
+Revision ID: 5e17a8b4c2d9
 Revises: e4a8c2f6b1d9
 """
 
@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "a7c3e9b1d5f2"
+revision = "5e17a8b4c2d9"
 down_revision = "e4a8c2f6b1d9"
 branch_labels = None
 depends_on = None
