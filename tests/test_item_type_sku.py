@@ -2,7 +2,6 @@
 
 import re
 import uuid
-from datetime import datetime, timezone
 
 import pytest
 
@@ -125,21 +124,6 @@ def test_paging_through_items_is_stable(client, people):
 @pytest.mark.parametrize("role", ["sales", "achari", "worker", "artisan"])
 def test_only_owner_and_manager_create_items(client, people, role):
     assert make(client, people[role]["h"]).status_code == 403
-
-
-def test_an_item_made_offline_without_a_code_gets_one_when_it_syncs(auth_client):
-    item_id = str(uuid.uuid4())
-    op = {
-        "id": str(uuid.uuid4()),
-        "entity": "item",
-        "action": "create",
-        "payload": {"id": item_id, "name": "Offline carving", "item_type": "sculpture"},
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    r = auth_client.post("/sync/push", json={"operations": [op]})
-    assert r.status_code == 200 and not r.json()["failed"], r.text
-    made = auth_client.get(f"/items/{item_id}").json()
-    assert made["sku"].startswith("SCU-") and made["item_type"] == "sculpture"
 
 
 def test_the_website_knows_which_pieces_are_sculptures(client, people):

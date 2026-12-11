@@ -20,6 +20,8 @@ else:
         pool_timeout=30,
         pool_recycle=1800,
         pool_pre_ping=True,
+        # a request stuck behind another's row lock gives up (409) instead of hanging
+        connect_args={"options": "-c lock_timeout=10000"},
     )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

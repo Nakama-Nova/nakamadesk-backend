@@ -46,7 +46,7 @@ nakamadesk-backend (FastAPI 0.129, SQLAlchemy 2, Alembic, Postgres, JWT HS256)
   models:  Item(version_id, GST/HSN, image_url), Order(standard|custom, JSONB custom_specs,
            advance_paid), ProductionJob, BOM, InventoryMovement, Sale, Customer, SyncLog, AuditLog ...
   sync:    POST /sync/push (idempotent via SyncLog.client_id, max 500 ops), GET /sync/pull
-           (LWW conflicts, tombstones). Entities: sale, item, attendance, raw_material.
+           (tombstones). Push accepts new bills only.
   ADRs:    0001 single-tenant per deployment, 0002 no URL versioning (protocol-version signal instead)
 nakama-desktop    PyQt6 POS. Local SQLite outbox exists, but nothing feeds it (your issues 8 and 9).
 furnibiz-android  Native Kotlin/Compose. Login and dashboard only.

@@ -21,6 +21,9 @@ size=$(stat -c %s "$tmp")
 [ "$size" -gt 5000 ] || { echo "dump is only $size bytes; not uploading it" >&2; exit 1; }
 aws s3 cp "$tmp" "s3://$S3_BUCKET/$key" --region "$AWS_REGION" --only-show-errors
 echo "backed up $key ($size bytes)"
+# Tell a "missed check-in" monitor (healthchecks.io or similar) that this run worked; it
+# mails you when the check-ins stop. Set BACKUP_PING_URL in /opt/nakama/aws.env.
+[ -z "${BACKUP_PING_URL:-}" ] || curl -fsS -m 10 -o /dev/null "$BACKUP_PING_URL" || echo "could not reach the backup monitor" >&2
 
 # Delete old dumps. The timestamp in the name sorts as text, so a string compare is enough.
 cutoff=$(date -u -d "$KEEP_DAYS days ago" +%Y%m%dT%H%M%SZ)

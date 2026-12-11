@@ -140,6 +140,10 @@ class Settings:
     S3_ACCESS_KEY_ID: str = os.getenv("S3_ACCESS_KEY_ID", "")
     S3_SECRET_ACCESS_KEY: str = os.getenv("S3_SECRET_ACCESS_KEY", "")
 
+    # --- Website cache -------------------------------------------------------
+    # e.g. redis://redis:6379/0. Empty = no cache; everything is read from Postgres.
+    REDIS_URL: str = os.getenv("REDIS_URL", "")
+
     # --- Mail to the owner -----------------------------------------------------
     # Instant alerts and the evening digest go here (notifications@ forwards to the owner).
     ALERT_EMAIL: str = os.getenv("ALERT_EMAIL") or "notifications@vrikshastudios.com"

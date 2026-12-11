@@ -82,30 +82,8 @@ def _create_payloads(db, user_id):
     }
 
 
-ALLOWED = [
-    ("owner", "item"),
-    ("owner", "raw_material"),
-    ("owner", "attendance"),
-    ("owner", "sale"),
-    ("manager", "item"),
-    ("manager", "raw_material"),
-    ("manager", "attendance"),
-    ("manager", "sale"),
-    ("sales", "attendance"),
-    ("sales", "sale"),
-]
-DENIED = [
-    ("sales", "item"),
-    ("sales", "raw_material"),
-    ("achari", "item"),
-    ("achari", "raw_material"),
-    ("achari", "attendance"),
-    ("achari", "sale"),
-    ("worker", "item"),
-    ("worker", "raw_material"),
-    ("worker", "attendance"),
-    ("worker", "sale"),
-]
+ALLOWED = [("owner", "sale"), ("manager", "sale"), ("sales", "sale")]
+DENIED = [("achari", "sale"), ("worker", "sale")]
 
 
 @pytest.mark.parametrize("role,entity", ALLOWED)
@@ -154,15 +132,6 @@ def test_a_denied_op_does_not_block_the_allowed_ones_in_the_same_batch(client_as
     data = client.post("/sync/push", json={"operations": ops}).json()
     assert [r["client_id"] for r in data["failed"]] == [ops[0]["id"]]
     assert [r["client_id"] for r in data["success"]] == [ops[1]["id"]]
-
-
-def test_denied_op_can_be_retried_and_is_not_cached_as_failed(client_as, db):
-    """Same client_id pushed later by someone allowed must still apply."""
-    worker, _ = client_as("worker")
-    op = _op("raw_material", "create", {"name": f"Teak {uuid.uuid4().hex[:6]}"})
-    assert _push(worker, op)["failed"]
-    manager, _ = client_as("manager")
-    assert _push(manager, op)["success"]
 
 
 # ---------------------------------------------------------------------------
@@ -283,3 +252,12 @@ def test_pull_for_achari_matches_worker_visibility(client_as, seeded):
 def test_pull_still_requires_a_login(client):
     assert client.get("/sync/pull", params={"last_sync": SINCE}).status_code == 401
     assert client.post("/sync/push", json={"operations": []}).status_code == 401
+
+
+def test_denied_op_can_be_retried_and_is_not_cached_as_failed(client_as, db):
+    """Same client_id pushed later by someone allowed must still apply."""
+    worker, user = client_as("worker")
+    op = _op("sale", "create", _create_payloads(db, user.id)["sale"])
+    assert _push(worker, op)["failed"]
+    manager, _ = client_as("manager")
+    assert _push(manager, op)["success"]

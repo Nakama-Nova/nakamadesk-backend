@@ -248,11 +248,13 @@ def test_a_guest_order_with_the_same_phone_is_not_in_the_account(client, outbox,
 
 
 def test_orders_come_newest_first_and_page(client, outbox, db):
-    item = make_item(db, stock=20)
     h, _ = shopper(client, outbox)
     address = save_address(client, h)
+    # three different pieces: the same order sent again within a minute is not a new one
     numbers = [
-        order_with(client, h, item, address_id=address["id"]).json()["order_number"]
+        order_with(client, h, make_item(db), address_id=address["id"]).json()[
+            "order_number"
+        ]
         for _ in range(3)
     ]
     listed = client.get("/account/orders", headers=h).json()
