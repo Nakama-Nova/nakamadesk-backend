@@ -8,12 +8,13 @@ with its order number AND the phone number it was placed with.
 """
 
 import re
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Dict, List, Optional
 from urllib.parse import quote
 
 from fastapi import BackgroundTasks, HTTPException
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
@@ -210,6 +211,33 @@ def _customer_for(
     return customer
 
 
+DOUBLE_SUBMIT = timedelta(seconds=60)
+
+
+def _just_placed(session: Session, new: Order) -> Optional[Order]:
+    """The same web order saved moments ago: a double tap, or a retry after a lost
+    reply. Everything must match, so a real second order still goes through."""
+    since = datetime.now(timezone.utc).replace(tzinfo=None) - DOUBLE_SUBMIT
+
+    def lines(order: Order):
+        return sorted((str(i.item_id), i.quantity) for i in order.items)
+
+    for old in session.query(Order).filter(
+        Order.customer_id == new.customer_id,
+        Order.source == "web",
+        Order.status == "draft",
+        Order.created_at >= since,
+    ):
+        if (
+            old.delivery_address == new.delivery_address
+            and old.notify_email == new.notify_email
+            and old.account_id == new.account_id
+            and lines(old) == lines(new)
+        ):
+            return old
+    return None
+
+
 def checkout(
     uow: AbstractUnitOfWork,
     req: CheckoutRequest,
@@ -248,6 +276,10 @@ def checkout(
         return pricing.with_gst(by_slug[slug].selling_price, by_slug[slug].gst_percent)
 
     total = sum((price(s) * q for s, q in wanted.items()), Decimal("0"))
+    # one checkout at a time per phone, so two taps cannot both find nothing saved yet
+    uow.session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"checkout:{phone}"}
+    )
     customer = _customer_for(uow, req.name, phone, req.email, req.address, req.pincode)
     address = {
         "address": req.address,
@@ -283,6 +315,9 @@ def checkout(
             ],
         )
 
+    twin = _just_placed(uow.session, build(""))
+    if twin is not None:
+        return to_public_order(twin)
     order = _save_new_order(uow, build)
     order_email_service.notify(background, order, "order_received")
     return to_public_order(order)

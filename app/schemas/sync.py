@@ -1,7 +1,7 @@
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
@@ -53,76 +53,16 @@ class SalePayload(BaseModel):
     payments: Optional[List[SalePaymentIn]] = None
 
 
-class ItemPayload(BaseModel):
-    """
-    Schema for inventory item data in a synchronization payload.
-
-    Fields beyond `id` are optional so that partial/delta updates (e.g. a
-    stock-only change) don't have to resend the full record. `name` and
-    is still required to actually create a new item (a missing `sku` is filled in) — that's
-    enforced in ItemSyncHandler.apply_create, not here, so a missing field
-    fails just that operation instead of the whole sync batch.
-    """
-
-    id: Optional[UUID] = None
-    name: Optional[str] = None
-    sku: Optional[str] = (
-        None  # may be left out on create: the server gives the next code
-    )
-    item_type: Optional[Literal["furniture", "sculpture"]] = None
-    selling_price: Optional[Decimal] = None
-    current_stock: Optional[int] = None
-
-
-class AttendancePayload(BaseModel):
-    """
-    Schema for workforce attendance data in a synchronization payload.
-    """
-
-    id: Optional[UUID] = None
-    user_id: UUID
-    date: date
-    status: str
-    check_in: Optional[datetime] = None
-    check_out: Optional[datetime] = None
-    total_hours: Optional[Decimal] = None
-    daily_wage: Decimal
-    # Where the manager's phone was. Loosely typed on purpose: a bad value fails this
-    # one operation (the server checks it), not the whole push. The server picks the
-    # plant unit; a plant_unit_id sent here is ignored.
-    latitude: Optional[Any] = None
-    longitude: Optional[Any] = None
-    accuracy_m: Optional[Any] = None
-
-
-class RawMaterialPayload(BaseModel):
-    """
-    Schema for raw material data in a synchronization payload.
-
-    Mirrors ItemPayload: fields beyond `id` are optional so partial/delta
-    updates (e.g. a stock-only change) don't have to resend the full
-    record. `name` is still required to actually create a new raw
-    material — enforced in RawMaterialSyncHandler.apply_create, not here.
-    """
-
-    id: Optional[UUID] = None
-    name: Optional[str] = None
-    unit: Optional[str] = None
-    current_price: Optional[Decimal] = None
-    stock: Optional[Decimal] = None
-
-
 class SyncOperation(BaseModel):
     """
     Schema representing a single database operation for synchronization.
     """
 
     id: str  # Client's local operation ID / client_id
-    entity: str  # "sale", "item", "attendance", "raw_material"
-    action: SyncAction
-    payload: Union[
-        SalePayload, ItemPayload, AttendancePayload, RawMaterialPayload, Dict[str, Any]
-    ]
+    entity: str  # only "sale" is accepted
+    action: SyncAction  # only "create" is accepted
+    # anything else is kept as sent, so it is refused by itself, not the whole batch
+    payload: Union[SalePayload, Dict[str, Any]]
     updated_at: datetime
     # Who made this change on the client. The server records every change under the
     # token that pushes it, so a client that queued a change for user A must not push
@@ -133,21 +73,11 @@ class SyncOperation(BaseModel):
     @field_validator("payload", mode="before")
     @classmethod
     def validate_payload(cls, v, values):
-        if isinstance(
-            v, (SalePayload, ItemPayload, AttendancePayload, RawMaterialPayload)
-        ):
-            return v
-
-        entity = values.data.get("entity")
-        if entity == "sale":
-            return SalePayload(**v)
-        elif entity == "item":
-            return ItemPayload(**v)
-        elif entity == "raw_material":
-            return RawMaterialPayload(**v)
-        elif entity == "attendance":
-            return AttendancePayload(**v)
-        return v
+        new_bill = (
+            values.data.get("entity") == "sale"
+            and values.data.get("action") == SyncAction.CREATE
+        )
+        return SalePayload(**v) if new_bill and isinstance(v, dict) else v
 
 
 class SyncPushRequest(BaseModel):

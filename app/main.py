@@ -79,8 +79,9 @@ from app.api import (
     uploads,
     wages,
 )
-from app.core import alerts_loop, finance_loop, push_loop
+from app.core import alerts_loop, db_errors, finance_loop, push_loop
 from app.core.activity import ActivityMiddleware
+from app.core.cache import PublicCacheMiddleware
 from app.core.config import settings
 from app.core.middleware import (
     HideSecretInAccessLog,
@@ -118,7 +119,9 @@ app = FastAPI(
 )
 
 logging.getLogger("uvicorn.access").addFilter(HideSecretInAccessLog())
+db_errors.install(app)
 
+app.add_middleware(PublicCacheMiddleware)  # first = innermost: hits get all headers
 app.add_middleware(ActivityMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(TimingMiddleware)

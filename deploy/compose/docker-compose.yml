@@ -48,13 +48,25 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
       # Caddy sits in front and overwrites X-Forwarded-For, so the limiter may believe it.
       TRUST_PROXY_HEADERS: "1"
+      REDIS_URL: redis://redis:6379/0
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
     volumes:
       - media:/data/media
     mem_limit: 700m
     networks: [edge, data]
+
+  # Cache for what website visitors read (app/core/cache.py). Memory only: losing it
+  # loses nothing, and the API carries on without it.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no",
+              "--maxmemory", "48mb", "--maxmemory-policy", "volatile-lru"]
+    mem_limit: 96m
+    networks: [data]
 
   # Runs once per deploy, before the API starts. Migrations must stay additive
   # (docs/ONBOARDING.md) because the old API is still serving until this finishes.

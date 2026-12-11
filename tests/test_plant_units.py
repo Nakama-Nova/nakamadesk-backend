@@ -4,13 +4,12 @@ client may and may not decide, who may mark, and the offline sync path.
 """
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
 
 from app.models.attendance import Attendance
-from app.models.daily_wage import DailyWage
 from app.models.plant_unit import PlantUnit
 from app.models.user import User
 from app.services import plant_unit_service as geo
@@ -399,200 +398,26 @@ def test_the_old_attendance_route_still_works_without_a_position(client_as, db):
 
 
 # ------------------------------------------------------------------ offline sync
-def push(client, *ops):
-    r = client.post("/sync/push", json={"operations": list(ops)})
-    assert r.status_code == 200, r.text
-    return r.json()
-
-
-def att_op(staff, action="create", att_id=None, **payload):
-    att_id = att_id or str(uuid.uuid4())
-    op = {
-        "id": str(uuid.uuid4()),
-        "entity": "attendance",
-        "action": action,
-        "payload": {
-            "id": att_id,
-            "user_id": str(staff.id),
-            "date": date.today().isoformat(),
-            "status": "present",
-            "daily_wage": 1,
-            **payload,
-        },
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    return op, att_id
-
-
-def test_sync_carries_the_position_and_the_server_decides_the_rest(client_as, db):
-    unit = make_unit(db, "MFG", radius=50)
-    far = make_unit(db, "FAR", lat=LAT + 0.5, radius=50)
-    client, manager = client_as("manager")
-    staff = make_staff(db, wage="640.00")
-
-    op, att_id = att_op(
-        staff,
-        latitude=LAT,
-        longitude=LON,
-        accuracy_m=8,
-        daily_wage=99999,
-        payment_status="paid",
-        plant_unit_id=str(far.id),
-        location_status="on_site",
-    )
-    out = push(client, op)
-    assert out["failed"] == [], out
-
-    db.expire_all()
-    row = db.get(Attendance, uuid.UUID(att_id))
-    assert row.user_id == staff.id  # about the person marked, not the manager
-    assert row.recorded_by == manager.id
-    assert row.plant_unit_id == unit.id
-    assert row.location_status == "on_site"
-    assert (row.latitude, row.longitude, row.accuracy_m) == (LAT, LON, 8)
-    assert row.daily_wage == Decimal("640.00")
-    assert row.payment_status == "pending"
-    assert row.wage_entry.amount == Decimal("640.00")
-
-
-def test_sync_replay_makes_one_row_and_one_wage(client_as, db):
-    make_unit(db, "MFG")
-    client, _ = client_as("manager")
-    staff = make_staff(db)
-    op, att_id = att_op(staff, latitude=LAT, longitude=LON, accuracy_m=5)
-    again = {**op, "id": str(uuid.uuid4())}
-    assert push(client, op)["failed"] == []
-    assert push(client, again)["failed"] == []
-    assert push(client, op)["failed"] == []
-    db.expire_all()
-    assert db.query(Attendance).filter(Attendance.user_id == staff.id).count() == 1
-    wages = db.query(DailyWage).filter(DailyWage.attendance_id == uuid.UUID(att_id))
-    assert wages.count() == 1
-
-
-def test_sync_off_site_is_recorded_like_the_rest_call(client_as, db):
-    make_unit(db, "MFG", radius=20)
-    client, _ = client_as("manager")
-    staff = make_staff(db)
-    op, att_id = att_op(staff, latitude=NORTH, longitude=LON, accuracy_m=5)
-    assert push(client, op)["failed"] == []
-    row = db.get(Attendance, uuid.UUID(att_id))
-    assert row.plant_unit_id is None and row.location_status == "off_site"
-
-
-@pytest.mark.parametrize(
-    "geo_fields",
-    [
-        {"latitude": 95, "longitude": LON, "accuracy_m": 5},
-        {"latitude": LAT, "longitude": 181, "accuracy_m": 5},
-        {"latitude": LAT, "longitude": LON, "accuracy_m": -3},
-        {"latitude": LAT, "longitude": LON, "accuracy_m": 400},
-        {"latitude": LAT, "longitude": LON},  # no accuracy
-        {"latitude": "north", "longitude": LON, "accuracy_m": 5},
-        {"latitude": LAT},
-    ],
-)
-def test_sync_refuses_a_bad_position_for_that_operation_only(client_as, db, geo_fields):
-    client, _ = client_as("manager")
-    bad_staff, good_staff = make_staff(db), make_staff(db)
-    bad, bad_id = att_op(bad_staff, **geo_fields)
-    good, good_id = att_op(good_staff, latitude=LAT, longitude=LON, accuracy_m=5)
-    out = push(client, bad, good)
-    assert [f["client_id"] for f in out["failed"]] == [bad["id"]]
-    assert [s["client_id"] for s in out["success"]] == [good["id"]]
-    db.expire_all()
-    assert db.get(Attendance, uuid.UUID(bad_id)) is None
-    assert db.get(Attendance, uuid.UUID(good_id)) is not None
-
-
-def test_sync_sales_cannot_mark_by_gps_but_plain_attendance_still_syncs(client_as, db):
-    client, sales = client_as("sales")
-    staff = make_staff(db)
-    op, att_id = att_op(staff, latitude=LAT, longitude=LON, accuracy_m=5)
-    out = push(client, op)
-    assert out["success"] == [] and "gps" in out["failed"][0]["error"].lower()
-    assert db.get(Attendance, uuid.UUID(att_id)) is None
-
-    plain, plain_id = att_op(sales)  # as before: no position, own wage
-    assert push(client, plain)["failed"] == []
-    assert db.get(Attendance, uuid.UUID(plain_id)).location_status is None
-
-
-def test_sync_ignores_a_unit_or_status_sent_without_a_position(client_as, db):
-    unit = make_unit(db, "MFG")
-    client, manager = client_as("manager")
-    op, att_id = att_op(manager, plant_unit_id=str(unit.id), location_status="on_site")
-    assert push(client, op)["failed"] == []
-    row = db.get(Attendance, uuid.UUID(att_id))
-    assert row.plant_unit_id is None and row.location_status is None
-
-
-def test_sync_rules_match_the_rest_call(client_as, db):
-    make_unit(db, "MFG")
-    client, boss = client_as("manager")
-    fix = {"latitude": LAT, "longitude": LON, "accuracy_m": 5}
-
-    own, own_id = att_op(boss, **fix)  # own attendance
-    gone = make_staff(db)
-    gone.is_active = False
-    db.commit()
-    off, off_id = att_op(gone, **fix)  # switched-off account
-    absent, absent_id = att_op(make_staff(db), status="absent", **fix)
-    staff = make_staff(db)
-    first, first_id = att_op(staff, **fix)
-    second, second_id = att_op(staff, **fix)  # same person, same day
-
-    out = push(client, own, off, absent, first, second)
-    assert {f["client_id"] for f in out["failed"]} == {
-        own["id"],
-        off["id"],
-        absent["id"],
-        second["id"],
-    }
-    assert [s["client_id"] for s in out["success"]] == [first["id"]]
-    for missing in (own_id, off_id, absent_id, second_id):
-        assert db.get(Attendance, uuid.UUID(missing)) is None
-
-
-def test_a_later_sync_update_cannot_move_the_position_unit_or_wage(client_as, db):
-    unit = make_unit(db, "MFG")
-    far = make_unit(db, "FAR", lat=LAT + 0.5)
-    client, _ = client_as("manager")
-    staff = make_staff(db, wage="600.00")
-    op, att_id = att_op(staff, latitude=LAT, longitude=LON, accuracy_m=5)
-    assert push(client, op)["failed"] == []
-
-    upd, _ = att_op(
-        staff,
-        action="update",
-        att_id=att_id,
-        status="half-day",
-        latitude=LAT + 0.5,
-        longitude=LON,
-        accuracy_m=1,
-        plant_unit_id=str(far.id),
-        location_status="off_site",
-        daily_wage=99999,
-        payment_status="paid",
-    )
-    assert push(client, upd)["failed"] == []
-    db.expire_all()
-    row = db.get(Attendance, uuid.UUID(att_id))
-    assert row.status == "half-day"  # ordinary fields still sync
-    assert row.plant_unit_id == unit.id and row.location_status == "on_site"
-    assert (row.latitude, row.longitude, row.accuracy_m) == (LAT, LON, 5)
-    assert row.daily_wage == Decimal("600.00") and row.payment_status == "pending"
 
 
 def test_pull_sends_the_location_columns(client_as, db):
     unit = make_unit(db, "MFG")
     client, _ = client_as("manager")
     staff = make_staff(db)
-    op, att_id = att_op(staff, latitude=LAT, longitude=LON, accuracy_m=5)
-    # a far-future stamp, so the first page of a pull holds only this row
-    op["updated_at"] = "2097-06-01T12:00:00+00:00"
-    assert push(client, op)["failed"] == []
+    row = Attendance(
+        user_id=staff.id,
+        date=india_today(),
+        status="present",
+        daily_wage=Decimal("700.00"),
+        recorded_by=staff.id,
+        plant_unit_id=unit.id,
+        location_status="on_site",
+        # a far-future stamp, so the first page of a pull holds only this row
+        updated_at=datetime(2097, 6, 1, 12, 0),
+    )
+    db.add(row)
+    db.commit()
     pulled = client.get("/sync/pull", params={"last_sync": "2097-06-01T11:59:00Z"})
     assert pulled.status_code == 200, pulled.text
-    row = next(a for a in pulled.json()["attendance"] if a["id"] == att_id)
-    assert row["plant_unit_id"] == str(unit.id) and row["location_status"] == "on_site"
+    got = next(a for a in pulled.json()["attendance"] if a["id"] == str(row.id))
+    assert got["plant_unit_id"] == str(unit.id) and got["location_status"] == "on_site"
