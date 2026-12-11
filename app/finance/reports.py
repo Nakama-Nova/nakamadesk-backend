@@ -7,6 +7,12 @@ The two statements read straight off the ledger (docs/FINANCE_LEDGER_DESIGN.md, 
                    the books are never "closed" into equity; so assets always equal
                    liabilities plus equity plus profit so far.
 
+The demolition partners' share of profit is not an entry in the ledger: it moves every
+time a building earns or spends. It is added when a statement runs up to today, as a cost
+in the all-time profit and loss and as money owed on the balance sheet.
+ponytail: today's figure only; dated periods and past days show the whole result, since
+shares are not worked out per date.
+
 Until the shadow month is signed off these are previews: the existing reports stay the
 official numbers.
 """
@@ -18,11 +24,13 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.demo_partners import share_of_partners
 from app.finance.models import FinanceAccount, FinanceEntry, FinanceLine
 from app.finance.schemas import BalanceSheet, ProfitAndLoss, ReportRow
 from app.services.profit_service import india_today
 
 ZERO = Decimal("0.00")
+PARTNERS = "Partners' share of demolition profit"
 
 
 def _today() -> date:
@@ -80,6 +88,11 @@ def profit_and_loss(
     expenses, total_expenses = _rows(
         _accounts(session, "expense"), net, debit_side=True
     )
+    all_time = date_from is None and (date_to is None or date_to >= _today())
+    share = share_of_partners(session) if all_time else ZERO
+    if share:  # below zero when they carry part of a loss
+        expenses.append(ReportRow(code="", name=PARTNERS, amount=share))
+        total_expenses += share
     return ProfitAndLoss(
         date_from=date_from,
         date_to=date_to,
@@ -102,6 +115,11 @@ def balance_sheet(session: Session, as_of: Optional[date]) -> BalanceSheet:
     _, income = _rows(_accounts(session, "income"), net, debit_side=False)
     _, expenses = _rows(_accounts(session, "expense"), net, debit_side=True)
     profit = income - expenses
+    share = share_of_partners(session) if as_of >= _today() else ZERO
+    if share:
+        liabilities.append(ReportRow(code="", name=PARTNERS, amount=share))
+        total_liabilities += share
+        profit -= share
     return BalanceSheet(
         as_of=as_of,
         assets=assets,

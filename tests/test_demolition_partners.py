@@ -154,3 +154,29 @@ def test_the_profit_report_says_how_much_is_the_partners(client_as, db):
     got = c.get("/reports/profit")
     assert got.status_code == 200, got.text
     assert D(got.json()["partners_share"]) - before == D("-250")
+
+
+def test_the_books_take_out_the_partners_share(client_as, db):
+    c, _ = client_as("owner")
+    b = building(c, make_location(db, "Yard"), agreed_amount="100000")
+    post(c, b, "payments", paid_on="1957-03-01", amount="100000", purpose="price")
+
+    def books(**params):
+        sheet = c.get("/finance/balance-sheet").json()
+        pnl = c.get("/finance/profit-and-loss", params=params).json()
+        return sheet, pnl
+
+    sheet0, pnl0 = books()
+    month = {"from": "1957-03-01", "to": "1957-03-31"}
+    march0 = books(**month)[1]
+    assert partner(c, b).status_code == 201  # 40% of a 1,00,000 loss is theirs
+    sheet1, pnl1 = books()
+
+    def moved(after, before, key):
+        return D(after[key]) - D(before[key])
+
+    assert moved(pnl1, pnl0, "net_profit") == D("40000")
+    assert moved(sheet1, sheet0, "profit_so_far") == D("40000")
+    assert moved(sheet1, sheet0, "total_liabilities") == D("-40000")
+    assert sheet1["balanced"] is True
+    assert books(**month)[1] == march0  # a chosen month shows the whole result
