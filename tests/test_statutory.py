@@ -284,7 +284,12 @@ def test_the_rates_in_force_are_listed(client, db, rates_seeded):
 
 def test_only_the_paymasters_see_salary_figures(client, db, rates_seeded):
     person = make_user(db, "worker")
-    for role in ("sales", "worker", "achari", "accountant"):
+    act_as(make_user(db, "accountant"))  # looks at the rates, sets nobody's salary
+    assert client.get("/statutory/rates").status_code == 200
+    assert (
+        client.put(f"/statutory/structure/{person.id}", json=body()).status_code == 403
+    )
+    for role in ("sales", "worker", "achari"):
         act_as(make_user(db, role))
         assert (
             client.put(f"/statutory/structure/{person.id}", json=body()).status_code

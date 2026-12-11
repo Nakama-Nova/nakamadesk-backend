@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.db.deps import get_db
+from app.db.deps import get_current_user, get_db
 from app.iam import service as iam
 from app.iam.service import require
 from app.models.expense import Expense
@@ -38,6 +38,21 @@ def _check_restoration(db: Session, user: User, restoration_id) -> None:
         )
     if not db.get(RestorationProject, restoration_id):
         raise HTTPException(status_code=404, detail="Restoration not found")
+
+
+def _may_see(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> User:
+    """Whoever may add expenses, or may only look at them (the accountant)."""
+    if not any(
+        iam.allowed(db, user, a)
+        for a in ("expenses:expense:read", "expenses:expense:write")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Operation not permitted. Missing permission: expenses:expense:read",
+        )
+    return user
 
 
 def _get(db: Session, expense_id: UUID) -> Expense:
@@ -73,7 +88,7 @@ def list_expenses(
     restoration_id: Optional[UUID] = Query(None),
     page: Page = Depends(),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require("expenses:expense:write")),
+    current_user: User = Depends(_may_see),
 ):
     query = db.query(Expense)
     if not include_voided:
@@ -97,7 +112,7 @@ def expense_summary(
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require("expenses:expense:write")),
+    current_user: User = Depends(_may_see),
 ):
     rows = profit_service.expenses_by_category(db, start_date, end_date)
     return {"total": sum((r["total"] for r in rows), 0), "by_category": rows}

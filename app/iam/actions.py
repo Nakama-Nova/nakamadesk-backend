@@ -105,6 +105,7 @@ ACTIONS = {
     "restoration:cost:read": "See what a restoration has cost",
     "scans:job:work": "Take part in scan jobs (capture, claim, upload results)",
     "scans:job:process": "Run scan jobs on the workshop PC and see every product scan",
+    "expenses:expense:read": "See expenses, without changing them",
     "expenses:expense:write": "Add, edit and list expenses",
     "expenses:expense:void": "Cancel a wrong expense",
     "assets:file:read": "See product files (artisans only a sculpture's)",

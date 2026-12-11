@@ -160,6 +160,31 @@ LABOUR_BOSS = (
     "labour:casual:pay",
 )
 
+# An outside accountant or CA: looks at everything about money, changes none of it.
+ACCOUNTANT_VIEW = (
+    "finance:ledger:read",
+    "finance:balance_sheet:read",
+    "reports:report:read",
+    "reports:dashboard:read",
+    "budgets:budget:read",
+    "sales:sale:read",
+    "sales:order:read",
+    "sales:invoice:read",
+    "sales:credit_note:read",
+    "sales:customer:read",
+    "sales:estimate:read",
+    "purchases:purchase:read",
+    "inventory:master:read",
+    "items:item:read",
+    "items:cost:read",
+    "expenses:expense:read",
+    "payroll:summary:read",
+    "payroll:records:read_all",
+    "statutory:payroll:read",
+    "demolition:building:read",
+    "labour:casual:read",
+)
+
 SYSTEM_ROLES = {
     "owner": ("Owner", ALLOW_ALL),
     "manager": (
@@ -183,10 +208,7 @@ SYSTEM_ROLES = {
             *BOARD,
         ),
     ),
-    "accountant": (
-        "Accountant",
-        _allow("finance:ledger:read", "finance:balance_sheet:read", *LEAVE_SELF),
-    ),
+    "accountant": ("Accountant / CA", _allow(*ACCOUNTANT_VIEW, *LEAVE_SELF)),
     "sales": (
         "Sales",
         _allow(
