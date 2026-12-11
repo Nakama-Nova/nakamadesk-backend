@@ -68,6 +68,7 @@ from app.api import (
     scans,
     shifts,
     site,
+    sms_settings,
     statutory,
     stock_locations,
     sync,
@@ -129,8 +130,8 @@ if settings.CORS_ORIGINS:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
-        allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Content-Type", "Authorization"],  # a signed-in shopper
     )
 
 app.include_router(access.router)
@@ -184,6 +185,7 @@ app.include_router(purchases.router)
 app.include_router(assets.router)
 app.include_router(public.router)
 app.include_router(online_payments.router)
+app.include_router(sms_settings.router)
 app.include_router(media.router)
 app.include_router(uploads.router)
 app.include_router(lab.router)

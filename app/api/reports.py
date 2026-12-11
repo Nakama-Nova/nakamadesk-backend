@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from app.api.demo_partners import share_of_partners
 from app.db.deps import get_db, get_uow
 from app.iam.service import require
 from app.models.user import User
@@ -189,7 +190,8 @@ def get_real_profit(
     Real profit: sales billed minus raw-material purchases, wages paid and
     expenses, month by month. RBAC: OWNER and MANAGER.
     """
-    return profit_service.profit_report(db, start_date, end_date)
+    report = profit_service.profit_report(db, start_date, end_date)
+    return {**report, "partners_share": share_of_partners(db)}
 
 
 @router.get("/business-lines")

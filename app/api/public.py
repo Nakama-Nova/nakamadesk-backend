@@ -7,7 +7,17 @@ customers' data are never returned.
 
 from typing import List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    Header,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -40,12 +50,15 @@ from app.schemas.public import (
 from app.services import (
     brand,
     comment_service,
+    enquiry_photo_service,
     journal_service,
     newsletter_service,
     public_service,
     razorpay_service,
+    recommendation_service,
     site_service,
 )
+from app.services.object_store import get_store_or_none
 
 router = APIRouter(prefix="/public", tags=["Public website"])
 
@@ -78,6 +91,20 @@ def catalog(
 def product(slug: str, uow: AbstractUnitOfWork = Depends(get_uow)):
     """One published product with its photos and (if any) 3D model."""
     return public_service.get_product(uow, slug)
+
+
+@router.get("/recommendations", response_model=List[PublicProduct])
+def recommendations(
+    seen: str = Query("", max_length=1000, description="Slugs looked at, by comma"),
+    limit: int = Query(4, ge=1, le=12),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """
+    Pieces to show next to the ones in `seen`; best sellers when it is empty. Nothing
+    about the visitor is kept.
+    """
+    slugs = [s for s in seen.split(",") if s][:10]
+    return recommendation_service.recommend(uow, seed_slugs=slugs, limit=limit)
 
 
 @router.get("/payment-info", response_model=PaymentInfo)
@@ -121,6 +148,26 @@ def checkout(
 def enquiry(req: EnquiryRequest, uow: AbstractUnitOfWork = Depends(get_uow)):
     """Custom piece request. Creates a draft custom order for staff to quote."""
     return public_service.enquiry(uow, req)
+
+
+@router.post(
+    "/orders/{order_number}/photos",
+    status_code=201,
+    dependencies=[Depends(public_rate_limit("enquiry-photo"))],
+)
+def add_enquiry_photo(
+    order_number: str,
+    phone: str = Form(..., max_length=20),
+    file: UploadFile = File(...),
+    store=Depends(get_store_or_none),
+    db: Session = Depends(get_db),
+):
+    """Attach a picture (up to 3) to a custom-order request. Only staff can see it."""
+    data = file.file.read(enquiry_photo_service.MAX_BYTES + 1)
+    count = enquiry_photo_service.add(
+        db, order_number, phone, file.content_type or "", data, store
+    )
+    return {"photos": count}
 
 
 @router.get(

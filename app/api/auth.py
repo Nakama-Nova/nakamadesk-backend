@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.ratelimit import public_rate_limit
@@ -21,7 +22,12 @@ from app.schemas.user import (
     UserResponse,
     UserUpdate,
 )
-from app.services import auth_service, login_guard, staff_code_service
+from app.services import (
+    auth_service,
+    device_session_service,
+    login_guard,
+    staff_code_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -105,17 +111,48 @@ def login(
     login_guard.clear(db, form_data.username, ip)
     request.state.actor_id, request.state.actor_name = user.id, user.username
 
-    # Store user_id (UUID) in the token instead of just username
-    token = create_access_token(
-        {"sub": str(user.id), "username": user.username, "tv": user.token_version or 0}
-    )
-
     return {
-        "access_token": token,
+        "access_token": _access_token(user),
+        "refresh_token": device_session_service.start(db, user),
         "token_type": "bearer",
         "username": user.username,
         "role": user.role,
     }
+
+
+def _access_token(user: User) -> str:
+    # the user's UUID, not the name, says who it is
+    return create_access_token(
+        {"sub": str(user.id), "username": user.username, "tv": user.token_version or 0}
+    )
+
+
+class RefreshToken(BaseModel):
+    refresh_token: str = Field(max_length=200)
+
+
+@router.post(
+    "/refresh", dependencies=[Depends(public_rate_limit("auth-refresh", per_minute=60))]
+)
+def refresh(body: RefreshToken, request: Request, db: Session = Depends(get_db)):
+    """
+    A new access token for a device that is already signed in. The refresh token
+    changes too: keep the one returned.
+    """
+    user, refresh_token = device_session_service.renew(db, body.refresh_token)
+    request.state.actor_id, request.state.actor_name = user.id, user.username
+    return {
+        "access_token": _access_token(user),
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+    }
+
+
+@router.post("/logout")
+def logout(body: RefreshToken, db: Session = Depends(get_db)):
+    """Sign this device out: its refresh token stops working."""
+    device_session_service.end(db, body.refresh_token)
+    return {"message": "Signed out"}
 
 
 @router.get("/me", response_model=UserResponse)
@@ -208,13 +245,11 @@ def change_my_password(
     if not auth_service.verify_password(body.current_password, user.password_hash):
         raise HTTPException(status_code=400, detail="Current password is wrong")
     auth_service.set_password(db, user, body.new_password, actor_id=user.id)
-    # the old session just ended; hand back a fresh one so the app stays signed in
-    token = create_access_token(
-        {"sub": str(user.id), "username": user.username, "tv": user.token_version}
-    )
+    # every session just ended; hand this device fresh ones so it stays signed in
     return {
         "message": "Password changed",
-        "access_token": token,
+        "access_token": _access_token(user),
+        "refresh_token": device_session_service.start(db, user),
         "token_type": "bearer",
     }
 

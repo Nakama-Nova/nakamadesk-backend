@@ -21,6 +21,13 @@ def stmts(role):
     return [(s, None) for s in defaults.SYSTEM_ROLES[role][1]]
 
 
+def may(table, role, action):
+    """What the table says, plus what the accountant / CA may look at."""
+    if role == "accountant" and action in defaults.ACCOUNTANT_VIEW:
+        return True
+    return role in table[action]
+
+
 # Old PAYMASTERS / attendance lists: payroll = owner+manager, attendance desk = +sales,
 # edit and GPS marking = owner+manager, marking yourself = owner.
 OM = {"owner", "manager"}
@@ -97,7 +104,7 @@ LEGACY_SALES = {
 @pytest.mark.parametrize("action", LEGACY_SALES)
 @pytest.mark.parametrize("role", [r.value for r in UserRole])
 def test_sales_and_purchases_parity_with_old_role_lists(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in LEGACY_SALES[action])
+    assert evaluator.decide(stmts(role), action) == may(LEGACY_SALES, role, action)
 
 
 # Production and inventory. OMA = owner+manager+achari; items are readable by all but the accountant.
@@ -137,7 +144,7 @@ LEGACY_FLOOR = {
 @pytest.mark.parametrize("action", LEGACY_FLOOR)
 @pytest.mark.parametrize("role", [r.value for r in UserRole])
 def test_production_and_inventory_parity_with_old_role_lists(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in LEGACY_FLOOR[action])
+    assert evaluator.decide(stmts(role), action) == may(LEGACY_FLOOR, role, action)
 
 
 # 3D Lab, restoration, scans, expenses, assets. LAB_VIEW = every role but sales/accountant.
@@ -149,6 +156,7 @@ LEGACY_LAB = {
     "restoration:project:delete": {"owner"},
     "scans:job:work": OM | {"artisan"},
     "scans:job:process": OM,
+    "expenses:expense:read": {"owner"},  # and the accountant, see may()
     "expenses:expense:write": OM,
     "expenses:expense:void": {"owner"},
     "assets:file:read": OM | {"artisan"},
@@ -160,7 +168,7 @@ LEGACY_LAB = {
 @pytest.mark.parametrize("action", LEGACY_LAB)
 @pytest.mark.parametrize("role", [r.value for r in UserRole])
 def test_lab_restoration_scans_parity_with_old_role_lists(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in LEGACY_LAB[action])
+    assert evaluator.decide(stmts(role), action) == may(LEGACY_LAB, role, action)
 
 
 # Letters, budgets, reports, dashboard.
@@ -171,6 +179,7 @@ LEGACY_DOCS = {
     "letters:completion_certificate:issue": {"owner"},
     "letters:profile:write": {"owner"},
     "sales:online_payments:manage": {"owner"},
+    "system:sms:manage": {"owner"},
     "letters:letter:void": {"owner"},
     "letters:letter:delete": {"owner"},
     "budgets:budget:read": OM,
@@ -183,7 +192,7 @@ LEGACY_DOCS = {
 @pytest.mark.parametrize("action", LEGACY_DOCS)
 @pytest.mark.parametrize("role", [r.value for r in UserRole])
 def test_letters_budgets_reports_parity_with_old_role_lists(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in LEGACY_DOCS[action])
+    assert evaluator.decide(stmts(role), action) == may(LEGACY_DOCS, role, action)
 
 
 def test_letter_kinds_match_the_registered_issue_actions():
@@ -235,25 +244,25 @@ HR_TABLE = {
 @pytest.mark.parametrize("action", HR_TABLE)
 @pytest.mark.parametrize("role", [r.value for r in UserRole])
 def test_hr_actions_follow_the_contract(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in HR_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(HR_TABLE, role, action)
 
 
 @pytest.mark.parametrize("action", LEGACY_PEOPLE)
 @pytest.mark.parametrize("role", [r.value for r in UserRole])
 def test_people_comments_site_parity_with_old_role_lists(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in LEGACY_PEOPLE[action])
+    assert evaluator.decide(stmts(role), action) == may(LEGACY_PEOPLE, role, action)
 
 
 @pytest.mark.parametrize("action", LEGACY_WORK)
 @pytest.mark.parametrize("role", [r.value for r in UserRole])
 def test_payroll_and_attendance_parity_with_old_role_lists(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in LEGACY_WORK[action])
+    assert evaluator.decide(stmts(role), action) == may(LEGACY_WORK, role, action)
 
 
 @pytest.mark.parametrize("action", LEGACY_FINANCE)
 @pytest.mark.parametrize("role", [r.value for r in UserRole])
 def test_finance_parity_with_old_role_lists(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in LEGACY_FINANCE[action])
+    assert evaluator.decide(stmts(role), action) == may(LEGACY_FINANCE, role, action)
 
 
 def test_every_system_role_document_is_valid():
@@ -485,7 +494,7 @@ TIMBER_TABLE = {
 @pytest.mark.parametrize("action", TIMBER_TABLE)
 @pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
 def test_timber_actions_follow_the_role(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in TIMBER_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(TIMBER_TABLE, role, action)
 
 
 # Demolition contracts: the owner records them.
@@ -504,7 +513,7 @@ DEMOLITION_TABLE = {
 @pytest.mark.parametrize("action", DEMOLITION_TABLE)
 @pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
 def test_demolition_actions_follow_the_role(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in DEMOLITION_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(DEMOLITION_TABLE, role, action)
 
 
 # Casual labour: whoever runs the day's work.
@@ -522,7 +531,7 @@ LABOUR_TABLE = {
 @pytest.mark.parametrize("action", LABOUR_TABLE)
 @pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
 def test_labour_actions_follow_the_role(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in LABOUR_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(LABOUR_TABLE, role, action)
 
 
 # The activity log is the owner's alone.
@@ -535,7 +544,7 @@ ACTIVITY_TABLE = {
 @pytest.mark.parametrize("action", ACTIVITY_TABLE)
 @pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
 def test_activity_actions_follow_the_role(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in ACTIVITY_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(ACTIVITY_TABLE, role, action)
 
 
 # Statutory pay: salary figures are paymaster territory, as payroll is.
@@ -549,13 +558,13 @@ STATUTORY_TABLE = {
 @pytest.mark.parametrize("action", STATUTORY_TABLE)
 @pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
 def test_statutory_actions_follow_the_role(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in STATUTORY_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(STATUTORY_TABLE, role, action)
 
 
 @pytest.mark.parametrize("action", POS_TABLE)
 @pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
 def test_till_actions_follow_the_role(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in POS_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(POS_TABLE, role, action)
 
 
 # Estimates show costs and profit: not for the sales desk.
@@ -568,7 +577,7 @@ ESTIMATE_TABLE = {
 @pytest.mark.parametrize("action", ESTIMATE_TABLE)
 @pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
 def test_estimate_actions_follow_the_role(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in ESTIMATE_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(ESTIMATE_TABLE, role, action)
 
 
 # The task board: everyone who does the shop's work (new, so no old list).
@@ -578,7 +587,7 @@ TASK_TABLE = {"tasks:task:work": EVERYONE - {"accountant"}}
 @pytest.mark.parametrize("action", TASK_TABLE)
 @pytest.mark.parametrize("role", [r.value for r in UserRole])
 def test_task_actions_follow_the_role(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in TASK_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(TASK_TABLE, role, action)
 
 
 # The Google Drive backup is the owner's alone.
@@ -588,7 +597,7 @@ BACKUP_TABLE = {"system:backup:read": {"owner"}, "system:backup:run": {"owner"}}
 @pytest.mark.parametrize("action", BACKUP_TABLE)
 @pytest.mark.parametrize("role", sorted(defaults.SYSTEM_ROLES))
 def test_backup_actions_follow_the_role(role, action):
-    assert evaluator.decide(stmts(role), action) == (role in BACKUP_TABLE[action])
+    assert evaluator.decide(stmts(role), action) == may(BACKUP_TABLE, role, action)
 
 
 def test_every_registered_action_is_covered_by_a_parity_table():
@@ -635,8 +644,8 @@ def test_items_hide_cost_without_the_cost_permission(client, db):
     assert Decimal(str(row["purchase_price"])) == 0
     act_as(make_user(db, "manager"))
     assert Decimal(str(client.get(f"/items/{item.id}").json()["purchase_price"])) == 4
-    act_as(make_user(db, "accountant"))
-    assert client.get(f"/items/{item.id}").status_code == 403
+    act_as(make_user(db, "accountant"))  # the CA checks stock value, so sees cost
+    assert Decimal(str(client.get(f"/items/{item.id}").json()["purchase_price"])) == 4
     db.delete(item)  # the shared test database keeps rows between tests
     db.commit()
 
@@ -657,7 +666,9 @@ def test_a_custom_role_is_honoured_by_offline_sync(client, db):
     db.add(item)
     db.commit()
     since = "2000-01-01T00:00:00"
-    clerk = make_user(db, "accountant")  # an accountant gets no items through sync
+    clerk = make_user(db, "accountant")
+    clerk.role = "nobody"  # a role with no rights gets no items through sync
+    db.commit()
     act_as(clerk)
     assert client.get("/sync/pull", params={"last_sync": since}).json()["items"] == []
     act_as(make_user(db, "owner"))

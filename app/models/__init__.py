@@ -34,6 +34,7 @@ from app.models.demolition import (  # noqa: E402,F401
     UserSignature,
 )
 from app.models.design import Design, DesignProduct  # noqa: F401
+from app.models.device_session import DeviceSession  # noqa: F401
 from app.models.estimate import Estimate  # noqa: F401
 from app.models.expense import Expense  # noqa: F401
 from app.models.furniture_carving import FurnitureCarving  # noqa: F401
@@ -114,6 +115,7 @@ from app.models.site_content import (  # noqa: F401
     SiteHit,
 )
 from app.models.sku_counter import SkuCounter  # noqa: F401
+from app.models.sms_gateway import SmsGateway  # noqa: E402,F401
 from app.models.staff_code import StaffCode  # noqa: F401
 from app.models.statutory import PtSlab, SalaryStructure, StatutoryRate  # noqa: F401
 from app.models.stock_level import StockLevel  # noqa: F401
