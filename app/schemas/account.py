@@ -17,6 +17,11 @@ class CodeRequest(BaseModel):
     email: EmailStr
 
 
+class GoogleSignIn(BaseModel):
+    credential: str = Field(max_length=4096)  # the ID token Google gave the browser
+    accept_terms: bool = False  # needed only the first time
+
+
 class CodeSent(BaseModel):
     message: str = "If that address can receive email, a code is on its way."
 
