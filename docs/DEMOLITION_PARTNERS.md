@@ -30,4 +30,6 @@ person's money counts in one of three ways (`kind`):
   repay". Neither is income or cost. Our own money here is only a record and is not posted.
 - The profit report (`GET /reports/profit`) still counts each building's whole result, and
   says beside it how much of that is the partners' (`partners_share`, all time).
-- Not done: taking that share out of the ledger's profit and loss.
+- The books take it out too: the all-time profit and loss shows "Partners' share of demolition
+  profit" as a cost, and today's balance sheet shows it as money owed. A chosen month or a past
+  day still shows the whole result, because shares are not worked out per date.

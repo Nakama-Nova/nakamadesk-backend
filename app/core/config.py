@@ -80,9 +80,13 @@ class Settings:
     # new accounts, so these are what actually stop someone running up the SMS/email bill.
     SMS_DAILY_LIMIT: int = int(os.getenv("SMS_DAILY_LIMIT", "300"))
     CODE_EMAILS_DAILY_LIMIT: int = int(os.getenv("CODE_EMAILS_DAILY_LIMIT", "1000"))
-    # "Continue with Google" for shoppers. The OAuth *web client ID* (public, not a
-    # secret; no client secret is needed). Empty: POST /account/google answers 503.
-    GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    # "Continue with Google" for shoppers. The shop's OAuth *web client ID* (public,
+    # not a secret; no client secret is needed). Defaulted here so every way of running
+    # the server has it; set GOOGLE_CLIENT_ID to use another.
+    GOOGLE_CLIENT_ID: str = (
+        os.getenv("GOOGLE_CLIENT_ID", "").strip()
+        or "371889987519-vvbbh58c2luh9om9v3nj2pq7adbkvv41.apps.googleusercontent.com"
+    )
     # --- Newsletter (Brevo) ---------------------------------------------------
     # Double opt-in sign-up. The confirmation email goes through Brevo's transactional API,
     # and a confirmed address is added to the Brevo list the owner writes campaigns for.
