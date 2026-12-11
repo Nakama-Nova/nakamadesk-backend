@@ -80,11 +80,46 @@ def test_catalog_shows_only_published_and_never_costs(auth_client: TestClient):
     assert set(row) == {
         "slug", "name", "item_type", "short_desc", "price", "made_to_order", "lead_time_days",
         "in_stock", "wood_type", "dimensions_mm", "category", "images", "renders",
-        "model_url", "ribbon",
+        "model_url", "ribbon", "highlights", "specs", "care_instructions", "warranty",
     }  # fmt: skip
     assert "purchase_price" not in row and "production_cost" not in row
     assert "current_stock" not in row and "sku" not in row
     assert row["in_stock"] is True
+
+
+def test_product_page_details_are_saved_and_shown(auth_client: TestClient):
+    specs = [
+        {"label": "Finish", "value": "Natural matte"},
+        {"label": "Weight", "value": "18 kg"},
+    ]
+    item = make_item(auth_client, name="Detailed Chair")
+    page = f"/public/catalog/{item['slug']}"
+    bare = auth_client.get(page).json()
+    assert (bare["highlights"], bare["specs"], bare["warranty"]) == ([], [], None)
+
+    r = auth_client.put(
+        f"/items/{item['id']}",
+        json={
+            "highlights": ["  Hand-carved backrest  ", "Solid teak"],
+            "specs": specs,
+            "care_instructions": "Dust with a dry cloth.",
+            "warranty": "Ask us",
+        },
+    )
+    assert r.status_code == 200, r.text
+    shown = auth_client.get(page).json()
+    assert shown["highlights"] == ["Hand-carved backrest", "Solid teak"]
+    assert shown["specs"] == specs  # in the order staff typed them
+    assert shown["care_instructions"] == "Dust with a dry cloth."
+    assert shown["warranty"] == "Ask us"
+
+    for bad in (
+        {"highlights": [" "]},
+        {"highlights": ["x"] * 9},
+        {"specs": [{"label": "Finish", "value": ""}]},
+        {"warranty": "x" * 501},
+    ):
+        assert auth_client.put(f"/items/{item['id']}", json=bad).status_code == 422, bad
 
 
 def test_publishing_makes_a_unique_slug_and_needs_a_price(auth_client: TestClient):

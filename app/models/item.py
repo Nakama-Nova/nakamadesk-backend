@@ -65,6 +65,11 @@ class Item(Base):
     )  # shopper-facing; `description` is internal
     wood_type = Column(String, nullable=True)
     dimensions_mm = Column(JSONB, nullable=True)  # {"l":700,"w":650,"h":950}
+    highlights = Column(JSONB, nullable=True)  # ["Hand-carved headboard", ...]
+    # A list, not an object: JSONB does not keep an object's key order
+    specs = Column(JSONB, nullable=True)  # [{"label":"Finish","value":"Matte"}]
+    care_instructions = Column(Text, nullable=True)
+    warranty = Column(Text, nullable=True)  # empty = the website says nothing
 
     # --- 3D Lab (staff only; never part of the public API) -----------------
     # furniture, or sculpture (a temple carving). The code (SKU) is generated from it.

@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.schemas.product_info import Spec
+
 
 class PublicImage(BaseModel):
     url: str
@@ -25,6 +27,10 @@ class PublicProduct(BaseModel):
     wood_type: Optional[str] = None
     dimensions_mm: Optional[Dict[str, Any]] = None
     category: Optional[str] = None
+    highlights: List[str] = []  # short selling points, one per bullet
+    specs: List[Spec] = []  # extra rows for the product information table
+    care_instructions: Optional[str] = None
+    warranty: Optional[str] = None
     images: List[PublicImage] = []
     renders: List[PublicImage] = []  # finished-piece render pictures
     model_url: Optional[str] = None  # .glb for the 3D viewer, when there is one
