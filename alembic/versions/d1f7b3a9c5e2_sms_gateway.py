@@ -1,7 +1,7 @@
 """SMS gateway settings saved by the owner
 
 Revision ID: d1f7b3a9c5e2
-Revises: c7a2d9e4f1b6
+Revises: d9b4e1c7a3f5
 """
 
 import sqlalchemy as sa
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "d1f7b3a9c5e2"
-down_revision = "c7a2d9e4f1b6"
+down_revision = "d9b4e1c7a3f5"
 branch_labels = None
 depends_on = None
 
