@@ -7,7 +7,17 @@ customers' data are never returned.
 
 from typing import List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    Header,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -40,6 +50,7 @@ from app.schemas.public import (
 from app.services import (
     brand,
     comment_service,
+    enquiry_photo_service,
     journal_service,
     newsletter_service,
     public_service,
@@ -47,6 +58,7 @@ from app.services import (
     recommendation_service,
     site_service,
 )
+from app.services.object_store import get_store_or_none
 
 router = APIRouter(prefix="/public", tags=["Public website"])
 
@@ -136,6 +148,26 @@ def checkout(
 def enquiry(req: EnquiryRequest, uow: AbstractUnitOfWork = Depends(get_uow)):
     """Custom piece request. Creates a draft custom order for staff to quote."""
     return public_service.enquiry(uow, req)
+
+
+@router.post(
+    "/orders/{order_number}/photos",
+    status_code=201,
+    dependencies=[Depends(public_rate_limit("enquiry-photo"))],
+)
+def add_enquiry_photo(
+    order_number: str,
+    phone: str = Form(..., max_length=20),
+    file: UploadFile = File(...),
+    store=Depends(get_store_or_none),
+    db: Session = Depends(get_db),
+):
+    """Attach a picture (up to 3) to a custom-order request. Only staff can see it."""
+    data = file.file.read(enquiry_photo_service.MAX_BYTES + 1)
+    count = enquiry_photo_service.add(
+        db, order_number, phone, file.content_type or "", data, store
+    )
+    return {"photos": count}
 
 
 @router.get(

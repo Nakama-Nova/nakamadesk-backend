@@ -22,8 +22,9 @@ from fastapi import (
     Query,
     Response,
 )
+from sqlalchemy.orm import Session
 
-from app.db.deps import get_uow
+from app.db.deps import get_db, get_uow
 from app.iam.service import require
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
@@ -39,7 +40,8 @@ from app.schemas.order import (
     PaymentVoid,
 )
 from app.schemas.sale import SaleResponse
-from app.services import order_invoice_service, order_service
+from app.services import enquiry_photo_service, order_invoice_service, order_service
+from app.services.object_store import get_store_or_none
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -113,6 +115,22 @@ def list_orders(
         order_type=order_type,
         source=source,
         search=search,
+    )
+
+
+@router.get("/{order_id}/photos/{number}", response_class=Response)
+def order_photo(
+    order_id: UUID,
+    number: int,
+    current_user: User = Depends(require("sales:order:read")),
+    store=Depends(get_store_or_none),
+    db: Session = Depends(get_db),
+):
+    """A picture the customer sent with a website request (custom_specs["photos"])."""
+    return Response(
+        enquiry_photo_service.read(db, order_id, number, store),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
     )
 
 
