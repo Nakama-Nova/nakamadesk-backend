@@ -1,7 +1,7 @@
 """two-step sign-in with an authenticator app
 
 Revision ID: e4a8c2f6b1d9
-Revises: d1f7b3a9c5e2
+Revises: c7a2e9d4f1b8
 """
 
 import sqlalchemy as sa
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "e4a8c2f6b1d9"
-down_revision = "d1f7b3a9c5e2"
+down_revision = "c7a2e9d4f1b8"
 branch_labels = None
 depends_on = None
 
