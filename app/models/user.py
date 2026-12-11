@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Column,
     Date,
@@ -96,6 +97,15 @@ class User(Base):
     # The number printed on the ID card and payslips (VS-0001), given once, never reused.
     staff_code = Column(String, unique=True, index=True, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    # Two-step sign-in (two_step_service): the key is encrypted, recovery codes are hashed.
+    totp_secret = Column(String, nullable=True)
+    totp_enabled_at = Column(DateTime(timezone=True), nullable=True)
+    totp_last_step = Column(BigInteger, nullable=True)
+    totp_recovery = Column(String, nullable=True)
+
+    @property
+    def two_step(self) -> bool:
+        return self.totp_enabled_at is not None
 
 
 # the counter behind staff_code (created with the table in tests, by the migration live)

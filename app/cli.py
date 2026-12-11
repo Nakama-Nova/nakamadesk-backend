@@ -2,6 +2,7 @@
 Admin commands that must work before anyone can log in.
 
     python -m app.cli create-owner
+    python -m app.cli two-step-off NAME   for an owner who lost the authenticator phone
     python -m app.cli finance-sync      write the ledger from sales and order payments
     python -m app.cli optimise-photos   show which published photos are oversized (changes nothing)
     python -m app.cli optimise-photos --apply   shrink them (WebP, at most 2000 px) and keep the new copies
@@ -33,6 +34,22 @@ def create_owner() -> int:
     finally:
         db.close()
     print(f"Owner '{user.username}' created.")
+    return 0
+
+
+def two_step_off(username: str) -> int:
+    from app.services import two_step_service
+
+    db = SessionLocal()
+    try:
+        user = auth_service.find_by_username(db, username)
+        if not user:
+            print("No such user.")
+            return 1
+        two_step_service.disable(db, user, user.id)
+    finally:
+        db.close()
+    print(f"Two-step sign-in is off for '{username}'.")
     return 0
 
 

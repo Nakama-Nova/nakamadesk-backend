@@ -2,7 +2,7 @@ import logging
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from app.services import (
     device_session_service,
     login_guard,
     staff_code_service,
+    two_step_service,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,10 +72,15 @@ def register(
 def login(
     request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
+    otp: str = Form("", max_length=20),
     db: Session = Depends(get_db),
 ):
     """
     Authenticate a user and return an access token.
+
+    Someone with two-step sign-in on sends `otp` too: the code from their
+    authenticator app, or a recovery code. Without it the reply is 401
+    "Enter the code from your authenticator app".
 
     Args:
         form_data (OAuth2PasswordRequestForm): Login credentials (username, password).
@@ -108,6 +114,12 @@ def login(
         raise HTTPException(
             status_code=401, detail="This account is switched off. Ask the owner."
         )
+    if user.two_step:
+        if not otp.strip():
+            raise HTTPException(status_code=401, detail=two_step_service.CODE_NEEDED)
+        if not two_step_service.check(db, user, otp):
+            login_guard.record_failure(db, form_data.username, ip)  # no guessing
+            raise HTTPException(status_code=401, detail=two_step_service.CODE_WRONG)
     login_guard.clear(db, form_data.username, ip)
     request.state.actor_id, request.state.actor_name = user.id, user.username
 
@@ -252,6 +264,85 @@ def change_my_password(
         "refresh_token": device_session_service.start(db, user),
         "token_type": "bearer",
     }
+
+
+class Password(BaseModel):
+    password: str = Field(max_length=200)
+
+
+class Code(BaseModel):
+    code: str = Field(max_length=20)
+
+
+def _me_with_password(db: Session, current_user: User, password: str) -> User:
+    user = db.get(User, current_user.id)  # in this request's own session
+    if not auth_service.verify_password(password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Password is wrong")
+    return user
+
+
+@router.post("/me/two-step/setup")
+def two_step_setup(
+    body: Password,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Step 1: a key for the authenticator app, as text, as an otpauth:// link and as a QR
+    code (rows of 0 and 1). Then call enable with the code the app shows.
+    """
+    user = _me_with_password(db, current_user, body.password)
+    if user.two_step:
+        raise HTTPException(status_code=409, detail="Two-step sign-in is already on")
+    return two_step_service.start(db, user)
+
+
+@router.post(
+    "/me/two-step/enable",
+    dependencies=[Depends(public_rate_limit("two-step-enable"))],
+)
+def two_step_enable(
+    body: Code,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Step 2: switches it on and returns the recovery codes. They are shown only now."""
+    user = db.get(User, current_user.id)
+    if user.two_step:
+        raise HTTPException(status_code=409, detail="Two-step sign-in is already on")
+    codes = two_step_service.enable(db, user, body.code)
+    if codes is None:
+        raise HTTPException(status_code=400, detail=two_step_service.CODE_WRONG)
+    return {"recovery_codes": codes}
+
+
+@router.post("/me/two-step/disable")
+def two_step_disable(
+    body: Password,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Switch your own two-step sign-in off (needs your password)."""
+    user = _me_with_password(db, current_user, body.password)
+    two_step_service.disable(db, user, user.id)
+    return {"message": "Two-step sign-in is off"}
+
+
+@router.post("/users/{user_id}/two-step/off")
+def two_step_off_for(
+    user_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require("people:user:reset_password")),
+):
+    """For someone who lost their phone. Signs them out everywhere. Needs the same
+    permission as resetting their password (the owner, by default)."""
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    iam.check_may_grant_role(db, current_user, user.role, strict=False)
+    user.token_version = (user.token_version or 0) + 1
+    two_step_service.disable(db, user, current_user.id)
+    return {"message": "Two-step sign-in is off for them"}
 
 
 @router.post(

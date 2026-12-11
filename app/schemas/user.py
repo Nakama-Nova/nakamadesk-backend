@@ -141,5 +141,6 @@ class UserResponse(UserBase):
     pay_upi: Optional[str] = None
     id_proof_type: Optional[str] = None
     id_proof_last4: Optional[str] = None
+    two_step: bool = False  # signs in with an authenticator code too
 
     model_config = ConfigDict(from_attributes=True)
