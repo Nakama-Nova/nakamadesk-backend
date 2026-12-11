@@ -1,15 +1,27 @@
 import re
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Dict, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+    field_validator,
+)
 
 from app.core.constants import GST_ALLOWED
+from app.schemas.product_info import Spec
 from app.services import pricing
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+Highlight = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
 
 
 class ItemBase(BaseModel):
@@ -43,6 +55,10 @@ class ItemBase(BaseModel):
     short_desc: Optional[str] = None
     wood_type: Optional[str] = None
     dimensions_mm: Optional[Dict[str, Any]] = None
+    highlights: Optional[List[Highlight]] = Field(default=None, max_length=8)
+    specs: Optional[List[Spec]] = Field(default=None, max_length=20)
+    care_instructions: Optional[str] = Field(default=None, max_length=1000)
+    warranty: Optional[str] = Field(default=None, max_length=500)
     is_furniture: bool = False
     size_presets: Optional[Dict[str, Any]] = None
     item_type: Literal["furniture", "sculpture"] = "furniture"
@@ -113,6 +129,10 @@ class ItemUpdate(BaseModel):
     short_desc: Optional[str] = None
     wood_type: Optional[str] = None
     dimensions_mm: Optional[Dict[str, Any]] = None
+    highlights: Optional[List[Highlight]] = Field(default=None, max_length=8)
+    specs: Optional[List[Spec]] = Field(default=None, max_length=20)
+    care_instructions: Optional[str] = Field(default=None, max_length=1000)
+    warranty: Optional[str] = Field(default=None, max_length=500)
     is_furniture: Optional[bool] = None
     size_presets: Optional[Dict[str, Any]] = None
     item_type: Optional[Literal["furniture", "sculpture"]] = None
