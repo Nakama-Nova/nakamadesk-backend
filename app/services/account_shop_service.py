@@ -5,7 +5,7 @@ orders that are tied to the account, and look at their own orders.
 Orders go through the same public checkout and enquiry code as guests, so prices,
 stock checks and the pincode rule are identical; the only difference is that the
 order records the account. A shopper only ever sees orders and addresses tied to
-their own account (a phone number alone proves nothing here).
+their own account or email (a phone number alone proves nothing here).
 """
 
 from typing import List, Optional
@@ -13,10 +13,12 @@ from uuid import UUID
 
 from fastapi import BackgroundTasks, HTTPException
 from pydantic import ValidationError
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.customer_account import CustomerAccount, CustomerAddress
 from app.models.order import Order
+from app.models.order_item import OrderItem
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.account import (
     AccountCheckoutRequest,
@@ -180,13 +182,39 @@ def enquiry(
     return public_service.enquiry(uow, guest, account_id=account.id)
 
 
+def _mine(account: CustomerAccount):
+    """
+    Orders placed while signed in, and guest orders given this email: the sign-in
+    code has proved the address is theirs, and its status mails already go there.
+    """
+    return or_(
+        Order.account_id == account.id,
+        and_(
+            Order.account_id.is_(None),
+            func.lower(Order.notify_email) == account.email,
+        ),
+    )
+
+
+def bought_item_ids(uow: AbstractUnitOfWork, account: CustomerAccount) -> list:
+    rows = (
+        uow.session.query(OrderItem.item_id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .filter(_mine(account), Order.status != "cancelled")
+        .filter(OrderItem.item_id.isnot(None))
+        .distinct()
+        .limit(30)
+    )
+    return [r[0] for r in rows]
+
+
 def list_orders(
     uow: AbstractUnitOfWork, account: CustomerAccount, limit: int, offset: int
 ) -> List[PublicOrder]:
     rows = (
         uow.session.query(Order)
         .options(joinedload(Order.items))
-        .filter(Order.account_id == account.id)
+        .filter(_mine(account))
         .order_by(Order.order_date.desc(), Order.id)
         .limit(limit)
         .offset(offset)
@@ -204,7 +232,7 @@ def own_order(
         .options(joinedload(Order.items))
         .filter(
             Order.order_number == order_number.strip().upper(),
-            Order.account_id == account.id,
+            _mine(account),
         )
         .first()
     )

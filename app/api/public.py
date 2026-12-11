@@ -44,6 +44,7 @@ from app.services import (
     newsletter_service,
     public_service,
     razorpay_service,
+    recommendation_service,
     site_service,
 )
 
@@ -78,6 +79,20 @@ def catalog(
 def product(slug: str, uow: AbstractUnitOfWork = Depends(get_uow)):
     """One published product with its photos and (if any) 3D model."""
     return public_service.get_product(uow, slug)
+
+
+@router.get("/recommendations", response_model=List[PublicProduct])
+def recommendations(
+    seen: str = Query("", max_length=1000, description="Slugs looked at, by comma"),
+    limit: int = Query(4, ge=1, le=12),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """
+    Pieces to show next to the ones in `seen`; best sellers when it is empty. Nothing
+    about the visitor is kept.
+    """
+    slugs = [s for s in seen.split(",") if s][:10]
+    return recommendation_service.recommend(uow, seed_slugs=slugs, limit=limit)
 
 
 @router.get("/payment-info", response_model=PaymentInfo)
