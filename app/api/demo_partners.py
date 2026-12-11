@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.demolition import MONEY, READ, Method, VoidIn, _mine
 from app.db.deps import get_db
 from app.iam.service import Access, require_place
-from app.models.demolition import DemoPartner, DemoPartnerMoney
+from app.models.demolition import DemoBuilding, DemoPartner, DemoPartnerMoney
 from app.services import audit
 from app.services import demolition_service as svc
 from app.services.labour_service import today
@@ -151,6 +151,22 @@ def _view(db: Session, building) -> dict:
         "partners": rows,
         "money": [MoneyRow.model_validate(m) for m in money],
     }
+
+
+def share_of_partners(db: Session) -> Decimal:
+    """What the partners' shares come to over every building, as of now; below zero
+    when they are carrying part of a loss."""
+    shared = db.query(DemoPartner.building_id).filter(
+        DemoPartner.kind.in_(("percent", "invested"))
+    )
+    return sum(
+        (
+            row["share"]
+            for b in db.query(DemoBuilding).filter(DemoBuilding.id.in_(shared))
+            for row in _view(db, b)["partners"]
+        ),
+        ZERO,
+    )
 
 
 def _partner(db: Session, acc: Access, partner_id) -> DemoPartner:

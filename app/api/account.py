@@ -29,11 +29,11 @@ from app.schemas.account import (
     TokenOut,
     VerifyRequest,
 )
-from app.schemas.public import PublicOrder
+from app.schemas.public import PublicOrder, PublicProduct
 from app.services import account_shop_service as shop
 from app.services import customer_account_service as service
 from app.services import phone_verification_service as phone_service
-from app.services import sms_service
+from app.services import recommendation_service, sms_service
 
 router = APIRouter(prefix="/account", tags=["Customer account"])
 
@@ -233,6 +233,22 @@ def enquiry(
     return shop.enquiry(uow, account, body)
 
 
+@router.get("/recommendations", response_model=List[PublicProduct])
+def my_recommendations(
+    seen: str = Query("", max_length=1000),
+    limit: int = Query(4, ge=1, le=12),
+    account: CustomerAccount = Depends(get_current_customer),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Pieces picked from what you have ordered (and looked at, in `seen`)."""
+    return recommendation_service.recommend(
+        uow,
+        seed_slugs=[s for s in seen.split(",") if s][:10],
+        seed_ids=shop.bought_item_ids(uow, account),
+        limit=limit,
+    )
+
+
 @router.get("/orders", response_model=List[PublicOrder])
 def my_orders(
     limit: int = Query(20, ge=1, le=50),
@@ -240,7 +256,7 @@ def my_orders(
     account: CustomerAccount = Depends(get_current_customer),
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
-    """Orders placed while signed in to this account, newest first."""
+    """Your orders, including ones placed as a guest with your email. Newest first."""
     return shop.list_orders(uow, account, limit, offset)
 
 

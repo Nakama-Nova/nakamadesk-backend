@@ -212,4 +212,6 @@ class ProfitReport(BaseModel):
     unpaid_wages: Decimal  # earned, not yet paid (as of now)
     advances_outstanding: Decimal  # lent to staff, not yet taken back (as of now)
     timber_stock_value: Decimal = Decimal("0")  # paid for the wood still in the yard
+    # the part of demolition results that is the partners', all time (`profit` has it all)
+    partners_share: Decimal = Decimal("0")
     raw_material_stock_value: Decimal  # as of now, at current prices

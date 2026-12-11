@@ -28,5 +28,6 @@ person's money counts in one of three ways (`kind`):
 - `balance` above zero: we owe them; below zero: they owe us.
 - Ledger: sharing partners' money is account 2500 "Partners' money"; a debt is 2400 "Loans to
   repay". Neither is income or cost. Our own money here is only a record and is not posted.
-- Not done yet: taking the partners' share out of the overall profit report and the ledger's
-  profit and loss. Those show the building's whole result; only this view shows our part.
+- The profit report (`GET /reports/profit`) still counts each building's whole result, and
+  says beside it how much of that is the partners' (`partners_share`, all time).
+- Not done: taking that share out of the ledger's profit and loss.

@@ -143,3 +143,14 @@ def test_a_debt_is_a_loan_in_the_books_and_our_own_money_is_not_posted(client_as
     amount, zero = D("7000"), D("0")
     assert lines(db, lent) == {("1010", amount, zero), ("2400", zero, amount)}
     assert entries_of(db, "demo_partner_money", by_amount[D("9000")]) == []
+
+
+def test_the_profit_report_says_how_much_is_the_partners(client_as, db):
+    c, _ = client_as("owner")
+    before = D(c.get("/reports/profit").json()["partners_share"])
+    b = building(c, make_location(db, "Yard"), agreed_amount="1000")
+    post(c, b, "payments", paid_on="1957-05-01", amount="1000", purpose="price")
+    assert partner(c, b, "Gopi", "25").status_code == 201
+    got = c.get("/reports/profit")
+    assert got.status_code == 200, got.text
+    assert D(got.json()["partners_share"]) - before == D("-250")
