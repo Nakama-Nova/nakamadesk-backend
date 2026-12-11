@@ -25,9 +25,11 @@ from app.schemas.site import (
     BannerOut,
     RibbonIn,
     RibbonRow,
+    SiteTextIn,
+    SiteTextRow,
     StatsOut,
 )
-from app.services import media_service, site_service
+from app.services import media_service, site_service, site_texts
 from app.services.object_store import S3Store, get_store_or_none
 
 router = APIRouter(prefix="/site", tags=["Website content"])
@@ -122,6 +124,26 @@ async def post_banner_image(
     return site_service.save_banner_image(
         db, file.content_type or "", data, store, current_user.id
     )
+
+
+@router.get("/texts", response_model=List[SiteTextRow])
+def get_texts(
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    """The words on the website that can be changed, with what is saved for each."""
+    return site_texts.rows(db)
+
+
+@router.put("/texts/{key}", response_model=List[SiteTextRow])
+def put_text(
+    key: str,
+    body: SiteTextIn,
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    """Change one text. Send null or nothing to go back to the original words."""
+    return site_texts.save(db, key, body.value, current_user.id)
 
 
 @router.get("/stats", response_model=StatsOut)

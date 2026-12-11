@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Text,
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -116,6 +117,22 @@ class SiteBanner(Base):
             and (self.starts_on is None or today >= self.starts_on)
             and (self.ends_on is None or today <= self.ends_on)
         )
+
+
+class SiteText(Base):
+    """
+    Words on the website that staff have changed. Which words can be changed, and the
+    original of each, is the list in `site_texts.FIELDS`; no row means the original shows.
+    """
+
+    __tablename__ = "site_texts"
+
+    key = Column(String(40), primary_key=True)
+    value = Column(Text, nullable=False)
+    updated_at = Column(DateTime, nullable=False, default=_now, onupdate=_now)
+    updated_by = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class SiteHit(Base):
