@@ -23,6 +23,7 @@ from app.schemas.account import (
     AddressOut,
     CodeRequest,
     CodeSent,
+    GoogleSignIn,
     PhoneCodeRequest,
     PhoneCodeSent,
     PhoneVerifyRequest,
@@ -32,8 +33,8 @@ from app.schemas.account import (
 from app.schemas.public import PublicOrder, PublicProduct
 from app.services import account_shop_service as shop
 from app.services import customer_account_service as service
+from app.services import google_signin_service, recommendation_service, sms_service
 from app.services import phone_verification_service as phone_service
-from app.services import recommendation_service, sms_service
 
 router = APIRouter(prefix="/account", tags=["Customer account"])
 
@@ -70,6 +71,25 @@ def verify(body: VerifyRequest, db: Session = Depends(get_db)):
     account, created = service.verify_code(
         db, body.email, body.code, body.name, body.accept_terms
     )
+    return TokenOut(
+        access_token=service.issue_token(account),
+        expires_in=service.TOKEN_MINUTES * 60,
+        is_new_account=created,
+    )
+
+
+@router.post(
+    "/google",
+    response_model=TokenOut,
+    dependencies=[Depends(public_rate_limit("account-verify"))],
+)
+def google(body: GoogleSignIn, db: Session = Depends(get_db)):
+    """
+    Sign in with Google. The same email as an emailed-code account is the same account.
+    The first time, send `accept_terms: true` too.
+    """
+    email, name = google_signin_service.verify(body.credential)
+    account, created = service.sign_in(db, email, name, body.accept_terms)
     return TokenOut(
         access_token=service.issue_token(account),
         expires_in=service.TOKEN_MINUTES * 60,

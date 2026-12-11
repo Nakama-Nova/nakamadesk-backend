@@ -126,7 +126,21 @@ def verify_code(
         row.attempts += 1
         db.commit()
         raise HTTPException(status_code=400, detail=BAD_CODE)
+    return sign_in(db, email, name, accept_terms, row)
 
+
+def sign_in(
+    db: Session,
+    email: str,
+    name: Optional[str],
+    accept_terms: bool,
+    code_row: Optional[LoginCode] = None,
+) -> tuple:
+    """
+    For an email address already proven (by our code, or by Google): find the account
+    or create it. Returns (account, created). A code is used up only on success.
+    """
+    now = _now()
     account = (
         db.query(CustomerAccount)
         .filter(CustomerAccount.email == email, CustomerAccount.is_active.is_(True))
@@ -146,7 +160,8 @@ def verify_code(
             terms_accepted_at=now,
         )
         db.add(account)
-    row.used_at = now
+    if code_row is not None:
+        code_row.used_at = now
     account.email_verified_at = account.email_verified_at or now
     account.last_login_at = now
     try:
