@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.core import security
 from app.core.config import settings
 from app.models.customer_account import CustomerAccount, PhoneCode
-from app.services import sms_service
+from app.services import sms_gateway_service, sms_service
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +105,13 @@ def request_code(db: Session, account: CustomerAccount, raw_phone: str) -> None:
     db.commit()
 
     try:
-        sms_service.send(phone, settings.SMS_OTP_TEMPLATE.format(code=code))
+        gateway = sms_gateway_service.active(db)
+        if gateway:  # set up by the owner in the desktop app
+            sms_gateway_service.send(
+                gateway, phone, sms_gateway_service.otp_message(gateway, code)
+            )
+        else:
+            sms_service.send(phone, settings.SMS_OTP_TEMPLATE.format(code=code))
     except sms_service.SmsNotConfigured:
         raise HTTPException(
             status_code=503, detail="Phone verification is not set up yet"
