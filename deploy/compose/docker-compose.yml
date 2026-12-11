@@ -41,7 +41,7 @@ services:
       PAY_UPI_ID: ${PAY_UPI_ID:-}
       PAY_UPI_NAME: ${PAY_UPI_NAME:-}
       PAY_PHONE: ${PAY_PHONE:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-371889987519-vvbbh58c2luh9om9v3nj2pq7adbkvv41.apps.googleusercontent.com}  # public, not a secret
       S3_BUCKET: ${S3_BUCKET:-}
       S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
