@@ -165,7 +165,12 @@ class SiteTextRow(BaseModel):
     max_length: int
     lines: int
     original: str
-    value: Optional[str] = None
+    value: Optional[str] = None  # what visitors see (null: the original)
+    draft: Optional[str] = None  # not published yet (empty: back to the original)
+
+
+class PreviewLink(BaseModel):
+    url: str
 
 
 # ---- visitor numbers

@@ -18,7 +18,8 @@ def upgrade() -> None:
     op.create_table(
         "site_texts",
         sa.Column("key", sa.String(40), primary_key=True),
-        sa.Column("value", sa.Text(), nullable=False),
+        sa.Column("value", sa.Text(), nullable=True),
+        sa.Column("draft", sa.Text(), nullable=True),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
         sa.Column(
             "updated_by",

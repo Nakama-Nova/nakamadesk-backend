@@ -23,6 +23,7 @@ from app.schemas.site import (
     AnnouncementOut,
     BannerIn,
     BannerOut,
+    PreviewLink,
     RibbonIn,
     RibbonRow,
     SiteTextIn,
@@ -142,8 +143,37 @@ def put_text(
     current_user: User = Depends(require("site:content:manage")),
     db: Session = Depends(get_db),
 ):
-    """Change one text. Send null or nothing to go back to the original words."""
+    """
+    Keep a change to one text as a draft (null or nothing: back to the original words).
+    The website does not change until the drafts are published.
+    """
     return site_texts.save(db, key, body.value, current_user.id)
+
+
+@router.post("/texts/publish", response_model=List[SiteTextRow])
+def publish_texts(
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    """Put every draft on the website."""
+    return site_texts.publish(db, current_user.id)
+
+
+@router.post("/texts/discard", response_model=List[SiteTextRow])
+def discard_texts(
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    """Throw every draft away."""
+    return site_texts.discard(db)
+
+
+@router.post("/texts/preview-link", response_model=PreviewLink)
+def text_preview_link(
+    current_user: User = Depends(require("site:content:manage")),
+):
+    """A link that shows the website with the drafts in place, for one hour."""
+    return {"url": site_texts.preview_link(current_user.id)}
 
 
 @router.get("/stats", response_model=StatsOut)

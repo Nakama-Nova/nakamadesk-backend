@@ -253,9 +253,17 @@ def banner(db: Session = Depends(get_db)):
 
 
 @router.get("/texts", response_model=Dict[str, str])
-def texts(db: Session = Depends(get_db)):
-    """Words the shop has changed on the website, by name."""
-    return site_texts.public(db)
+def texts(
+    preview: Optional[str] = Query(None, max_length=1000),
+    db: Session = Depends(get_db),
+):
+    """
+    Words the shop has changed on the website, by name. With the `preview` key from
+    the staff app, unpublished drafts are included.
+    """
+    if preview:
+        site_texts.check_preview(preview)
+    return site_texts.public(db, preview=bool(preview))
 
 
 @router.get("/journal", response_model=List[PublicJournalCard])

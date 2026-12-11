@@ -122,13 +122,17 @@ class SiteBanner(Base):
 class SiteText(Base):
     """
     Words on the website that staff have changed. Which words can be changed, and the
-    original of each, is the list in `site_texts.FIELDS`; no row means the original shows.
+    original of each, is the list in `site_texts.FIELDS`.
+
+    `value` is what visitors see (null: the original). `draft` is a change waiting to be
+    published (null: none waiting; empty: waiting to go back to the original).
     """
 
     __tablename__ = "site_texts"
 
     key = Column(String(40), primary_key=True)
-    value = Column(Text, nullable=False)
+    value = Column(Text, nullable=True)
+    draft = Column(Text, nullable=True)
     updated_at = Column(DateTime, nullable=False, default=_now, onupdate=_now)
     updated_by = Column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
