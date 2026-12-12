@@ -1,13 +1,11 @@
-"""Hardening: markup in bill PDFs, wages over sync, response headers, caller address."""
+"""Hardening: markup in bill PDFs, response headers, caller address."""
 
 import uuid
-from datetime import date, datetime, timezone
 
 from starlette.requests import Request
 
 from app.core import ratelimit
 from app.core.security import create_access_token
-from app.models.attendance import Attendance
 from app.models.audit_log import AuditLog
 from tests.test_staff import login, new_staff
 
@@ -82,53 +80,6 @@ def test_customer_name_with_markup_still_prints_and_is_not_fetched(auth_client):
     pdf = auth_client.get(f"/invoices/{sale['invoice_number']}/pdf")
     assert pdf.status_code == 200
     assert pdf.headers["content-type"] == "application/pdf"
-
-
-# ------------------------------------------------------------------ wages over sync
-def _push_attendance(client, att_id, action, **payload):
-    op = {
-        "id": str(uuid.uuid4()),
-        "entity": "attendance",
-        "action": action,
-        "payload": {"id": att_id, **payload},
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    r = client.post("/sync/push", json={"operations": [op]})
-    assert r.status_code == 200, r.text
-    assert not r.json()["failed"], r.json()
-
-
-def test_sales_user_cannot_set_own_wage_through_sync(client_as, db):
-    client, user = client_as("sales")
-    att_id = str(uuid.uuid4())
-    _push_attendance(
-        client,
-        att_id,
-        "create",
-        user_id=str(user.id),
-        date=date.today().isoformat(),
-        status="present",
-        daily_wage=99999,
-        payment_status="paid",
-    )
-    row = db.get(Attendance, uuid.UUID(att_id))
-    assert float(row.daily_wage) == float(user.base_daily_wage or 0)
-    assert row.payment_status == "pending"
-
-    # nor raise it afterwards
-    _push_attendance(
-        client,
-        att_id,
-        "update",
-        user_id=str(user.id),
-        date=date.today().isoformat(),
-        status="present",
-        daily_wage=99999,
-        payment_status="paid",
-    )
-    db.refresh(row)
-    assert float(row.daily_wage) == float(user.base_daily_wage or 0)
-    assert row.payment_status == "pending"
 
 
 # ------------------------------------------------------------------ ending sessions

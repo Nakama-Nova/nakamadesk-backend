@@ -70,10 +70,9 @@ Backend layering is strict: `api → services → repositories → models`. Rout
 ## 4. Offline sync design
 
 - **Push** `POST /sync/push`: a batch (max 500) of `{id, entity, action, payload, updated_at}`. `id` is the client's operation UUID and is stored as `SyncLog.client_id` (unique), which makes pushes **idempotent**: replaying a batch is safe.
-- Each operation runs in its own **SAVEPOINT** (`begin_nested`), so one bad operation fails alone and the rest commit. Response is `{success: [...], failed: [...]}`. Unexpected errors are logged server-side and returned as a generic message.
-- Entities with handlers (`SYNC_HANDLER_REGISTRY`): `sale`, `item`, `attendance`, `raw_material`.
-- **Attendance over sync** never lets the client decide the wage, pay status, plant unit or location status. A GPS-marked row is owner/manager only; see section 4a.
-- **Conflicts**: last-write-wins by `updated_at` (`LWWResolver`). Stock on `item` and `raw_material` uses `StockDeltaResolver`: the payload value is an additive **delta**, not an absolute value.
+- Push takes one thing: **new bills** (`entity: sale`, `action: create`) made while the till was offline. Everything else is refused; change it through the normal routes while online.
+- Each bill runs in its own **SAVEPOINT** (`begin_nested`), so one bad bill fails alone and the rest commit. Response is `{success: [...], failed: [...]}`. Unexpected errors are logged server-side and returned as a generic message.
+- A synced bill goes through the same sales logic as one made online (stock, tax, bill number). It is recorded even when stock is short.
 - **Pull** `GET /sync/pull?last_sync=...&limit=500`: returns changed rows ordered by `(updated_at, id)` plus a `deleted` list of tombstones (`{entity, record_id, deleted_at}`) from the `sync_tombstones` table. Deleting a synced model through the repository writes a tombstone automatically.
 - **Desktop side**: `services/sync_service.py` runs on a 60 s timer from `MainWindow`, pushes the SQLite outbox in batches of 200, and pulls from epoch for a full sync.
 

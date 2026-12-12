@@ -29,6 +29,7 @@ services:
     env_file: .env
     environment:
       TRUST_PROXY_HEADERS: "1" # Caddy overwrites X-Forwarded-For
+      REDIS_URL: redis://redis:6379/0
     # One worker keeps memory low (the Dockerfile default is 2). Raise API_WORKERS and API_MEM in
     # /opt/nakama/app.env when there is memory to spare.
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
@@ -36,9 +37,20 @@ services:
               "--timeout-graceful-shutdown", "5"]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
     # No volume: product photos and 3D models live in S3 (public/ prefix, served by /media), so
     # this container keeps nothing on disk. The only state on the server is the database volume.
     mem_limit: ${API_MEM:-500m}
+    logging: *logging
+
+  # Cache for what website visitors read (app/core/cache.py). Memory only: losing it
+  # loses nothing, and the API carries on without it.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no",
+              "--maxmemory", "48mb", "--maxmemory-policy", "volatile-lru"]
+    mem_limit: 96m
     logging: *logging
 
   # Runs once per deploy before the API restarts. Migrations must stay additive (docs/ONBOARDING.md).

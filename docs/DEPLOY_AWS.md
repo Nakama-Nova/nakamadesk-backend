@@ -190,3 +190,14 @@ Multi-AZ database, a load balancer, alarms beyond auto-recover, and cost alerts.
 
 ## Tear down
 `aws cloudformation delete-stack --stack-name nakama`. The S3 bucket is kept on purpose (empty and delete it by hand, after downloading the `db/` dumps you want); **The database is in a volume on the server's disk and is deleted with the server**: run `sudo systemctl start nakama-db-backup` first and keep the dump.
+
+## Alerts
+
+Two free services tell you when something breaks. Both are set up once.
+
+1. **Site down.** In an uptime monitor (UptimeRobot or similar) watch
+   `https://api.vrikshastudios.com/health/`. It answers 503 when the database is down.
+   Pause alerts from 00:00 to 04:55 IST, when the server is stopped for the night.
+2. **Backup missed.** In healthchecks.io (or similar) make a check that expects a ping every
+   6 hours, with a grace of 6 hours to cover the night stop. On the server add
+   `BACKUP_PING_URL=<the check's address>` to `/opt/nakama/aws.env`.

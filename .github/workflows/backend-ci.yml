@@ -192,6 +192,16 @@ jobs:
           $COMPOSE logs api migrate
           exit 1
 
+      - name: The website cache works with a real Redis
+        run: |
+          $COMPOSE exec -T api python -c "
+          import urllib.request as u
+          get = lambda: u.urlopen('http://127.0.0.1:8000/public/catalog', timeout=4).headers['X-Cache']
+          first, second = get(), get()
+          print(first, second)
+          assert second == 'HIT'
+          "
+
       - name: Database is at the newest migration, API runs as a non-root user
         run: |
           current="$($COMPOSE exec -T api alembic current)"
