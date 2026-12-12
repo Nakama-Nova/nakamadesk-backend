@@ -114,6 +114,7 @@ from app.models.site_content import (  # noqa: F401
     SiteAnnouncement,
     SiteBanner,
     SiteHit,
+    SiteText,
 )
 from app.models.sku_counter import SkuCounter  # noqa: F401
 from app.models.sms_gateway import SmsGateway  # noqa: E402,F401
