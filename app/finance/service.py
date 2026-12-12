@@ -31,6 +31,7 @@ from app.finance.schemas import (
     ClosingIn,
     EditIn,
     EntryOut,
+    HistoryOut,
     JournalIn,
     Ledger,
     LedgerLine,
@@ -39,6 +40,8 @@ from app.finance.schemas import (
     TrialBalance,
     TrialBalanceRow,
 )
+from app.models.audit_log import AuditLog
+from app.models.user import User
 from app.services import audit
 from app.services.profit_service import india_today
 
@@ -526,6 +529,87 @@ def list_entries(
         .all()
     )
     return [to_out(session, e) for e in rows]
+
+
+# --------------------------------------------------------------------------- history
+def _entry_change(entry: EntryOut) -> tuple:
+    if entry.kind == "reversal":
+        what = "Entry reversed"
+    elif "(corrects the entry of " in entry.memo:
+        what = "Entry corrected"
+    else:
+        what = "Entry typed in"
+    lines = ", ".join(
+        f"{'Dr' if ln.debit else 'Cr'} {ln.account_name} {ln.debit or ln.credit}"
+        for ln in entry.lines
+    )
+    return what, f"{entry.memo} (dated {entry.entry_date}): {lines}"
+
+
+def _setup_change(session: Session, log: AuditLog) -> tuple:
+    old, new = log.old_data or {}, log.new_data or {}
+    if log.table_name == "finance_settings":
+        closed = new.get("closed_through")
+        was = old.get("closed_through") or "open"
+        what = "Books closed" if closed else "Books opened again"
+        return what, f"Closed up to {closed or 'nothing'} (was {was}). " + (
+            new.get("reason") or ""
+        )
+    account = session.get(FinanceAccount, UUID(log.row_id))
+    code = account.code if account else ""
+    if log.action == "INSERT":
+        return f"Account {code} added", f"{new.get('name')} ({new.get('type')})"
+    changes = []
+    if old.get("name") != new.get("name"):
+        changes.append(f"name: {old.get('name')} to {new.get('name')}")
+    if old.get("is_active") != new.get("is_active"):
+        changes.append("switched on" if new.get("is_active") else "switched off")
+    return f"Account {code} changed", ", ".join(changes) or "saved unchanged"
+
+
+def history(session: Session, limit: int, offset: int) -> List[HistoryOut]:
+    """What was changed in the books, newest first: entries typed in, corrected or
+    reversed (also the ones the app reverses when a record changes), accounts added or
+    changed, and closing. Ordinary postings from records are left to the entry list."""
+    top = offset + limit
+    entries = (
+        session.query(FinanceEntry)
+        .filter(FinanceEntry.kind.in_(("manual", "reversal")))
+        .order_by(FinanceEntry.created_at.desc(), FinanceEntry.id)
+        .limit(top)
+        .all()
+    )
+    logs = (
+        session.query(AuditLog)
+        .filter(AuditLog.table_name.in_(("finance_accounts", "finance_settings")))
+        .order_by(AuditLog.timestamp.desc(), AuditLog.id)
+        .limit(top)
+        .all()
+    )
+    rows = [(e.created_at, e.created_by, e) for e in entries]
+    rows += [(a.timestamp, a.user_id, a) for a in logs]
+    rows.sort(key=lambda r: r[0], reverse=True)
+    rows = rows[offset:top]
+    names = {
+        u.id: u.full_name or u.username
+        for u in session.query(User).filter(User.id.in_({r[1] for r in rows}))
+    }
+    out = []
+    for at, user_id, row in rows:
+        what, details = (
+            _entry_change(to_out(session, row))
+            if isinstance(row, FinanceEntry)
+            else _setup_change(session, row)
+        )
+        out.append(
+            HistoryOut(
+                at=at.replace(tzinfo=timezone.utc),
+                who=names.get(user_id, "The app"),
+                what=what,
+                details=details,
+            )
+        )
+    return out
 
 
 # --------------------------------------------------------------------------- reports

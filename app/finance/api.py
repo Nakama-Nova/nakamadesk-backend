@@ -16,6 +16,7 @@ from app.finance.schemas import (
     ClosingIn,
     EditIn,
     EntryOut,
+    HistoryOut,
     JournalIn,
     Ledger,
     ProblemOut,
@@ -109,6 +110,17 @@ def account_ledger(
 ):
     """One account's entries with a running balance, after an opening balance."""
     return service.ledger(db, code, date_from, date_to)
+
+
+@router.get("/history", response_model=List[HistoryOut])
+def change_history(
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    _: User = Depends(require(READ)),
+    db: Session = Depends(get_db),
+):
+    """Who changed what in the books, newest first."""
+    return service.history(db, limit, offset)
 
 
 @router.get("/entries", response_model=List[EntryOut])
