@@ -51,3 +51,23 @@ def test_invalid_customer_data(auth_client: TestClient):
     payload = {"phone": "1231231234"}
     response = auth_client.post("/customers/", json=payload)
     assert response.status_code == 422  # Validation error
+
+
+def test_a_customer_with_an_order_is_not_deleted(client_as):
+    c, _ = client_as("owner")
+    made = c.post(
+        "/customers/",
+        json={"name": "Has Order", "phone": f"7766554{uuid.uuid4().hex[:3]}"},
+    ).json()
+    order = c.post(
+        "/orders/",
+        json={
+            "customer_id": made["id"],
+            "items": [{"item_name": "Mandapam", "quantity": 1, "unit_price": "100"}],
+        },
+    )
+    assert order.status_code in (200, 201), order.text
+    r = c.delete(f"/customers/{made['id']}")
+    assert r.status_code == 409, r.text
+    assert "cannot be deleted" in r.json()["detail"]
+    assert c.get(f"/customers/{made['id']}").status_code == 200
