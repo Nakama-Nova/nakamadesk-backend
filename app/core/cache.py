@@ -33,6 +33,7 @@ PATHS = (
     "/public/announcement",
     "/public/banner",
     "/public/comments",
+    "/public/settings",
 )
 TABLES = {
     "items",
@@ -44,6 +45,8 @@ TABLES = {
     "journal_posts",
     "journal_photos",
     "customer_comments",
+    "business_profile",
+    "shop_settings",
 }
 
 _client = None

@@ -1,6 +1,6 @@
 """E-way bill for timber leaving on a bill: whether one is needed, and what to enter on
 ewaybillgst.gov.in. The limits are the published ones; the accountant confirms them
-(EWAY_STATE_LIMITS changes a state's own limit)."""
+(the owner changes them under Settings, Alerts and limits)."""
 
 import re
 from datetime import timedelta
@@ -8,12 +8,10 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.models.sale import Sale
 from app.models.timber import TimberLot
-from app.services import gst, letter_service
+from app.services import gst, letter_service, shop_settings
 
-BETWEEN_STATES = Decimal("50000")
 HSN = {"log": "4403", "sawn": "4407"}
 IST_AHEAD = timedelta(hours=5, minutes=30)  # the database keeps UTC stamps
 
@@ -28,11 +26,13 @@ UNITS = {
 }
 
 
-def limit_for(from_state, to_state) -> Decimal:
+def limit_for(db: Session, from_state, to_state) -> Decimal:
     """A consignment worth more than this needs an e-way bill."""
+    limits = shop_settings.values(db, "alerts")
     if from_state and to_state and from_state != to_state:
-        return BETWEEN_STATES
-    return Decimal(str(settings.EWAY_STATE_LIMITS.get(from_state, BETWEEN_STATES)))
+        return Decimal(limits["eway_between_states"])
+    own = limits["eway_state_limits"].get(from_state)
+    return Decimal(own or limits["eway_between_states"])
 
 
 def _d(v) -> Decimal:
@@ -49,7 +49,7 @@ def summary(db: Session, sale: Sale) -> dict:
         sale.eway_to_state or sale.place_of_supply or gst.state_of(theirs) or from_state
     )
     between = bool(from_state and to_state and from_state != to_state)
-    limit = limit_for(from_state, to_state)
+    limit = limit_for(db, from_state, to_state)
 
     lines, has_timber = [], False
     for x in sale.items:

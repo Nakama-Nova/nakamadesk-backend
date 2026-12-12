@@ -67,6 +67,7 @@ from app.api import (
     sales,
     scans,
     shifts,
+    shop_settings,
     site,
     sms_settings,
     statutory,
@@ -189,6 +190,7 @@ app.include_router(assets.router)
 app.include_router(public.router)
 app.include_router(online_payments.router)
 app.include_router(sms_settings.router)
+app.include_router(shop_settings.router)
 app.include_router(media.router)
 app.include_router(uploads.router)
 app.include_router(lab.router)

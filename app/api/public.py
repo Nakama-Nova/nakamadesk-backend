@@ -46,6 +46,7 @@ from app.schemas.public import (
     PublicComment,
     PublicOrder,
     PublicProduct,
+    PublicSettings,
 )
 from app.services import (
     brand,
@@ -107,17 +108,25 @@ def recommendations(
     return recommendation_service.recommend(uow, seed_slugs=slugs, limit=limit)
 
 
+@router.get("/settings", response_model=PublicSettings)
+def public_settings(db: Session = Depends(get_db)):
+    """The shop's details and promises as the owner last saved them."""
+    return public_service.public_settings(db)
+
+
 @router.get("/payment-info", response_model=PaymentInfo)
-def payment_info():
+def payment_info(db: Session = Depends(get_db)):
     """How to pay: confirm with staff by phone, then cash or UPI."""
-    return public_service.payment_info()
+    return public_service.payment_info(db)
 
 
 @router.get("/delivery-check", response_model=DeliveryCheck)
-def delivery_check(pincode: str = Query(..., pattern=r"^\d{6}$")):
+def delivery_check(
+    pincode: str = Query(..., pattern=r"^\d{6}$"), db: Session = Depends(get_db)
+):
     """Do we deliver to this pincode?"""
     return DeliveryCheck(
-        pincode=pincode, serviceable=public_service.is_serviceable(pincode)
+        pincode=pincode, serviceable=public_service.is_serviceable(db, pincode)
     )
 
 

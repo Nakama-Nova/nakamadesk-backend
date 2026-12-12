@@ -25,8 +25,8 @@ def D(v):
     "seller,buyer,limit",
     [(KA, KA, 50000), (TN, TN, 100000), (MH, MH, 100000), (MH, KA, 50000)],
 )
-def test_the_limit_depends_on_the_states(seller, buyer, limit):
-    assert eway.limit_for(seller, buyer) == limit
+def test_the_limit_depends_on_the_states(db, seller, buyer, limit):
+    assert eway.limit_for(db, seller, buyer) == limit
 
 
 def make_bill(c, db, rate):

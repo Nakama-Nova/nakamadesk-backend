@@ -34,6 +34,11 @@ def letterhead() -> Head:
         return dict(letter_service.DEFAULT_PROFILE)
 
 
+def shop_name() -> str:
+    """The name on the letterhead, for subjects and sign-offs."""
+    return letterhead()["name"] or "Vriksha Studios"
+
+
 def address_line(head: Head) -> str:
     parts = (p.strip().rstrip(",") for p in (head.get("address") or "").splitlines())
     return ", ".join(p for p in parts if p)

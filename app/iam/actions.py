@@ -122,6 +122,8 @@ ACTIONS = {
     "letters:profile:write": "Edit the business profile on letters",
     "sales:online_payments:manage": "Set up and switch on online payments",
     "system:sms:manage": "Set up text messages (owner)",
+    "system:settings:manage": "Change shop, policy, payment, HR letter and alert settings (owner)",
+    "letters:terms:write": "Change the standard quotation terms and how long a quotation holds",
     "letters:letter:void": "Void an issued letter",
     "letters:letter:delete": "Delete a letter",
     "budgets:budget:read": "See budgets and warnings",

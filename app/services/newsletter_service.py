@@ -51,7 +51,6 @@ BAD_LINK = "This link is not valid or has expired."
 NOT_SET_UP = "The newsletter is not set up yet."
 SEND_FAILED = "We could not send the email. Please try again."
 BREVO_FAILED = "We could not reach the newsletter service. Please try again."
-STORE_NAME = "Vriksha Studios"
 WEBHOOK_OFF = "The newsletter webhook is not set up yet."
 WEBHOOK_DENIED = "Not allowed."
 
@@ -164,22 +163,23 @@ def _confirmation_email(sub: NewsletterSubscriber) -> tuple:
     base = _base_url()
     confirm = f"{base}/newsletter/confirm?token={make_token('confirm', sub)}"
     leave = f"{base}/newsletter/unsubscribe?token={make_token('unsubscribe', sub)}"
-    subject = f"Please confirm your {STORE_NAME} newsletter sign-up"
+    shop = brand.shop_name()
+    subject = f"Please confirm your {shop} newsletter sign-up"
     text = (
         "Hello,\n\n"
-        f"Someone, hopefully you, asked for the {STORE_NAME} newsletter to be sent to "
+        f"Someone, hopefully you, asked for the {shop} newsletter to be sent to "
         "this email address. It is a short note now and then about new pieces and "
         "what is happening in our workshop.\n\n"
         f"To say yes, please confirm here (the link works for {CONFIRM_DAYS} days):\n"
         f"{confirm}\n\n"
         "If this was not you, just ignore this email. Nothing will be sent to you "
         "unless you confirm.\n\n"
-        f"Warmly,\n{STORE_NAME}\n\n"
+        f"Warmly,\n{shop}\n\n"
         f"Changed your mind? You can opt out any time: {leave}\n"
     )
     inner = (
         "<p>Hello,</p>"
-        f"<p>Someone, hopefully you, asked for the {STORE_NAME} newsletter to be sent "
+        f"<p>Someone, hopefully you, asked for the {shop} newsletter to be sent "
         "to this email address. It is a short note now and then about new pieces and "
         "what is happening in our workshop.</p>"
         f'<p><a href="{html.escape(confirm)}" style="display:inline-block;'
@@ -187,7 +187,7 @@ def _confirmation_email(sub: NewsletterSubscriber) -> tuple:
         'border-radius:4px">Yes, send me the newsletter</a></p>'
         f"<p>The button works for {CONFIRM_DAYS} days. If this was not you, just ignore "
         "this email. Nothing will be sent to you unless you confirm.</p>"
-        f"<p>Warmly,<br>{STORE_NAME}</p>"
+        f"<p>Warmly,<br>{shop}</p>"
         '<p style="font-size:12px;color:#7a6a5a">Changed your mind? '
         f'<a href="{html.escape(leave)}" style="color:#7a6a5a">Opt out any time</a>.</p>'
     )

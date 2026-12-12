@@ -15,9 +15,8 @@ from urllib.parse import quote
 
 from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import or_, text
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, object_session
 
-from app.core.config import settings
 from app.models.category import Category
 from app.models.customer import Customer
 from app.models.item import Item
@@ -33,12 +32,15 @@ from app.schemas.public import (
     PublicOrder,
     PublicOrderLine,
     PublicProduct,
+    PublicSettings,
 )
 from app.services import (
+    letter_service,
     media_service,
     order_email_service,
     pricing,
     reservation_service,
+    shop_settings,
     site_service,
 )
 from app.services.order_service import _generate_order_number
@@ -59,9 +61,10 @@ def normalize_phone(raw: str) -> str:
     return digits
 
 
-def is_serviceable(pincode: str) -> bool:
-    allowed = settings.DELIVERY_PINCODES
-    return not allowed or pincode in allowed  # empty list = no restriction yet
+def is_serviceable(db: Session, pincode: str) -> bool:
+    # each entry is a whole pincode or its first digits
+    allowed = shop_settings.value(db, "website", "delivery_pincodes")
+    return not allowed or pincode.startswith(tuple(allowed))  # empty: anywhere
 
 
 def _find_customer(uow: AbstractUnitOfWork, phone: str) -> Optional[Customer]:
@@ -245,7 +248,7 @@ def checkout(
     background: Optional[BackgroundTasks] = None,
 ) -> PublicOrder:
     phone = normalize_phone(req.phone)
-    if not is_serviceable(req.pincode):
+    if not is_serviceable(uow.session, req.pincode):
         raise HTTPException(
             status_code=400, detail="Sorry, we do not deliver to that pincode yet"
         )
@@ -388,23 +391,41 @@ def track(uow: AbstractUnitOfWork, order_number: str, phone: str) -> PublicOrder
 PAY_STATUSES = ("confirmed", "in_production", "ready")
 
 
-def upi_link(order_number: str) -> Optional[str]:
+def upi_link(db: Session, order_number: str) -> Optional[str]:
     """upi://pay link for the shop's UPI id, tagged with the order number."""
-    if not settings.PAY_UPI_ID:
+    pay = shop_settings.values(db, "payments")
+    if not pay["upi_id"]:
         return None
     return (
-        f"upi://pay?pa={quote(settings.PAY_UPI_ID, safe='@')}"
-        f"&pn={quote(settings.PAY_UPI_NAME)}"
+        f"upi://pay?pa={quote(pay['upi_id'], safe='@')}"
+        f"&pn={quote(pay['upi_name'])}"
         f"&tn={quote(order_number)}&cu=INR"
     )
 
 
-def payment_info() -> PaymentInfo:
+def public_settings(db: Session) -> PublicSettings:
+    head = letter_service.get_profile(db)
+    filled = {
+        **shop_settings.values(db, "shop"),
+        **shop_settings.values(db, "website"),
+        **shop_settings.values(db, "policy"),
+        **shop_settings.values(db, "payments"),
+    }
+    return PublicSettings(
+        **{k: head[k] for k in ("name", "tagline", "address", "phone", "email")},
+        gst_registered=bool((head["gstin"] or "").strip()),
+        policy_updated=shop_settings.policy_updated(db),
+        **{k: v for k, v in filled.items() if k in PublicSettings.model_fields},
+    )
+
+
+def payment_info(db: Session) -> PaymentInfo:
+    pay = shop_settings.values(db, "payments")
     return PaymentInfo(
         accepts=["cash", "upi"],
-        upi_id=settings.PAY_UPI_ID or None,
-        payee_name=settings.PAY_UPI_NAME if settings.PAY_UPI_ID else None,
-        phone=settings.PAY_PHONE or None,
+        upi_id=pay["upi_id"],
+        payee_name=pay["upi_name"] if pay["upi_id"] else None,
+        phone=pay["pay_phone"],
         steps=(
             "Place your order. We will call to confirm it and agree the advance. "
             "Then pay by cash at the shop or by UPI, quoting your order number."
@@ -428,7 +449,7 @@ def to_public_order(order: Order) -> PublicOrder:
         advance_paid=advance,
         balance_due=due,
         upi_link=(
-            upi_link(order.order_number)
+            upi_link(object_session(order), order.order_number)
             if order.status in PAY_STATUSES and due > 0
             else None
         ),

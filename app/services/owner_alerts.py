@@ -15,7 +15,6 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.models.activity import ActivityLog
 from app.models.attendance import Attendance
 from app.models.demolition import DemoBuilding, DemoCost, DemoDue, DemoPayment
@@ -26,7 +25,7 @@ from app.models.plant_unit import PlantUnit
 from app.models.sale import Sale
 from app.models.sale_return import SaleReturn
 from app.models.user import User
-from app.services import email_service, object_store
+from app.services import email_service, object_store, shop_settings
 
 logger = logging.getLogger(__name__)
 
@@ -257,10 +256,11 @@ def send_pending(db: Session, limit: int = 20) -> int:
         .with_for_update(skip_locked=True)
         .all()
     )
+    to = shop_settings.value(db, "alerts", "alert_email")
     sent = 0
     for row in rows:
         try:
-            email_service.send(settings.ALERT_EMAIL, row.subject, row.body)
+            email_service.send(to, row.subject, row.body)
             row.sent_at = now
             sent += 1
         except Exception as exc:  # any mail failure: keep it and try later
