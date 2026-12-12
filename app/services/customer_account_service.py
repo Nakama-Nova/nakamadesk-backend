@@ -21,9 +21,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import security
-from app.core.config import settings
 from app.models.customer_account import CustomerAccount, CustomerAddress, LoginCode
-from app.services import email_service
+from app.services import brand, email_service, shop_settings
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +30,6 @@ CODE_MINUTES = 10
 MAX_ATTEMPTS = 5
 MAX_CODES_PER_HOUR = 5
 BAD_CODE = "That code is wrong or has expired. Ask for a new one."
-STORE_NAME = "Vriksha Studios"
 TOKEN_MINUTES = 7 * 24 * 60  # how long a sign-in lasts
 
 
@@ -66,7 +64,9 @@ def request_code(db: Session, email: str) -> None:
         .filter(LoginCode.created_at > now - timedelta(days=1))
         .scalar()
     )
-    if recent >= MAX_CODES_PER_HOUR or sent_today >= settings.CODE_EMAILS_DAILY_LIMIT:
+    if recent >= MAX_CODES_PER_HOUR or sent_today >= shop_settings.value(
+        db, "alerts", "code_email_daily_limit"
+    ):
         db.commit()
         logger.warning("sign-in code limit reached for one address")
         return
@@ -87,7 +87,7 @@ def request_code(db: Session, email: str) -> None:
     try:
         email_service.send(
             email,
-            f"Your {STORE_NAME} sign-in code: {code}",
+            f"Your {brand.shop_name()} sign-in code: {code}",
             f"Your sign-in code is {code}.\n\n"
             f"It works for {CODE_MINUTES} minutes and only once. "
             "If you did not ask for it, you can ignore this email.",

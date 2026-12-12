@@ -61,7 +61,7 @@ class QuotationIn(BaseModel):
     )
     subject: Optional[str] = Field(default=None, max_length=200)
     lines: List[QuotationLine] = Field(default_factory=list, max_length=50)
-    valid_days: int = Field(default=15, ge=1, le=365)
+    valid_days: Optional[int] = Field(default=None, ge=1, le=365)  # None: usual
     issued_on: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
     terms: Optional[List[str]] = Field(default=None, max_length=10)
@@ -101,7 +101,7 @@ class OfferLetterIn(BaseModel):
     joining_date: Optional[date] = None  # default: the date on the staff record
     pay_type: Optional[Literal["daily", "weekly", "monthly", "hourly"]] = None
     pay_amount: Optional[Decimal] = Field(default=None, gt=0, max_digits=12, decimal_places=2)  # fmt: skip
-    probation_months: int = Field(default=3, ge=0, le=24)
+    probation_months: Optional[int] = Field(default=None, ge=0, le=24)  # None: usual
     notice_days: int = Field(default=30, ge=0, le=180)
     issued_on: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=1000)

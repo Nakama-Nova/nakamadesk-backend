@@ -222,3 +222,30 @@ class PayConfirm(BaseModel):
     gateway_order_id: str = Field(max_length=64)
     payment_id: str = Field(max_length=64, pattern=r"^pay_[A-Za-z0-9]+$")
     signature: str = Field(max_length=128, pattern=r"^[0-9a-f]+$")
+
+
+class PublicTrustPoint(BaseModel):
+    title: str
+    text: str
+
+
+class PublicSettings(BaseModel):
+    """What the website says about the shop. None: the website keeps its own words."""
+
+    name: str
+    tagline: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    gst_registered: bool
+    whatsapp: Optional[str] = None
+    upi_id: Optional[str] = None
+    upi_name: Optional[str] = None
+    pay_phone: Optional[str] = None
+    min_online_payment: int
+    report_within_hours: int
+    refund_within_days: int
+    privacy_reply_days: int
+    policy_updated: Optional[str] = None
+    announcement_default: Optional[str] = None
+    trust_points: Optional[List[PublicTrustPoint]] = None

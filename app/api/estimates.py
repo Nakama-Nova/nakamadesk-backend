@@ -25,7 +25,12 @@ from app.models.letter import Letter
 from app.models.plant_unit import PlantUnit
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
-from app.services import demolition_service, estimate_service, letter_service
+from app.services import (
+    demolition_service,
+    estimate_service,
+    letter_service,
+    shop_settings,
+)
 from app.services.profit_service import india_today
 from app.utils.paging import Page
 
@@ -85,7 +90,7 @@ class EstimateIn(BaseModel):
         default=None, ge=0, max_digits=10, decimal_places=2
     )
     direction: Optional[Direction] = None
-    valid_days: int = Field(default=15, ge=1, le=365)
+    valid_days: Optional[int] = Field(default=None, ge=1, le=365)  # None: usual
     notes: Optional[str] = Field(default=None, max_length=1000)
     building_id: Optional[UUID] = None
 
@@ -132,6 +137,9 @@ def _out(e: Estimate) -> dict:
 def _values(db: Session, body: EstimateIn) -> dict:
     """The columns an add or an edit writes."""
     values = body.model_dump(exclude={"lines"})
+    values["valid_days"] = body.valid_days or shop_settings.value(
+        db, "quotation", "valid_days"
+    )
     customer = None
     if body.customer_id:
         customer = db.get(Customer, body.customer_id)

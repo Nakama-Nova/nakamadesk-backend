@@ -30,11 +30,10 @@ from app.models.purchase import Purchase
 from app.models.purchase_item import PurchaseItem
 from app.models.raw_material import RawMaterial
 from app.schemas.budgets import BudgetIn, BudgetStatus
-from app.services import machine_service
+from app.services import machine_service, shop_settings
 from app.services.profit_service import IST_AHEAD, india_today
 
 CENT = Decimal("0.01")
-WARN_AT = Decimal("80")
 CATEGORIES = ("machines", "raw_materials")
 PERIODS = ("month", "financial_year")
 
@@ -111,7 +110,14 @@ def _status(
         if amount > 0:
             percent = (used / amount * 100).quantize(CENT, rounding=ROUND_HALF_UP)
             state = (
-                "over" if used >= amount else "warning" if percent >= WARN_AT else "ok"
+                "over"
+                if used >= amount
+                else (
+                    "warning"
+                    if percent
+                    >= shop_settings.value(session, "alerts", "budget_warn_percent")
+                    else "ok"
+                )
             )
         else:
             state = "over" if used > 0 else "ok"

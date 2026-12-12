@@ -30,14 +30,13 @@ from app.models.order import Order
 from app.models.order_payment import OrderPayment
 from app.models.sale import Sale
 from app.models.sale_payment import SalePayment, paid_today
-from app.services import order_email_service, public_service
+from app.services import order_email_service, public_service, shop_settings
 from app.services.order_invoice_service import payment_status as invoice_status
 
 logger = logging.getLogger(__name__)
 
 API = "https://api.razorpay.com/v1"
 METHOD = "razorpay"
-MIN_AMOUNT = Decimal("100.00")  # or the whole balance, when that is smaller
 
 
 # ----------------------------------------------------------------------- secrets
@@ -159,10 +158,10 @@ def start(db: Session, order_number: str, phone: str, amount: Optional[Decimal])
         raise HTTPException(409, "This order cannot be paid online right now")
     due = Decimal(shown.balance_due)
     amount = Decimal(amount if amount is not None else due).quantize(Decimal("0.01"))
-    if not min(MIN_AMOUNT, due) <= amount <= due:
-        raise HTTPException(
-            400, f"Pay between Rs {min(MIN_AMOUNT, due)} and Rs {due} on this order"
-        )
+    # or the whole balance, when that is smaller
+    least = min(Decimal(shop_settings.value(db, "payments", "min_online_payment")), due)
+    if not least <= amount <= due:
+        raise HTTPException(400, f"Pay between Rs {least} and Rs {due} on this order")
     paise = int(amount * 100)
     made = _call(
         "POST",

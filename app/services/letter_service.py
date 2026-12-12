@@ -20,6 +20,7 @@ from app.models.order import Order
 from app.models.restoration import RestorationProject
 from app.models.supplier import Supplier
 from app.models.user import User
+from app.services import shop_settings
 from app.services.profit_service import IST_AHEAD, india_today
 
 DEFAULT_PROFILE = {
@@ -34,10 +35,6 @@ DEFAULT_PROFILE = {
     "footer_note": None,
 }
 PROFILE_FIELDS = tuple(DEFAULT_PROFILE)
-QUOTATION_TERMS = [
-    "An advance is taken to begin work; the balance is due on delivery.",
-    "Prices are for the items and sizes listed. Changes are quoted separately.",
-]
 
 
 def kinds_for(db, user) -> List[str]:
@@ -211,6 +208,8 @@ def issue_quotation(db, user, data, existing=None) -> Letter:
         raise HTTPException(status_code=422, detail="Say who the quotation is for")
     today = data.issued_on or india_today()
     lines, total = _lines(rows)
+    usual = shop_settings.values(db, "quotation")
+    valid_days = data.valid_days or usual["valid_days"]
     return _issue(
         db,
         user,
@@ -223,9 +222,9 @@ def issue_quotation(db, user, data, existing=None) -> Letter:
         payload={
             "lines": lines,
             "total": money(total),
-            "valid_until": (today + timedelta(days=data.valid_days)).isoformat(),
+            "valid_until": (today + timedelta(days=valid_days)).isoformat(),
             "notes": data.notes,
-            "terms": data.terms if data.terms is not None else QUOTATION_TERMS,
+            "terms": data.terms if data.terms is not None else usual["terms"],
         },
         order_id=order.id if order else None,
     )
@@ -367,11 +366,6 @@ def issue_completion_certificate(db, user, data, existing=None) -> Letter:
 
 
 # ------------------------------------------------------------- HR letters
-OFFER_TERMS = [
-    "This offer is subject to a satisfactory probation period.",
-    "Pay is given after taking back any advance, as recorded at each pay-out.",
-    "Either side may end the employment by giving the notice period above.",
-]
 WEEKDAY_NAMES = [
     "Monday",
     "Tuesday",
@@ -445,6 +439,10 @@ def issue_offer_letter(db, user, data, existing=None) -> Letter:
         .order_by(LeaveType.name)
     ]
     emp = _employee(db, person, data.designation)
+    usual = shop_settings.values(db, "hr_letters")
+    probation = data.probation_months
+    if probation is None:
+        probation = usual["probation_months"]
     return _issue(
         db,
         user,
@@ -461,7 +459,7 @@ def issue_offer_letter(db, user, data, existing=None) -> Letter:
             "pay_amount": money(amount),
             "pay_unit": PAY_UNIT[pay_type],
             "employment": person.employment or "full_time",
-            "probation_months": data.probation_months,
+            "probation_months": probation,
             "notice_days": data.notice_days,
             "shift": shift
             and {
@@ -472,7 +470,7 @@ def issue_offer_letter(db, user, data, existing=None) -> Letter:
             },
             "leave": leave,
             "notes": data.notes,
-            "terms": data.terms if data.terms is not None else OFFER_TERMS,
+            "terms": data.terms if data.terms is not None else usual["offer_terms"],
         },
     )
 

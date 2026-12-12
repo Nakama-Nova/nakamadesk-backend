@@ -44,9 +44,8 @@ from app.db.session import SessionLocal
 from app.models.order import Order
 from app.models.order_email_log import OrderEmailLog
 from app.models.order_payment import OrderPayment
-from app.services import brand, brevo_client, letter_service
+from app.services import brand, brevo_client, letter_service, shop_settings
 from app.services.letter_pdf_service import money
-from app.services.newsletter_service import STORE_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -108,8 +107,8 @@ def _log_only() -> bool:
 
 
 def _skip_reason(db: Session, kind: str, payment_id) -> Optional[str]:
-    if not settings.ORDER_EMAILS_ENABLED:
-        return "switched off (ORDER_EMAILS_ENABLED)"
+    if not shop_settings.value(db, "alerts", "order_emails_enabled"):
+        return "switched off in Settings"
     if not (
         settings.BREVO_API_KEY
         and settings.BREVO_SENDER_EMAIL
@@ -234,14 +233,14 @@ def _footer(order: Order) -> List[Block]:
             "p",
             f"If you did not place this order, you can ignore this email, or {contact}.",
         ),
-        ("p", f"Warmly,\n{STORE_NAME}"),
+        ("p", f"Warmly,\n{brand.shop_name()}"),
     ]
 
 
 def _order_received(order: Order, payment_id, db: Session):
     po = _amounts(order)
     return (
-        f"We received your order {order.order_number} - {STORE_NAME}",
+        f"We received your order {order.order_number} - {brand.shop_name()}",
         [
             ("p", "Hello,"),
             (
@@ -279,7 +278,7 @@ def _order_confirmed(order: Order, payment_id, db: Session):
     ]
     # the same rule as the tracking page's "Pay by UPI" button
     if order.status in public_service.PAY_STATUSES and po.balance_due > 0:
-        info = public_service.payment_info()
+        info = public_service.payment_info(db)
         if info.upi_id:
             blocks.append(
                 (
@@ -293,7 +292,7 @@ def _order_confirmed(order: Order, payment_id, db: Session):
         else:
             blocks.append(("p", "You can pay in cash at the shop."))
     return (
-        f"Your order {order.order_number} is confirmed - {STORE_NAME}",
+        f"Your order {order.order_number} is confirmed - {brand.shop_name()}",
         blocks + _footer(order),
     )
 
@@ -303,7 +302,7 @@ def _payment_received(order: Order, payment_id, db: Session):
     paid = db.get(OrderPayment, payment_id)
     due = Decimal(po.balance_due)
     return (
-        f"Payment received for order {order.order_number} - {STORE_NAME}",
+        f"Payment received for order {order.order_number} - {brand.shop_name()}",
         [
             ("p", "Hello,"),
             (

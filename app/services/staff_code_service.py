@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app.core import security
 from app.models.staff_code import StaffCode
 from app.models.user import User
-from app.services import auth_service, email_service
+from app.services import auth_service, brand, email_service
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,6 @@ INVITE_HOURS = 72
 MAX_ATTEMPTS = 5
 MAX_PER_HOUR = 3
 BAD_CODE = "That code is wrong or has expired. Ask for a new one."
-STORE_NAME = "Vriksha Studios"
 
 
 def _now() -> datetime:
@@ -102,15 +101,16 @@ def issue(db: Session, user: User, purpose: str) -> None:
     db.commit()
 
     name = user.full_name or user.username
+    shop = brand.shop_name()
     if purpose == "invite":
-        subject = f"Set your {STORE_NAME} password"
+        subject = f"Set your {shop} password"
         intro = (
-            f"Hello {name},\n\nYou have been added to the {STORE_NAME} staff desk. "
+            f"Hello {name},\n\nYou have been added to the {shop} staff desk. "
             f"Your username is {user.username}."
         )
         valid = f"{INVITE_HOURS} hours"
     else:
-        subject = f"Your {STORE_NAME} password code"
+        subject = f"Your {shop} password code"
         intro = (
             f"Hello {name},\n\nSomeone asked to reset the password for {user.username}."
         )
