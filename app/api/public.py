@@ -5,7 +5,7 @@ Staff never call these; the storefront does. Costs, stock counts and other
 customers' data are never returned.
 """
 
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import (
     APIRouter,
@@ -57,6 +57,7 @@ from app.services import (
     razorpay_service,
     recommendation_service,
     site_service,
+    site_texts,
 )
 from app.services.object_store import get_store_or_none
 
@@ -249,6 +250,20 @@ def announcement(db: Session = Depends(get_db)):
 def banner(db: Session = Depends(get_db)):
     """The feature banner for the home page, or null when there is none right now."""
     return site_service.public_banner(db)
+
+
+@router.get("/texts", response_model=Dict[str, str])
+def texts(
+    preview: Optional[str] = Query(None, max_length=1000),
+    db: Session = Depends(get_db),
+):
+    """
+    Words the shop has changed on the website, by name. With the `preview` key from
+    the staff app, unpublished drafts are included.
+    """
+    if preview:
+        site_texts.check_preview(preview)
+    return site_texts.public(db, preview=bool(preview))
 
 
 @router.get("/journal", response_model=List[PublicJournalCard])

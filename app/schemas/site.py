@@ -153,6 +153,26 @@ class BannerOut(BaseModel):
     updated_at: datetime
 
 
+# ---- words on the pages
+class SiteTextIn(BaseModel):
+    value: Optional[str] = Field(default=None, max_length=6000)  # null: the original
+
+
+class SiteTextRow(BaseModel):
+    key: str
+    group: str
+    label: str
+    max_length: int
+    lines: int
+    original: str
+    value: Optional[str] = None  # what visitors see (null: the original)
+    draft: Optional[str] = None  # not published yet (empty: back to the original)
+
+
+class PreviewLink(BaseModel):
+    url: str
+
+
 # ---- visitor numbers
 class StatDay(BaseModel):
     day: date
