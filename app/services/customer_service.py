@@ -3,6 +3,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 
 from app.models.customer import Customer
 from app.repositories.base import AbstractUnitOfWork
@@ -142,7 +143,18 @@ def delete_customer(uow: AbstractUnitOfWork, customer_id: UUID) -> bool:
         if not customer:
             return False
 
-        uow.customers.delete(customer)
-        uow.commit()
+        name = customer.name
+        try:
+            uow.customers.delete(customer)
+            uow.commit()
+        except IntegrityError:  # bills, orders and website accounts point at buyers
+            uow.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"{name} has bills, orders or a website account, "
+                    "so this buyer cannot be deleted."
+                ),
+            ) from None
     logger.info(f"Customer deleted: {customer_id}")
     return True
