@@ -6,7 +6,7 @@ CODE_MINUTES, allows MAX_ATTEMPTS wrong tries, works once, and a new code replac
 
 Every text costs money and can be abused ("SMS pumping"), so asking for a code is
 limited four ways: per IP (on the route), MAX_CODES_PER_HOUR per account,
-MAX_CODES_PER_PHONE_PER_DAY per number whoever asks, and SMS_DAILY_LIMIT in total. Only numbers starting with one of
+MAX_CODES_PER_PHONE_PER_DAY per number whoever asks, and a daily total (Settings, Alerts and limits). Only numbers starting with one of
 SMS_ALLOWED_PREFIXES (+91 by default) get a code at all.
 """
 
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.core import security
 from app.core.config import settings
 from app.models.customer_account import CustomerAccount, PhoneCode
-from app.services import sms_gateway_service, sms_service
+from app.services import shop_settings, sms_gateway_service, sms_service
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ def request_code(db: Session, account: CustomerAccount, raw_phone: str) -> None:
     if (
         per_account >= MAX_CODES_PER_HOUR
         or per_phone >= MAX_CODES_PER_PHONE_PER_DAY
-        or sent_today >= settings.SMS_DAILY_LIMIT
+        or sent_today >= shop_settings.value(db, "alerts", "sms_daily_limit")
     ):
         db.commit()
         logger.warning("phone code limit reached")

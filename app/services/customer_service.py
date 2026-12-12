@@ -143,18 +143,14 @@ def delete_customer(uow: AbstractUnitOfWork, customer_id: UUID) -> bool:
         if not customer:
             return False
 
-        name = customer.name
+        uow.customers.delete(customer)
         try:
-            uow.customers.delete(customer)
             uow.commit()
-        except IntegrityError:  # bills, orders and website accounts point at buyers
-            uow.rollback()
+        except IntegrityError:  # orders, bills or a website sign-in still point here
             raise HTTPException(
                 status_code=409,
-                detail=(
-                    f"{name} has bills, orders or a website account, "
-                    "so this buyer cannot be deleted."
-                ),
+                detail="This customer has orders, bills or a website sign-in, "
+                "so they cannot be deleted",
             ) from None
     logger.info(f"Customer deleted: {customer_id}")
     return True

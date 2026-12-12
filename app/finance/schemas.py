@@ -94,6 +94,15 @@ class EntryOut(BaseModel):
     total: Decimal  # the amount moved (sum of the debits)
 
 
+class HistoryOut(BaseModel):
+    """One change to the books made by a person, or one the app undid."""
+
+    at: datetime
+    who: str
+    what: str
+    details: str
+
+
 # ---------------------------------------------------------------------- reports
 class TrialBalanceRow(BaseModel):
     code: str

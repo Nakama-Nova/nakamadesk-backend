@@ -731,3 +731,40 @@ def test_the_closing_date_needs_a_reason_and_cannot_be_in_the_future(client_as):
         "/finance/closing", json={"closed_through": "2999-12-31", "reason": "too far"}
     )
     assert future.status_code == 400
+
+
+def test_history_shows_who_changed_what(client_as, db):
+    c, me = client_as("owner")
+    made = journal(c, day(40), [("1000", "500", None), ("3000", None, "500")])
+    assert made.status_code == 201, made.text
+    fixed = c.put(
+        f"/finance/entries/{made.json()['id']}",
+        json={
+            "entry_date": day(40).isoformat(),
+            "memo": "Opening cash",
+            "reason": "typed the wrong amount",
+            "lines": [
+                {"account": "1000", "debit": "700"},
+                {"account": "3000", "credit": "700"},
+            ],
+        },
+    )
+    assert fixed.status_code == 201, fixed.text
+    assert (
+        c.patch("/finance/accounts/1000", json={"name": "Cash box"}).status_code == 200
+    )
+
+    r = c.get("/finance/history?limit=20")
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert [x["at"] for x in got] == sorted((x["at"] for x in got), reverse=True)
+    assert all(x["at"].endswith("Z") or "+00:00" in x["at"] for x in got)
+    top = got[0]
+    assert top["what"] == "Account 1000 changed" and "Cash box" in top["details"]
+    assert top["who"]
+    words = [(x["what"], x["details"]) for x in got[1:4]]
+    assert any(w == "Entry reversed" and "500" in d for w, d in words)
+    assert any(w == "Entry corrected" and "700" in d for w, d in words)
+    assert c.get("/finance/history?limit=1&offset=1").json() == got[1:2]
+    assert client_as("worker")[0].get("/finance/history").status_code == 403
+    c.patch("/finance/accounts/1000", json={"name": "Cash"})

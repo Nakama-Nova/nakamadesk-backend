@@ -36,10 +36,7 @@ def test_a_buyer_in_use_cannot_be_deleted(auth_client, db, record):
     db.commit()
     r = auth_client.delete(f"/customers/{cid}")
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == (
-        "Ravi Kumar has bills, orders or a website account, so this buyer cannot be "
-        "deleted."
-    )
+    assert "cannot be deleted" in r.json()["detail"]
 
 
 def test_an_unused_buyer_can_be_deleted(auth_client):

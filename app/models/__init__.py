@@ -108,6 +108,7 @@ from app.models.sale_item import SaleItem  # noqa: F401
 from app.models.sale_payment import SalePayment  # noqa: F401
 from app.models.sale_return import SaleReturn, SaleReturnItem  # noqa: F401
 from app.models.scan_job import ScanJob  # noqa: F401
+from app.models.shop_setting import ShopSetting  # noqa: E402,F401
 from app.models.site_content import (  # noqa: F401
     ProductRibbon,
     SiteAnnouncement,

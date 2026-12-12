@@ -180,6 +180,8 @@ LEGACY_DOCS = {
     "letters:profile:write": {"owner"},
     "sales:online_payments:manage": {"owner"},
     "system:sms:manage": {"owner"},
+    "system:settings:manage": {"owner"},
+    "letters:terms:write": OM,
     "letters:letter:void": {"owner"},
     "letters:letter:delete": {"owner"},
     "budgets:budget:read": OM,
