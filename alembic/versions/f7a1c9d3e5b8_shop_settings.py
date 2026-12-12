@@ -1,7 +1,7 @@
 """Settings filled in from the apps, and who may write quotation terms
 
 Revision ID: f7a1c9d3e5b8
-Revises: e4a8c2f6b1d9
+Revises: 5e17a8b4c2d9
 """
 
 import json
@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "f7a1c9d3e5b8"
-down_revision = "e4a8c2f6b1d9"
+down_revision = "5e17a8b4c2d9"
 branch_labels = None
 depends_on = None
 
