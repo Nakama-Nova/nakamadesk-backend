@@ -6,26 +6,35 @@ from app.models.attendance import Attendance
 from app.models.office import StaffDetails
 from app.models.statutory import SalaryStructure
 from app.models.user import User
+from tests.test_statutory import rates_seeded  # noqa: F401
 
 
 def _person(db, name, days=30, basic=15000, **numbers):
     u = User(username=name, email=f"{name}@example.com", password_hash="x", full_name=name, role="worker", is_active=True)  # fmt: skip
     db.add(u)
     db.flush()
-    db.add(SalaryStructure(user_id=u.id, effective_from=date(2026, 1, 1), basic=basic))
+    db.add(
+        SalaryStructure(
+            user_id=u.id, effective_from=date(2026, 1, 1), basic=basic, created_by=u.id
+        )
+    )
     if numbers:
         db.add(StaffDetails(user_id=u.id, **numbers))
     for d in range(1, days + 1):
         db.add(
             Attendance(
-                user_id=u.id, date=date(2026, 11, d), status="present", daily_wage=0
+                user_id=u.id,
+                date=date(2026, 11, d),
+                status="present",
+                daily_wage=0,
+                recorded_by=u.id,
             )
         )
     db.commit()
     return u
 
 
-def test_the_two_files_and_who_is_left_out(auth_client, db):
+def test_the_two_files_and_who_is_left_out(auth_client, db, rates_seeded):
     _person(db, "Ravi", uan="100200300400", esi_number="3112345678")
     _person(db, "Sita", days=15)  # no numbers yet
     _person(db, "=Idle", days=0, uan="100200300401", esi_number="3112345679")
