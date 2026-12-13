@@ -29,7 +29,7 @@ from app.services import audit, letter_pdf_service, letter_service
 
 router = APIRouter(prefix="/letters", tags=["Letters"])
 
-Kind = Literal["quotation", "order_confirmation", "purchase_receipt", "completion_certificate", "offer_letter", "payslip", "experience_letter"]  # fmt: skip
+Kind = Literal["quotation", "order_confirmation", "purchase_receipt", "completion_certificate", "offer_letter", "payslip", "experience_letter", "appointment_letter", "salary_certificate", "salary_revision", "warning_letter", "registration_details"]  # fmt: skip
 assert set(Kind.__args__) == set(KINDS)
 
 
@@ -116,6 +116,45 @@ class ExperienceLetterIn(BaseModel):
     user_id: UUID
     designation: Optional[str] = Field(default=None, max_length=80)
     remarks: Optional[str] = Field(default=None, max_length=1000)
+    issued_on: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class AppointmentLetterIn(OfferLetterIn):
+    pass
+
+
+class SalaryCertificateIn(BaseModel):
+    user_id: UUID
+    designation: Optional[str] = Field(default=None, max_length=80)
+    purpose: Optional[str] = Field(default=None, max_length=120)  # e.g. a bank loan
+    issued_on: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class SalaryRevisionIn(BaseModel):
+    user_id: UUID
+    designation: Optional[str] = Field(default=None, max_length=80)
+    new_amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    pay_type: Optional[Literal["daily", "weekly", "monthly", "hourly"]] = None
+    effective_from: date
+    issued_on: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class WarningLetterIn(BaseModel):
+    user_id: UUID
+    designation: Optional[str] = Field(default=None, max_length=80)
+    incident: str = Field(min_length=5, max_length=1500)
+    incident_date: Optional[date] = None
+    expected: Optional[str] = Field(default=None, max_length=500)
+    issued_on: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class RegistrationDetailsIn(BaseModel):
+    user_id: UUID
+    designation: Optional[str] = Field(default=None, max_length=80)
     issued_on: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
 
@@ -265,6 +304,63 @@ def issue_experience_letter(
     return _issue(uow, user, "experience_letter", letter_service.issue_experience_letter, req)  # fmt: skip
 
 
+@router.post("/appointment-letter", response_model=LetterOut, status_code=201)
+def issue_appointment_letter(
+    req: AppointmentLetterIn,
+    user: User = Depends(require("letters:appointment_letter:issue")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    return _issue(
+        uow, user, "appointment_letter", letter_service.issue_appointment_letter, req
+    )
+
+
+@router.post("/salary-certificate", response_model=LetterOut, status_code=201)
+def issue_salary_certificate(
+    req: SalaryCertificateIn,
+    user: User = Depends(require("letters:salary_certificate:issue")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    return _issue(
+        uow, user, "salary_certificate", letter_service.issue_salary_certificate, req
+    )
+
+
+@router.post("/salary-revision", response_model=LetterOut, status_code=201)
+def issue_salary_revision(
+    req: SalaryRevisionIn,
+    user: User = Depends(require("letters:salary_revision:issue")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    return _issue(
+        uow, user, "salary_revision", letter_service.issue_salary_revision, req
+    )
+
+
+@router.post("/warning-letter", response_model=LetterOut, status_code=201)
+def issue_warning_letter(
+    req: WarningLetterIn,
+    user: User = Depends(require("letters:warning_letter:issue")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    return _issue(uow, user, "warning_letter", letter_service.issue_warning_letter, req)
+
+
+@router.post("/registration-details", response_model=LetterOut, status_code=201)
+def issue_registration_details(
+    req: RegistrationDetailsIn,
+    user: User = Depends(require("letters:registration_details:issue")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    return _issue(
+        uow,
+        user,
+        "registration_details",
+        letter_service.issue_registration_details,
+        req,
+    )
+
+
 # ------------------------------------------------------------------- reading
 @router.get("", response_model=List[LetterOut])
 def list_letters(
@@ -349,6 +445,11 @@ INPUTS = {
     "offer_letter": OfferLetterIn,
     "payslip": PayslipIn,
     "experience_letter": ExperienceLetterIn,
+    "appointment_letter": AppointmentLetterIn,
+    "salary_certificate": SalaryCertificateIn,
+    "salary_revision": SalaryRevisionIn,
+    "warning_letter": WarningLetterIn,
+    "registration_details": RegistrationDetailsIn,
 }
 
 

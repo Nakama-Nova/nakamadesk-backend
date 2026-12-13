@@ -239,6 +239,11 @@ HR_TABLE = {
     "letters:offer_letter:issue": {"owner"},
     "letters:payslip:issue": OM,
     "letters:experience_letter:issue": {"owner"},
+    "letters:appointment_letter:issue": {"owner"},
+    "letters:salary_certificate:issue": {"owner"},
+    "letters:salary_revision:issue": {"owner"},
+    "letters:warning_letter:issue": {"owner"},
+    "letters:registration_details:issue": {"owner"},
     "people:user:id_card": OM,
 }
 

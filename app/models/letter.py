@@ -27,6 +27,11 @@ KINDS = {
     "offer_letter": ("OFL", "Offer letter"),
     "payslip": ("PSL", "Payslip"),
     "experience_letter": ("EXL", "Experience and relieving letter"),
+    "appointment_letter": ("APL", "Appointment letter"),
+    "salary_certificate": ("SAL", "Salary certificate"),
+    "salary_revision": ("INC", "Salary revision letter"),
+    "warning_letter": ("WRN", "Warning letter"),
+    "registration_details": ("REG", "ESI and PF joining details"),
 }
 
 
