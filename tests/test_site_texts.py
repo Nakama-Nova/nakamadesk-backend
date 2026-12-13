@@ -1,8 +1,10 @@
 """Words on the website: saved as a draft, previewed, then published."""
 
+import io
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from PIL import Image
 
 from app.core import ratelimit
 from app.core.config import settings
@@ -64,3 +66,35 @@ def test_unknown_and_too_long_are_refused(auth_client):
 def test_staff_without_the_right_cannot_change(sales_client):
     assert sales_client.put(URL, json={"value": "Hello there"}).status_code == 403
     assert sales_client.post("/site/texts/publish").status_code == 403
+
+
+def test_a_photo_is_uploaded_previewed_then_published(
+    auth_client, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(settings, "MEDIA_DIR", str(tmp_path))
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 60), "brown").save(buf, "PNG")
+    png = {"file": ("a.png", buf.getvalue(), "image/png")}
+
+    rows = auth_client.post("/site/texts/photo.hero_left/picture", files=png).json()
+    url = next(r for r in rows if r["key"] == "photo.hero_left")["draft"]
+    assert url.startswith("/media/")
+    assert auth_client.get("/public/texts").json() == {}
+    auth_client.post("/site/texts/publish")
+    assert auth_client.get("/public/texts").json() == {"photo.hero_left": url}
+
+    # words cannot be typed into a photo, a photo cannot go where words are, and junk is refused
+    typed = auth_client.put("/site/texts/photo.hero_left", json={"value": "/media/x"})
+    assert typed.status_code == 422
+    assert (
+        auth_client.post("/site/texts/home.intro/picture", files=png).status_code == 404
+    )
+    bad = {"file": ("a.png", b"not a picture", "image/png")}
+    assert (
+        auth_client.post("/site/texts/photo.hero_left/picture", files=bad).status_code
+        == 400
+    )
+
+    auth_client.put("/site/texts/photo.hero_left", json={"value": None})
+    auth_client.post("/site/texts/publish")
+    assert auth_client.get("/public/texts").json() == {}
