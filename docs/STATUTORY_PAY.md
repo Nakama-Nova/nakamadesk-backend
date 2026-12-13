@@ -52,12 +52,20 @@ Every component is prorated by paid days.
 
 Manager and owner only (paymaster territory). Migrations `c1e2f3a4b5d7` and `d2f3a4b5c6e8` (states).
 
+## Monthly upload files
+`GET /statutory/files?month=2026-11` says what the two files will hold and who is left out
+(no ESI number, no UAN, no days marked). `/statutory/files/esi` is the ESIC contribution sheet
+(CSV; copy the rows into the portal's `.xls` template) and `/statutory/files/pf` the EPFO ECR
+text file. Nothing is sent anywhere. Check the first month's files with the accountant.
+
 **Not built yet**
 - Income tax (TDS on salary, Form 24Q, Form 16), gratuity, bonus, overtime wages, leave encashment.
-- The ECR file for the PF portal, the ESIC contribution file, Form 11 / 2 / F, the statutory registers.
+- Form 11 / 2 / F (the joining sheet letter only gathers the figures), the statutory registers.
+- ESI carrying on to the end of the contribution period (April to September, October to March)
+  when a raise takes someone over the wage limit part-way.
+- No pension (EPS) share for members past 58.
 - Posting a month's result into the payroll pay-outs and the ledger (this only previews).
-- Professional tax for states beyond these three; a screen to edit rates (add a row in the database for now).
-- The desktop screens.
+- Professional tax for states beyond these three.
 
 ## Changing a rate or a slab table
 
