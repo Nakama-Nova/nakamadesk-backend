@@ -145,6 +145,72 @@ FIELDS = [
      ""),
     ("photo.workshop", "Home page: photos", "Photo in the workshop section", 200, PICTURE,
      ""),
+    ("home.crafts_title", "Home page: shop by craft", "Heading", 60, 1,
+     "Shop by craft"),
+    ("home.crafts", "Home page: shop by craft", "The three cards: a name, words on the next line, then an empty line", 600, 9,
+     "Furniture\nChairs, tables, beds and storage in solid wood.\n\nWood carvings\nWall "
+     "panels, idols, door frames and decor.\n\nCustom orders\nTell us what you need. We "
+     "design and build it."),
+    ("home.featured_title", "Home page: products", "Heading above the products", 60, 1,
+     "Pieces from our workshop"),
+    ("home.workshop_points", "Home page: our workshop", "Ticked points, one per line", 500, 5,
+     "You see the price and the making time before you pay anything.\nPieces are made "
+     "to order, so you can ask for another size, wood or finish.\nOur own team delivers"
+     " and sets it up."),
+    ("home.how_title", "Home page: how an order works", "Heading", 60, 1,
+     "How an order works"),
+    ("home.how_intro", "Home page: how an order works", "Words under the heading", 200, 2,
+     "No online payment, no surprises. A real person talks to you before any money "
+     "changes hands."),
+    ("home.news_title", "Home page: newsletter", "Heading", 60, 1,
+     "Notes from the workshop"),
+    ("home.news_text", "Home page: newsletter", "Words", 200, 2,
+     "New pieces, wood and care advice, and how custom orders come together. A short "
+     "email now and then."),
+    ("about.first_years", "About page: the three generations", "First generation: years", 40, 1,
+     "1978 – 2006"),
+    ("about.second_years", "About page: the three generations", "Second generation: years", 40, 1,
+     "1990 – 2021"),
+    ("about.third_years", "About page: the three generations", "Today: line in place of years", 40, 1,
+     "The Legacy Continues"),
+    ("about.third_role", "About page: the three generations", "Today: role", 80, 1,
+     "Founder, Vriksha Studios"),
+    ("about.closing_title", "About page: the rest", "Closing heading", 90, 1,
+     "Three Generations. One Continuing Tradition."),
+    ("about.closing_text", "About page: the rest", "Closing words (empty line between paragraphs)", 900, 8,
+     "From Moorpa Subramanyam in 1978, to Moorpa Ramesh, and now Chaithanya Moorpa "
+     "through Vriksha Studios.\n\nThe generations have changed. The approach has "
+     "evolved. The identity has grown.\n\nBut the foundation remains the same: a deep "
+     "respect for wood, craftsmanship and the art of creating something meaningful.\n\n"
+     "The name has evolved. The vision has grown. But the craftsmanship remains."),
+    ("custom.title", "Custom order page", "Headline", 90, 1,
+     "Tell us what to build"),
+    ("custom.intro", "Custom order page", "Words under the headline", 300, 3,
+     "Share your idea and a few details. We will send a quote on WhatsApp. You pay an "
+     "advance only after you approve it."),
+    ("custom.steps", "Custom order page", "Steps, one per line as  Title: words", 700, 6,
+     "Send your enquiry: Photos, size and wood. Rough ideas are fine.\nWe quote: A "
+     "price and timeline on WhatsApp, usually after a short call.\nApprove and pay an "
+     "advance: Pay the advance by UPI to start work.\nWe craft and deliver: You get "
+     "updates as it moves through the workshop."),
+    ("shop.title", "Shop page", "Headline", 60, 1,
+     "Shop"),
+    ("photo.craft_1", "Home page: photos", "Photo on the first card", 200, PICTURE,
+     ""),
+    ("photo.craft_2", "Home page: photos", "Photo on the second card", 200, PICTURE,
+     ""),
+    ("photo.craft_3", "Home page: photos", "Photo on the third card", 200, PICTURE,
+     ""),
+    ("policy.terms", "Policy pages", "Terms of sale (empty: the standard page. ## heading, - list)", 20000, 16,
+     ""),
+    ("policy.delivery", "Policy pages", "Delivery policy (empty: the standard page. ## heading, - list)", 20000, 16,
+     ""),
+    ("policy.refunds", "Policy pages", "Cancellations and refunds (empty: the standard page. ## heading, - list)", 20000, 16,
+     ""),
+    ("policy.privacy", "Policy pages", "Privacy policy (empty: the standard page. ## heading, - list)", 20000, 16,
+     ""),
+    ("policy.cookies", "Policy pages", "Cookie policy (empty: the standard page. ## heading, - list)", 20000, 16,
+     ""),
 ]  # fmt: skip
 _BY_KEY = {f[0]: f for f in FIELDS}
 SCOPE = "site-preview"
