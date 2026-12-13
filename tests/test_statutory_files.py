@@ -34,7 +34,7 @@ def _person(db, name, days=30, basic=15000, **numbers):
     return u
 
 
-def test_the_two_files_and_who_is_left_out(auth_client, db, rates_seeded):
+def test_the_two_files_and_who_is_left_out(auth_client, db, rates_seeded):  # noqa: F811
     _person(db, "Ravi", uan="100200300400", esi_number="3112345678")
     _person(db, "Sita", days=15)  # no numbers yet
     _person(db, "=Idle", days=0, uan="100200300401", esi_number="3112345679")
