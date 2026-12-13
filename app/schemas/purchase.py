@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +28,44 @@ class PurchaseItemResponse(PurchaseItemBase):
     line_total: Decimal
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SupplierPaymentIn(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    method: Literal["cash", "upi", "bank", "cheque", "card"] = "cash"
+    paid_on: Optional[date] = None  # default: today
+    note: Optional[str] = Field(default=None, max_length=200)
+
+
+class SupplierPaymentOut(BaseModel):
+    id: UUID
+    purchase_id: UUID
+    paid_on: date
+    amount: Decimal
+    method: str
+    note: Optional[str] = None
+    voided_at: Optional[datetime] = None
+    void_reason: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SupplierBillOut(BaseModel):
+    purchase_id: UUID
+    invoice_number: Optional[str] = None
+    purchase_date: Optional[date] = None
+    total: Decimal
+    paid: Decimal
+    balance: Decimal
+    part_paid_unrecorded: bool = False
+
+
+class SupplierDueOut(BaseModel):
+    supplier_id: Optional[UUID] = None
+    supplier_name: str
+    phone: Optional[str] = None
+    owed: Decimal
+    bills: List[SupplierBillOut]
 
 
 class PurchaseBase(BaseModel):

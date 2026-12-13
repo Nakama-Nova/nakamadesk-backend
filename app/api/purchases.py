@@ -20,8 +20,14 @@ from app.iam.service import require
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.cancel import CancelRequest
-from app.schemas.purchase import PurchaseCreate, PurchaseResponse
-from app.services import purchase_service
+from app.schemas.purchase import (
+    PurchaseCreate,
+    PurchaseResponse,
+    SupplierDueOut,
+    SupplierPaymentIn,
+    SupplierPaymentOut,
+)
+from app.services import purchase_service, supplier_payment_service
 
 router = APIRouter(prefix="/purchases", tags=["Purchases"])
 
@@ -77,6 +83,58 @@ def list_purchases(
         List[PurchaseResponse]: Purchases with their line items.
     """
     return purchase_service.list_purchases(uow, limit=limit, offset=offset)
+
+
+@router.get("/dues", response_model=List[SupplierDueOut])
+def supplier_dues(
+    current_user: User = Depends(require("purchases:purchase:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """What is still owed to each supplier, on confirmed purchases."""
+    with uow:
+        return supplier_payment_service.dues(uow.session)
+
+
+@router.get("/{purchase_id}/payments", response_model=List[SupplierPaymentOut])
+def purchase_payments(
+    purchase_id: UUID,
+    current_user: User = Depends(require("purchases:purchase:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    purchase = purchase_service.get_purchase(uow, purchase_id)
+    if not purchase:
+        raise HTTPException(status_code=404, detail="Purchase not found")
+    return purchase.payments
+
+
+@router.post(
+    "/{purchase_id}/payments", response_model=SupplierPaymentOut, status_code=201
+)
+def pay_supplier(
+    purchase_id: UUID,
+    body: SupplierPaymentIn,
+    current_user: User = Depends(require("purchases:purchase:confirm")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Record money paid against a confirmed purchase. Part payments are fine."""
+    with uow:
+        return supplier_payment_service.record(
+            uow.session, purchase_id, body, current_user.id
+        )
+
+
+@router.post("/payments/{payment_id}/void", response_model=SupplierPaymentOut)
+def void_supplier_payment(
+    payment_id: UUID,
+    body: CancelRequest,
+    current_user: User = Depends(require("purchases:purchase:cancel")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Cancel a payment entered wrongly. It stays on record."""
+    with uow:
+        return supplier_payment_service.void(
+            uow.session, payment_id, body.reason, current_user.id
+        )
 
 
 @router.get("/{purchase_id}", response_model=PurchaseResponse)

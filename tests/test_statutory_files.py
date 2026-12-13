@@ -39,10 +39,11 @@ def test_the_two_files_and_who_is_left_out(auth_client, db, rates_seeded):  # no
     _person(db, "Sita", days=15)  # no numbers yet
     _person(db, "=Idle", days=0, uan="100200300401", esi_number="3112345679")
 
+    # other tests leave people behind, so look only for the three made here
     s = auth_client.get("/statutory/files?month=2026-11").json()
-    assert (s["esi_people"], s["pf_people"]) == (2, 2)
-    assert s["missing_uan"] == ["Sita"] and s["missing_esi_number"] == ["Sita"]
-    assert s["no_days_marked"] == ["=Idle"]
+    assert s["esi_people"] >= 2 and s["pf_people"] >= 2
+    assert "Sita" in s["missing_uan"] and "Sita" in s["missing_esi_number"]
+    assert "Ravi" not in s["missing_uan"] and "=Idle" in s["no_days_marked"]
 
     esi = auth_client.get("/statutory/files/esi?month=2026-11")
     assert (
@@ -50,12 +51,13 @@ def test_the_two_files_and_who_is_left_out(auth_client, db, rates_seeded):  # no
     )
     lines = esi.text.splitlines()
     assert "3112345678,Ravi,30,15000,," in lines
-    assert "3112345679,'=Idle,0,0,0," in lines and len(lines) == 3
+    assert "3112345679,'=Idle,0,0,0," in lines
+    assert not any("Sita" in line for line in lines)
 
     ecr = auth_client.get("/statutory/files/pf?month=2026-11").text.splitlines()
-    ravi = next(line for line in ecr if "Ravi" in line).split("#~#")
+    ravi = next(line for line in ecr if line.startswith("100200300400#~#")).split("#~#")
     assert ravi == ["100200300400", "Ravi", "15000", "15000", "15000", "15000", "1800", "1250", "550", "0", "0"]  # fmt: skip
-    assert len(ecr) == 2
+    assert not any("#~#Sita#~#" in line for line in ecr)
 
 
 def test_only_pay_people_see_them(sales_client):
