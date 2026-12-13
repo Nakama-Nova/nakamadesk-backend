@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Dict, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from app.db.deps import get_db
 from app.iam.service import require
 from app.models.statutory import PtSlab, SalaryStructure
 from app.models.user import User
+from app.services import statutory_files
 from app.services import statutory_service as svc
 from app.services.profit_service import india_today
 
@@ -296,3 +297,64 @@ def preview(
             ),
         ) from None
     return PreviewOut(user_id=user_id, month=month, **out)
+
+
+MONTH = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+class MonthFilesOut(BaseModel):
+    month: str
+    esi_people: int
+    esi_wages: Decimal
+    esi_employee: Decimal
+    esi_employer: Decimal
+    pf_people: int
+    pf_employee: Decimal
+    pf_employer: Decimal
+    missing_esi_number: List[str]
+    missing_uan: List[str]
+    no_days_marked: List[str]
+
+
+def _built(make, db: Session, month: str):
+    try:
+        return make(db, int(month[:4]), int(month[5:]))
+    except KeyError as e:
+        raise HTTPException(422, f"No statutory rate set for {e}") from None
+
+
+@router.get("/files", response_model=MonthFilesOut)
+def month_files(
+    month: str = MONTH,
+    _: User = Depends(require("statutory:payroll:read")),
+    db: Session = Depends(get_db),
+):
+    """What the month's ESI and PF files will hold, and who is missing a number."""
+    return _built(statutory_files.summary, db, month)
+
+
+def _download(body: str, name: str, kind: str) -> Response:
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    return Response(body, media_type=kind, headers=headers)
+
+
+@router.get("/files/esi")
+def esi_file(
+    month: str = MONTH,
+    _: User = Depends(require("statutory:payroll:read")),
+    db: Session = Depends(get_db),
+):
+    """The ESIC monthly contribution sheet (CSV; paste into the portal's template)."""
+    body = _built(statutory_files.esi_csv, db, month)
+    return _download(body, f"ESI-{month}.csv", "text/csv; charset=utf-8")
+
+
+@router.get("/files/pf")
+def pf_file(
+    month: str = MONTH,
+    _: User = Depends(require("statutory:payroll:read")),
+    db: Session = Depends(get_db),
+):
+    """The EPFO ECR text file for the month."""
+    body = _built(statutory_files.ecr_text, db, month)
+    return _download(body, f"PF-ECR-{month}.txt", "text/plain; charset=utf-8")
