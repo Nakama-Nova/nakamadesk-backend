@@ -115,3 +115,32 @@ class LoanRepayment(Base):
     voided_at = Column(DateTime(timezone=True), nullable=True)
     voided_by = _user(nullable=True)
     void_reason = Column(String, nullable=True)
+
+
+class LoanUse(Base):
+    """Where borrowed money went. A note on the loan only: nothing is posted to the
+    ledger or written as an expense, because what was bought with the money is already
+    recorded as a purchase or an expense."""
+
+    __tablename__ = "loan_uses"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_loan_use_amount"),
+        CheckConstraint(
+            "area IN ('demolition', 'timber', 'carving', 'furniture', 'other')",
+            name="ck_loan_use_area",
+        ),
+    )
+
+    id = _id()
+    loan_id = Column(
+        UUID(as_uuid=True), ForeignKey("loans.id"), nullable=False, index=True
+    )
+    used_on = Column(Date, nullable=False)
+    area = Column(String, nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False)
+    note = Column(String, nullable=True)
+    created_by = _user(nullable=False)
+    created_at = _created()
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = _user(nullable=True)
+    void_reason = Column(String, nullable=True)

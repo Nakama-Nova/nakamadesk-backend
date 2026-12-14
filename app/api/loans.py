@@ -3,7 +3,7 @@ only whoever may write it (the owner) records or undoes them."""
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -20,6 +20,7 @@ router = APIRouter(prefix="/finance/loans", tags=["Loans"])
 READ, WRITE = "finance:ledger:read", "finance:ledger:write"
 Method = Literal["cash", "upi", "bank", "cheque"]
 Source = Literal["relative", "friend", "gold", "bank", "finance", "other"]
+Area = Literal["demolition", "timber", "carving", "furniture", "other"]
 
 
 def _amount(**kw):
@@ -88,6 +89,13 @@ class RepaymentIn(BaseModel):
         return self
 
 
+class UseIn(BaseModel):
+    used_on: date
+    area: Area
+    amount: Decimal = _amount(gt=0)
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
 class VoidIn(BaseModel):
     reason: str = Field(min_length=3, max_length=200)
 
@@ -98,6 +106,14 @@ class RepaymentOut(RepaymentIn):
     id: UUID
     loan_id: UUID
     expense_id: Optional[UUID] = None
+    created_at: datetime
+
+
+class UseOut(UseIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    loan_id: UUID
     created_at: datetime
 
 
@@ -117,6 +133,10 @@ class LoanOut(LoanIn):
     interest_for_term: Optional[Decimal] = None
     total_for_term: Optional[Decimal] = None
     repayments: List[RepaymentOut]
+    used: Decimal  # marked as spent, see /{loan_id}/uses
+    unused: Decimal
+    used_by_area: Dict[str, Decimal]
+    uses: List[UseOut]
 
 
 @router.get("", response_model=List[LoanOut])
@@ -170,6 +190,18 @@ def repay(
     return svc.repay(db, loan_id, body, user.id)
 
 
+@router.post("/{loan_id}/uses", response_model=LoanOut, status_code=201)
+def add_use(
+    loan_id: UUID,
+    body: UseIn,
+    user: User = Depends(require(WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Say where part of this loan went. Only a note on the loan: no expense and no
+    ledger entry, so what was bought with the money is not counted twice."""
+    return svc.add_use(db, loan_id, body, user.id)
+
+
 @router.post("/{loan_id}/void", response_model=LoanOut)
 def void_loan(
     loan_id: UUID,
@@ -188,3 +220,13 @@ def void_repayment(
     db: Session = Depends(get_db),
 ):
     return svc.void_repayment(db, repayment_id, body.reason, user.id)
+
+
+@router.post("/uses/{use_id}/void", response_model=LoanOut)
+def void_use(
+    use_id: UUID,
+    body: VoidIn,
+    user: User = Depends(require(WRITE)),
+    db: Session = Depends(get_db),
+):
+    return svc.void_use(db, use_id, body.reason, user.id)

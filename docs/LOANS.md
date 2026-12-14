@@ -10,7 +10,16 @@ Loans from relatives and friends, against gold, from a bank or a financier
 | `GET /finance/loans?as_of=` | ledger readers | Each loan: principal owed, interest paid, interest due on that day |
 | `POST /finance/loans/{id}/repayments` | owner | Pay back `principal`, `interest` or both |
 | `PUT /finance/loans/{id}` | owner | Correct a loan typed wrong; payments already made stay |
-| `POST /finance/loans/{id}/void`, `/repayments/{id}/void` | owner | Undo a wrong entry (kept on record) |
+| `POST /finance/loans/{id}/uses` | owner | Say where part of the loan went: `area`, `amount`, `used_on`, `note` |
+| `POST /finance/loans/{id}/void`, `/repayments/{id}/void`, `/uses/{id}/void` | owner | Undo a wrong entry (kept on record) |
+
+## Where the money went
+
+`area` is `demolition`, `timber`, `carving` (wood carving, arts and crafts), `furniture`
+(furniture and shop) or `other`. One loan can be split over several. Each loan answers with
+`used`, `unused`, `used_by_area` and the `uses` themselves; together they cannot be more than
+the loan. A use is only a note: it posts nothing to the ledger and writes no expense, so keep
+recording purchases and expenses as before.
 
 ## Interest
 

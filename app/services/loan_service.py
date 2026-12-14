@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.expense import Expense
-from app.models.loan import Loan, LoanRepayment
+from app.models.loan import Loan, LoanRepayment, LoanUse
 from app.services import audit, loan_interest
 from app.services.profit_service import india_today
 
@@ -40,6 +40,15 @@ def _live_repayments(db: Session, loan_id) -> list:
     )
 
 
+def _live_uses(db: Session, loan_id) -> list:
+    return (
+        db.query(LoanUse)
+        .filter(LoanUse.loan_id == loan_id, LoanUse.voided_at.is_(None))
+        .order_by(LoanUse.used_on, LoanUse.created_at)
+        .all()
+    )
+
+
 def view(db: Session, loan: Loan, as_of: date = None) -> dict:
     """The loan with what is paid and owed; interest is counted up to `as_of` (today)."""
     repayments = _live_repayments(db, loan.id)
@@ -51,6 +60,12 @@ def view(db: Session, loan: Loan, as_of: date = None) -> dict:
     if loan.voided_at:
         principal, interest = ZERO, ZERO
     due_on, interest_for_term = loan_interest.term(loan)
+    uses = _live_uses(db, loan.id)
+    by_area = {}
+    if not loan.voided_at:
+        for row in uses:
+            by_area[row.area] = by_area.get(row.area, ZERO) + row.amount
+    used = sum(by_area.values(), ZERO)
     return {
         **{c.name: getattr(loan, c.name) for c in Loan.__table__.columns},
         "as_of": day,
@@ -68,6 +83,10 @@ def view(db: Session, loan: Loan, as_of: date = None) -> dict:
         "interest_paid": sum((r.interest for r in repayments), ZERO),
         "owed": ZERO if loan.voided_at else loan.amount - repaid,
         "repayments": repayments,
+        "uses": uses,
+        "used": used,
+        "unused": ZERO if loan.voided_at else loan.amount - used,
+        "used_by_area": by_area,
     }
 
 
@@ -124,6 +143,14 @@ def update(db: Session, loan_id, data, user_id) -> dict:
     if data.amount < repaid:
         raise HTTPException(
             status_code=422, detail=f"{repaid} has already been paid back"
+        )
+    uses = _live_uses(db, loan.id)
+    if uses and data.taken_on > uses[0].used_on:
+        raise HTTPException(status_code=422, detail="Money was used before that day")
+    used = sum((r.amount for r in uses), ZERO)
+    if data.amount < used:
+        raise HTTPException(
+            status_code=422, detail=f"{used} of this loan is already marked as used"
         )
     new = data.model_dump()
     old = {k: getattr(loan, k) for k, v in new.items() if getattr(loan, k) != v}
@@ -194,6 +221,37 @@ def repay(db: Session, loan_id, data, user_id) -> dict:
     return view(db, loan)
 
 
+def add_use(db: Session, loan_id, data, user_id) -> dict:
+    """Say where part of a loan went. The loan is locked, so two entries made at once
+    cannot use more than was borrowed."""
+    _not_future(data.used_on)
+    loan = _locked(db, Loan, loan_id, "Loan")
+    if loan.voided_at is not None:
+        raise HTTPException(status_code=409, detail="This loan was undone")
+    if data.used_on < loan.taken_on:
+        raise HTTPException(
+            status_code=422, detail="That is before the money was borrowed"
+        )
+    unused = view(db, loan)["unused"]
+    if data.amount > unused:
+        raise HTTPException(
+            status_code=422, detail=f"Only {unused} of this loan is not yet used"
+        )
+    row = LoanUse(loan_id=loan.id, created_by=user_id, **data.model_dump())
+    db.add(row)
+    db.flush()
+    audit.record(
+        db,
+        user_id,
+        "loan_uses",
+        row.id,
+        "use",
+        new={"lender": loan.lender_name, "area": row.area, "amount": row.amount},
+    )
+    db.commit()
+    return view(db, loan)
+
+
 def _mark_void(db: Session, row, reason: str, user_id) -> None:
     if row.voided_at is not None:
         raise HTTPException(status_code=409, detail="This entry is already undone")
@@ -218,5 +276,12 @@ def void_repayment(db: Session, repayment_id, reason: str, user_id) -> dict:
     if expense and expense.voided_at is None:
         expense.voided_at = row.voided_at
         expense.voided_by, expense.void_reason = user_id, reason
+    db.commit()
+    return view(db, db.get(Loan, row.loan_id))
+
+
+def void_use(db: Session, use_id, reason: str, user_id) -> dict:
+    row = _locked(db, LoanUse, use_id, "Entry")
+    _mark_void(db, row, reason, user_id)
     db.commit()
     return view(db, db.get(Loan, row.loan_id))

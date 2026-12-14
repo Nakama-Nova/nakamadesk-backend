@@ -254,3 +254,85 @@ def test_an_undone_loan_cannot_be_corrected(auth_client):
     loan = borrow(auth_client, "100.00").json()
     auth_client.post(f"/finance/loans/{loan['id']}/void", json={"reason": "twice"})
     assert correct(auth_client, loan).status_code == 409
+
+
+def use(client, loan_id, amount, area="timber", on="1951-03-05", **extra):
+    body = {"used_on": on, "area": area, "amount": amount, **extra}
+    return client.post(f"/finance/loans/{loan_id}/uses", json=body)
+
+
+def test_a_loan_shows_where_it_was_used_and_what_is_left(auth_client):
+    loan = borrow(auth_client, "100000.00").json()
+    assert (D(loan["used"]), D(loan["unused"])) == (0, D("100000.00"))
+    use(auth_client, loan["id"], "30000", "demolition", note="old house")
+    use(auth_client, loan["id"], "20000", "timber")
+    r = use(auth_client, loan["id"], "5000", "demolition")
+    assert r.status_code == 201, r.text
+    after = r.json()
+    assert (D(after["used"]), D(after["unused"])) == (D("55000"), D("45000"))
+    assert {k: D(v) for k, v in after["used_by_area"].items()} == {
+        "demolition": D("35000"),
+        "timber": D("20000"),
+    }
+    assert after["uses"][0]["note"] == "old house"
+    assert D(after["owed"]) == D("100000.00")  # using it does not pay it back
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"amount": "1000.01"},  # more than the loan
+        {"amount": "0"},
+        {"amount": "10", "area": "holiday"},
+        {"amount": "10", "on": "1951-02-28"},  # before the money was borrowed
+        {"amount": "10", "on": str(date.today() + timedelta(days=3))},
+    ],
+)
+def test_a_wrong_use_is_refused(auth_client, kwargs):
+    loan = borrow(auth_client, "1000.00").json()
+    assert use(auth_client, loan["id"], **kwargs).status_code == 422
+
+
+def test_an_undone_use_frees_the_money(auth_client):
+    loan = borrow(auth_client, "1000.00").json()
+    row = use(auth_client, loan["id"], "1000", "carving").json()["uses"][0]
+    assert use(auth_client, loan["id"], "1").status_code == 422  # all used
+    url = f"/finance/loans/uses/{row['id']}/void"
+    r = auth_client.post(url, json={"reason": "wrong area"})
+    assert r.status_code == 200, r.text
+    assert (D(r.json()["unused"]), r.json()["uses"]) == (D("1000"), [])
+    assert auth_client.post(url, json={"reason": "again"}).status_code == 409
+
+
+def test_a_use_posts_nothing_to_the_books(auth_client, db):
+    loan = borrow(auth_client, "1000.00").json()
+    post_year(db)
+    before = db.query(Expense).count()
+    use(auth_client, loan["id"], "400", "furniture")
+    assert db.query(Expense).count() == before
+    again = post_year(db)
+    assert (again.posted, again.reversed) == (0, 0)
+
+
+def test_a_correction_cannot_contradict_how_the_loan_was_used(auth_client):
+    loan = borrow(auth_client, "1000.00").json()
+    use(auth_client, loan["id"], "600", on="1951-03-05")
+    assert correct(auth_client, loan, amount="599.00").status_code == 422
+    assert correct(auth_client, loan, taken_on="1951-03-06").status_code == 422
+    assert correct(auth_client, loan, amount="600.00").status_code == 200
+
+
+def test_a_voided_loan_counts_no_use(auth_client):
+    loan = borrow(auth_client, "1000.00").json()
+    use(auth_client, loan["id"], "600")
+    r = auth_client.post(f"/finance/loans/{loan['id']}/void", json={"reason": "twice"})
+    assert r.status_code == 200, r.text
+    assert (D(r.json()["used"]), D(r.json()["unused"])) == (0, 0)
+    assert r.json()["used_by_area"] == {}
+    assert use(auth_client, loan["id"], "1").status_code == 409
+
+
+def test_only_the_owner_says_where_a_loan_went(auth_client, client_as):
+    loan = borrow(auth_client, "1000.00").json()
+    manager, _ = client_as("manager")
+    assert use(manager, loan["id"], "10").status_code == 403
