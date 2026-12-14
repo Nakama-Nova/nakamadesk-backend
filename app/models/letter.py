@@ -32,6 +32,10 @@ KINDS = {
     "salary_revision": ("INC", "Salary revision letter"),
     "warning_letter": ("WRN", "Warning letter"),
     "registration_details": ("REG", "ESI and PF joining details"),
+    # for someone leaving
+    "resignation_acceptance": ("RSA", "Resignation acceptance"),
+    "exit_checklist": ("EXC", "Exit checklist"),
+    "final_settlement": ("FNF", "Full and final settlement"),
 }
 
 

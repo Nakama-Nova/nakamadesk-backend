@@ -565,7 +565,7 @@ def issue_payslip(db, user, data, existing=None) -> Letter:
     earnings += [
         {
             "label": e.description,
-            "detail": f"{e.kind}, {e.work_date.isoformat()}",
+            "detail": f"{e.kind}, {e.work_date:%d %b %Y}",
             "amount": money(e.amount),
         }
         for e in entries
@@ -748,7 +748,118 @@ def issue_registration_details(db, user, data, existing=None) -> Letter:
     return _about_staff(db, user, "registration_details", person, emp, data, existing, "ESI and PF details", payload)  # fmt: skip
 
 
+EXIT_ITEMS = [
+    "Tools and equipment handed back",
+    "Staff ID card and keys handed back",
+    "Work in hand handed over",
+    "Advances and other dues settled",
+    "Phone and computer sign-in checked as switched off",
+    "Experience and relieving letter given",
+    "PF: date of leaving marked on the EPFO employer site (if registered)",
+    "ESI: shown as left in the month's ESI file (if registered)",
+]
+
+
+def issue_resignation_acceptance(db, user, data, existing=None) -> Letter:
+    """A letter only: the last working day is recorded on the staff screen (offboard)."""
+    person = _staff(db, data.user_id)
+    last = data.last_working_date or person.last_working_date
+    if not last:
+        raise HTTPException(422, "Give the last working day")
+    if last < data.resigned_on:
+        raise HTTPException(422, "The last working day is before the resignation")
+    emp = _employee(db, person, data.designation)
+    payload = {
+        "resigned_on": data.resigned_on.isoformat(),
+        "last_working_date": last.isoformat(),
+    }
+    return _about_staff(db, user, "resignation_acceptance", person, emp, data, existing, "Resignation accepted", payload)  # fmt: skip
+
+
+def issue_exit_checklist(db, user, data, existing=None) -> Letter:
+    person = _staff(db, data.user_id)
+    emp = _employee(db, person, data.designation)
+    items = [i.strip() for i in data.items or [] if i.strip()]
+    payload = {
+        "last_working_date": person.last_working_date
+        and person.last_working_date.isoformat(),
+        "items": items or EXIT_ITEMS,
+    }
+    return _about_staff(db, user, "exit_checklist", person, emp, data, existing, "Exit checklist", payload)  # fmt: skip
+
+
+def issue_final_settlement(db, user, data, existing=None) -> Letter:
+    """
+    What is still owed on the last working day and any pay-out already made for it.
+    It moves no money: the owner pays with the normal pay-out.
+    """
+    from app.models.payroll import PayrollPayment, WorkEntry
+    from app.services import hr_service
+
+    person = _staff(db, data.user_id)
+    last = person.last_working_date
+    if not last:
+        raise HTTPException(
+            409, "Offboard this person first (record the last working day)"
+        )
+    emp = _employee(db, person, data.designation)
+    figures = hr_service.settlement_figures(db, person, last)
+    extras = (
+        db.query(WorkEntry)
+        .filter(
+            WorkEntry.user_id == person.id,
+            WorkEntry.status == "pending",
+            WorkEntry.work_date <= last,
+        )
+        .order_by(WorkEntry.work_date)
+        .all()
+    )
+    paid = (
+        db.query(PayrollPayment)
+        .filter(
+            PayrollPayment.user_id == person.id,
+            PayrollPayment.through >= last,
+            PayrollPayment.voided_at.is_(None),
+        )
+        .order_by(PayrollPayment.paid_on)
+        .all()
+    )
+    taken_back = figures["gross"] - figures["net_to_pay"]
+    payload = {
+        "joining_date": person.joining_date and person.joining_date.isoformat(),
+        "last_working_date": last.isoformat(),
+        "pending_daily": money(figures["pending_daily"]),
+        "extras": [
+            {
+                "label": e.description,
+                "detail": f"{e.kind}, {e.work_date:%d %b %Y}",
+                "amount": money(e.amount),
+            }
+            for e in extras
+        ],
+        "gross": money(figures["gross"]),
+        "advance_taken_back": money(taken_back),
+        "advance_still_owed": money(figures["advance_balance"] - taken_back),
+        "net": money(figures["net_to_pay"]),
+        "paid": [
+            {
+                "paid_on": x.paid_on.isoformat(),
+                "method": x.method,
+                "reference": x.reference,
+                "gross": money(x.gross_daily + x.gross_extras),
+                "deductions": money(x.deductions),
+                "amount": money(x.net_paid),
+            }
+            for x in paid
+        ],
+    }
+    return _about_staff(db, user, "final_settlement", person, emp, data, existing, "Full and final settlement", payload, figures["net_to_pay"])  # fmt: skip
+
+
 ISSUERS = {
+    "resignation_acceptance": issue_resignation_acceptance,
+    "exit_checklist": issue_exit_checklist,
+    "final_settlement": issue_final_settlement,
     "appointment_letter": issue_appointment_letter,
     "salary_certificate": issue_salary_certificate,
     "salary_revision": issue_salary_revision,
