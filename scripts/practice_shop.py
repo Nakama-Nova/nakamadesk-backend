@@ -11,8 +11,6 @@ The money is made through the real API, signed in as the role that would do the 
 numbers are the program's own. docs/practice/money-for-beginners.html explains each of them.
 """
 
-import calendar
-import json
 import os
 import subprocess
 import sys
@@ -66,8 +64,8 @@ def prepare_database(url, reset: bool) -> bool:
     return users == 0
 
 
-def seed() -> dict:
-    """Run one example of each money job. Returns the figures the guide quotes."""
+def seed() -> None:
+    """Run one example of each money job."""
     from fastapi.testclient import TestClient
 
     from app.db.session import SessionLocal
@@ -228,8 +226,8 @@ def seed() -> dict:
         payment_status="partial",
         payments=[{"amount": 5000, "method": "upi"}],
     )
-    bill_away = bill(chennai, "chair", 1, payment_method="upi")
-    bill_stool = bill(ramesh, "stool", 2)
+    bill(chennai, "chair", 1, payment_method="upi")
+    bill(ramesh, "stool", 2)
 
     # ---- an order with an advance -----------------------------------------------
     order = call(
@@ -259,7 +257,7 @@ def seed() -> dict:
         f"/pos/sessions/{till['id']}/cash",
         {"kind": "pay_out", "amount": 100, "reason": "tea"},
     )
-    returned = call(
+    call(
         "manager",
         "POST",
         f"/sales/{bill_chairs['id']}/returns",
@@ -271,7 +269,7 @@ def seed() -> dict:
     )
     open_now = call("sales", "GET", f"/pos/sessions/{till['id']}")
     expected = float(open_now["report"]["expected_cash"])
-    closed = call(
+    call(
         "sales",
         "POST",
         f"/pos/sessions/{till['id']}/close",
@@ -290,10 +288,10 @@ def seed() -> dict:
         f"/orders/{order['id']}/status",
         {"status": "confirmed"},
     )
-    order_bill = call("sales", "POST", f"/orders/{order['id']}/invoice", {})
+    call("sales", "POST", f"/orders/{order['id']}/invoice", {})
 
     # ---- estimate ---------------------------------------------------------------
-    estimate = call(
+    call(
         "manager",
         "POST",
         "/estimates",
@@ -416,7 +414,7 @@ def seed() -> dict:
                 "rate": rate,
             },
         )
-    pay = call(
+    call(
         "manager",
         "POST",
         "/payroll/pay",
@@ -457,7 +455,7 @@ def seed() -> dict:
                 "portion": 1,
             },
         )
-    coolie_pay = call(
+    call(
         "manager",
         "POST",
         "/labour/payments",
@@ -475,11 +473,6 @@ def seed() -> dict:
             "pt_state": "Karnataka",
             "effective_from": ago(60),
         },
-    )
-    salary = call(
-        "manager",
-        "GET",
-        f"/statutory/preview?user_id={ids['artisan']}&month={today:%Y-%m}&paid_days={calendar.monthrange(today.year, today.month)[1]}",
     )
 
     # ---- loan -------------------------------------------------------------------
@@ -548,7 +541,7 @@ def seed() -> dict:
             "estimated_value": 90000,
         },
     )
-    demo_bill = call(
+    call(
         "owner",
         "POST",
         "/sales/",
@@ -579,7 +572,7 @@ def seed() -> dict:
             "cost_total": 25000,
         },
     )
-    timber_bill = call(
+    call(
         "sales",
         "POST",
         "/sales/",
@@ -602,40 +595,6 @@ def seed() -> dict:
     )
     call("owner", "POST", "/finance/sync", {})
 
-    return {
-        "items": {
-            k: {f: v[f] for f in ("name", "selling_price", "gst_percent")}
-            for k, v in items.items()
-        },
-        "bill_chairs": bill_chairs,
-        "bill_table": bill_table,
-        "bill_away": bill_away,
-        "bill_stool": bill_stool,
-        "till": closed,
-        "credit_note": returned,
-        "order_bill": order_bill,
-        "estimate": estimate,
-        "purchase": purchase,
-        "pay": pay,
-        "coolie_pay": coolie_pay,
-        "salary": salary,
-        "loan": call("owner", "GET", "/finance/loans"),
-        "building": call("owner", "GET", f"{base}/statement"),
-        "shares": call("owner", "GET", f"{base}/partners"),
-        "demo_bill": demo_bill,
-        "lot": lot,
-        "timber_bill": timber_bill,
-        "budget": call("owner", "GET", "/budgets/current"),
-        "profit": call("accountant", "GET", "/reports/profit"),
-        "lines": call("accountant", "GET", "/reports/business-lines"),
-        "gst": call("accountant", "GET", "/reports/gst-summary"),
-        "pl": call("accountant", "GET", "/finance/profit-and-loss"),
-        "balance_sheet": call("accountant", "GET", "/finance/balance-sheet"),
-        "worker_pay": call("worker", "GET", "/payroll/me"),
-        "achari_pay": call("achari", "GET", "/payroll/me"),
-        "artisan_pay": call("artisan", "GET", "/payroll/me"),
-    }
-
 
 def desk_app() -> Path:
     return (
@@ -653,7 +612,8 @@ def serve() -> None:
         cwd=ROOT,
     )
     print(f"\nPractice server: http://127.0.0.1:{PORT}")
-    print(f"Sign in as: {', '.join(ROLES)}   (password: {PASSWORD})")
+    print(f"Sign in as: {', '.join(ROLES)}")
+    print("The password is in section 1 of docs/practice/money-for-beginners.html")
     if exe.exists():
         HOME.mkdir(parents=True, exist_ok=True)
         env = dict(
@@ -676,7 +636,7 @@ def serve() -> None:
 
 def main() -> None:
     args = set(sys.argv[1:])
-    if args - {"--reset", "--seed", "--figures"}:
+    if args - {"--reset", "--seed"}:
         sys.exit(__doc__)
     url = practice_url()
     os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
@@ -689,9 +649,7 @@ def main() -> None:
     sys.path.insert(0, str(ROOT))
     if prepare_database(url, "--reset" in args):
         print("Making the practice shop...")
-        figures = seed()
-        if "--figures" in args:
-            print(json.dumps(figures, indent=1, default=str))
+        seed()
     if "--seed" not in args:
         serve()
 
