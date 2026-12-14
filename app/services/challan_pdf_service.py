@@ -51,7 +51,7 @@ def _body(challan) -> list:
             row.append(money(line["value"]) if line.get("value") else "-")
         rows.append(row)
     header = ["#", "Goods", "Qty", "Unit"] + (["Value"] if priced else [])
-    widths = [10, 98, 18, 14, 26] if priced else [10, 120, 20, 16]
+    widths = [10, 90, 18, 14, 34] if priced else [10, 120, 20, 16]
 
     story = [
         _kv(facts),
