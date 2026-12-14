@@ -32,7 +32,11 @@ from app.schemas.order import (
     OrderUpdate,
     PaymentCreate,
 )
-from app.services import order_email_service, reservation_service
+from app.services import (
+    order_email_service,
+    reservation_service,
+    stock_location_service,
+)
 from app.services.order_invoice_service import payment_status as invoice_status
 from app.services.profit_service import india_today
 
@@ -351,11 +355,18 @@ def add_payment(
                 status_code=400,
                 detail=f"That is more than the balance due (Rs {base - paid})",
             )
+        if data.location_id is not None:  # the place is chosen as it is for a bill
+            location_id = stock_location_service.get_location(
+                uow.session, data.location_id
+            ).id
+        else:
+            location_id = stock_location_service.default_shop_id(uow.session)
         payment_id = uuid4()
         uow.session.add(
             OrderPayment(
                 id=payment_id,
                 order_id=order.id,
+                location_id=location_id,
                 amount=amount,
                 method=data.method,
                 reference=data.reference,

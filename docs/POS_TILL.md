@@ -21,15 +21,24 @@ pay-outs`) is added up from the bills, payments and returns at that place inside
 time window, so there is no second set of numbers to drift. Closing freezes it
 (`till_sessions.report`), with the counted cash and the variance, so a later edit cannot rewrite the day.
 
+**Money on orders** (advances, instalments, balances: `POST /orders/{id}/payments`) is part of cash
+received too. Each payment records the place that took it (`location_id`, optional in the request;
+the Shop by default, as for a bill). Making the bill later adds no second payment.
+
 **Not done / known limits**
 - **Requiring a till** is a per-place switch (`plant_units.require_till`, off by default, needs
   `has_till`). When on, `POST /sales/` for an in-store bill there is refused with 409 until a shift
   is open. Online orders, a resent bill (same `client_id`) and offline-synced sales are never
   blocked: offline counters cannot ask the server, and their takings fall into whichever shift
   covers the time they were rung.
-- A payment taken in an earlier session and voided now is not netted against this one; a bill
-  cancelled after its cash was taken is only flagged (`cancelled_with_payments`). The manager
-  enters the refund as a cash pay-out.
+- A payment taken in an earlier session and voided now is not netted against this one; a bill or
+  order cancelled after its cash was taken is only flagged (`cancelled_with_payments`). The
+  manager enters the refund as a cash pay-out.
+- Order payments recorded before the place was kept, website payments, and an advance sent only
+  as `advance_paid` when an order is created (no payment record) are in no till. A cash order
+  payment is not blocked at a place that requires an open till.
+- A bill made from an order records no place, so it is missing from `sales_total`, and a cash
+  refund on it is not taken off the drawer.
 - One till per place. Two cashiers at one counter share the session; a second till needs a
   `till` row per place.
 - Tender types other than cash are totalled but not counted at close (no drawer for UPI).

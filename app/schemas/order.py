@@ -116,6 +116,7 @@ class PaymentCreate(BaseModel):
     reference: Optional[str] = Field(default=None, max_length=80)
     note: Optional[str] = Field(default=None, max_length=200)
     paid_on: Optional[date] = None  # default: today
+    location_id: Optional[UUID] = None  # where it was taken; default: the Shop
 
 
 class PaymentResponse(BaseModel):

@@ -39,6 +39,11 @@ class OrderPayment(Base):
         ForeignKey("orders.id", ondelete="CASCADE"),
         nullable=False,
     )
+    # The place that took the money, so its till counts it. Empty on payments from before
+    # this was recorded and on website payments, which reach no drawer.
+    location_id = Column(
+        UUID(as_uuid=True), ForeignKey("plant_units.id"), nullable=True, index=True
+    )
     amount = Column(Numeric(12, 2), nullable=False)
     method = Column(String, nullable=False, default="cash", server_default="cash")
     reference = Column(String, nullable=True)  # UPI id, cheque number...

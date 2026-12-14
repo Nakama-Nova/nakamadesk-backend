@@ -331,3 +331,124 @@ def uuid_hex():
     import uuid
 
     return uuid.uuid4().hex
+
+
+# --- money taken on orders (advances, balances) --------------------------------------
+
+
+def make_order(client, amount=1000):
+    r = client.post(
+        "/orders/",
+        json={
+            "items": [{"item_name": "Teak swing", "quantity": 1, "unit_price": amount}],
+            "estimated_amount": amount,
+        },
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def take(client, order, amount, method="cash", **extra):
+    r = client.post(
+        f"/orders/{order['id']}/payments",
+        json={"amount": amount, "method": method, **extra},
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def x_report(client, till):
+    return client.get(f"/pos/sessions/{till['id']}").json()["report"]
+
+
+def test_money_taken_on_an_order_is_in_the_drawer(client_as, db):
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    item = make_item(db, stock=50)
+    order = make_order(c)
+    take(c, order, 50)  # before the shift: not this till's money
+    till = open_till(c, shop, 500)
+
+    sell(c, item, shop, qty=1)  # 100 cash on a bill
+    take(c, order, 200)  # the app names no place: the Shop, as for a bill
+    take(c, order, 300, method="upi")
+
+    x = x_report(c, till)
+    assert D(x["cash_received"]) == 300 and D(x["expected_cash"]) == 800
+    methods = {m["method"]: m for m in x["by_method"]}
+    assert D(methods["cash"]["received"]) == 300 and methods["cash"]["count"] == 2
+    assert D(methods["upi"]["net"]) == 300 and methods["upi"]["count"] == 1
+
+    z = c.post(f"/pos/sessions/{till['id']}/close", json={"counted_cash": "800"})
+    assert z.status_code == 200, z.text  # no false surplus, so no note asked for
+    assert D(z.json()["variance"]) == 0
+
+
+def test_order_money_counts_only_at_the_place_that_took_it(client_as, db):
+    c, _ = client_as("manager")
+    first = make_location(db, "Shop", kind="shop")
+    second = make_location(db, "Shop", kind="shop")
+    a, b = open_till(c, first, 0), open_till(c, second, 0)
+    take(c, make_order(c), 200, location_id=str(second.id))
+    assert D(x_report(c, a)["expected_cash"]) == 0
+    assert D(x_report(c, b)["expected_cash"]) == 200
+
+    bad = c.post(
+        f"/orders/{make_order(c)['id']}/payments",
+        json={"amount": 10, "location_id": "00000000-0000-0000-0000-000000000000"},
+    )
+    assert bad.status_code == 400 and "location" in bad.json()["detail"]
+
+
+def test_a_voided_order_payment_leaves_the_drawer(client_as, db):
+    owner, _ = client_as("owner")
+    shop = make_location(db, "Shop", kind="shop")
+    till = open_till(owner, shop, 0)
+    order = make_order(owner)
+    take(owner, order, 200)
+    wrong = take(owner, order, 70)["payments"][-1]
+    r = owner.post(
+        f"/orders/{order['id']}/payments/{wrong['id']}/void",
+        json={"reason": "typed twice"},
+    )
+    assert r.status_code == 200, r.text
+    x = x_report(owner, till)
+    assert D(x["cash_received"]) == 200 and x["by_method"][0]["count"] == 1
+
+
+def test_order_money_is_counted_once_after_the_order_is_billed(client_as, db):
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    till = open_till(c, shop, 0)
+    order = make_order(c)
+    take(c, order, 400)
+    assert (
+        c.patch(
+            f"/orders/{order['id']}/status", json={"status": "confirmed"}
+        ).status_code
+        == 200
+    )
+    bill = c.post(f"/orders/{order['id']}/invoice", json={})
+    assert bill.status_code == 201, bill.text
+    assert D(x_report(c, till)["cash_received"]) == 400
+
+    take(c, order, 600)  # the balance, after the bill
+    again = c.post(
+        f"/sales/{bill.json()['id']}/payments", json={"amount": 1, "method": "cash"}
+    )
+    assert again.status_code == 409  # a second way in would count it twice
+    x = x_report(c, till)
+    assert D(x["cash_received"]) == 1000 and D(x["expected_cash"]) == 1000
+
+
+def test_cash_on_a_cancelled_order_is_flagged(client_as, db):
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    till = open_till(c, shop, 0)
+    order = make_order(c)
+    take(c, order, 150)
+    r = c.patch(f"/orders/{order['id']}/status", json={"status": "cancelled"})
+    assert r.status_code == 200, r.text
+    x = x_report(c, till)
+    assert D(x["cancelled_with_payments"]) == 150
+    assert D(x["expected_cash"]) == 150  # still in the drawer until paid out

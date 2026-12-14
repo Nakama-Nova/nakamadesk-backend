@@ -3,7 +3,8 @@
 A session is a window of time at one place. The report adds up what happened at that place
 inside the window, straight from the bills, payments, returns and cash movements, so there is
 no second set of numbers to drift: sales created in the window, payments received in the
-window, refunds paid in the window. Closing stores the report as it was (the Z-report).
+window (on bills and on orders), refunds paid in the window. Closing stores the report as it
+was (the Z-report).
 
 ponytail: a payment taken in an earlier session and voided in this one is not netted here
 (it belongs to the earlier day); a bill cancelled after its cash was taken is only flagged
@@ -20,6 +21,8 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.models.order import Order
+from app.models.order_payment import OrderPayment
 from app.models.plant_unit import PlantUnit
 from app.models.sale import Sale
 from app.models.sale_payment import SalePayment
@@ -112,6 +115,37 @@ def add_cash(
     return m
 
 
+def _money_in(db: Session, s: TillSession, start, end):
+    """Every live payment taken at this till's place in the window, on a bill or on an
+    order. A bill made from an order has no payment rows of its own (the money stays on
+    the order, and the bill refuses payments), so nothing is counted twice."""
+    on_bills = (
+        db.query(
+            SalePayment.method.label("method"),
+            SalePayment.amount.label("amount"),
+            Sale.order_status.label("status"),
+        )
+        .join(Sale, Sale.id == SalePayment.sale_id)
+        .filter(
+            Sale.location_id == s.plant_unit_id,
+            SalePayment.created_at >= start,
+            SalePayment.created_at <= end,
+            SalePayment.voided_at.is_(None),
+        )
+    )
+    on_orders = (
+        db.query(OrderPayment.method, OrderPayment.amount, Order.status)
+        .join(Order, Order.id == OrderPayment.order_id)
+        .filter(
+            OrderPayment.location_id == s.plant_unit_id,
+            OrderPayment.created_at >= start,
+            OrderPayment.created_at <= end,
+            OrderPayment.voided_at.is_(None),
+        )
+    )
+    return on_bills.union_all(on_orders).subquery()
+
+
 def report(db: Session, s: TillSession) -> dict:
     """The figures for this session's window. Live while open; frozen into s.report at close."""
     start, end = _window(s)
@@ -131,19 +165,12 @@ def report(db: Session, s: TillSession) -> dict:
         .one()
     )
 
+    money = _money_in(db, s, start, end)
     received = {
         m: (_q(a), n)
         for m, a, n in db.query(
-            SalePayment.method, func.sum(SalePayment.amount), func.count(SalePayment.id)
-        )
-        .join(Sale, Sale.id == SalePayment.sale_id)
-        .filter(
-            Sale.location_id == s.plant_unit_id,
-            SalePayment.created_at >= start,
-            SalePayment.created_at <= end,
-            SalePayment.voided_at.is_(None),
-        )
-        .group_by(SalePayment.method)
+            money.c.method, func.sum(money.c.amount), func.count()
+        ).group_by(money.c.method)
     }
     refunded = {
         m: _q(a)
@@ -159,15 +186,8 @@ def report(db: Session, s: TillSession) -> dict:
         .group_by(SaleReturn.refund_method)
     }
     cancelled = (
-        db.query(func.coalesce(func.sum(SalePayment.amount), 0))
-        .join(Sale, Sale.id == SalePayment.sale_id)
-        .filter(
-            Sale.location_id == s.plant_unit_id,
-            Sale.order_status == "cancelled",
-            SalePayment.created_at >= start,
-            SalePayment.created_at <= end,
-            SalePayment.voided_at.is_(None),
-        )
+        db.query(func.coalesce(func.sum(money.c.amount), 0))
+        .filter(money.c.status == "cancelled")
         .scalar()
     )
     moves = {
