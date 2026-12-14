@@ -1,5 +1,8 @@
 # NakamaDesk Backend
 
+> 🔎 **Find anything** across Vriksha Studios: [master search page](docs/SEARCH.md)  
+> Search words for this project: backend, server, API, database, FastAPI, PostgreSQL, deploy, roles, sync
+
 The FastAPI server behind **Vriksha Studios** (FurniBiz ERP): one API for the shop's desktop app, the phone app, the public website and the workshop PC. It owns the data (PostgreSQL) and is the only thing that talks to it.
 
 | Client | Repo |
