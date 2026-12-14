@@ -46,6 +46,11 @@ TITLES = {
     "offer_letter": "OFFER OF EMPLOYMENT",
     "payslip": "PAYSLIP",
     "experience_letter": "EXPERIENCE AND RELIEVING LETTER",
+    "appointment_letter": "LETTER OF APPOINTMENT",
+    "salary_certificate": "SALARY CERTIFICATE",
+    "salary_revision": "SALARY REVISION",
+    "warning_letter": "WARNING LETTER",
+    "registration_details": "ESI AND PF JOINING DETAILS",
 }
 
 
@@ -431,8 +436,13 @@ def _offer_letter(letter, p) -> list:
         Spacer(1, 10),
         *_party(p, "To"),
         P(
-            f"Dear {safe(e['name'])}, we are pleased to offer you the position of "
-            f"<b>{safe(e['designation'])}</b> at {safe(head)} on the following terms."
+            f"Dear {safe(e['name'])}, "
+            + (
+                "you are appointed to the position of "
+                if letter.kind == "appointment_letter"
+                else "we are pleased to offer you the position of "
+            )
+            + f"<b>{safe(e['designation'])}</b> at {safe(head)} on the following terms."
         ),
         Spacer(1, 8),
         _kv(rows),
@@ -450,7 +460,11 @@ def _offer_letter(letter, p) -> list:
     out += _notes(p)
     out += [
         Spacer(1, 8),
-        P("Please sign below to accept this offer and bring a copy on your first day."),
+        P(
+            "Please sign below to accept these terms."
+            if letter.kind == "appointment_letter"
+            else "Please sign below to accept this offer and bring a copy on your first day."
+        ),
         Spacer(1, 4),
         KeepTogether(
             [
@@ -541,7 +555,113 @@ def _experience_letter(letter, p) -> list:
     return out + _sign_off(p)
 
 
+def _opening(letter) -> list:
+    return [
+        _kv([("Letter no.", safe(letter.number)), ("Date", day(letter.issued_on))]),
+        Spacer(1, 10),
+    ]
+
+
+def _salary_certificate(letter, p) -> list:
+    e, head = p["employee"], p["letterhead"]["name"]
+    left = p.get("last_working_date")
+    worked = (
+        f"worked with {safe(head)} as <b>{safe(e['designation'])}</b> from {day(p['joining_date'])} to {day(left)}"
+        if left
+        else f"has been working with {safe(head)} as <b>{safe(e['designation'])}</b> since {day(p['joining_date'])}"
+    )
+    out = _opening(letter) + [
+        P(
+            f"This is to certify that <b>{safe(e['name'])}</b> (staff no. {safe(e['staff_code'])}) {worked}. "
+            f"Their gross pay {'was' if left else 'is'} <b>{money(p['pay_amount'])}</b> {safe(p['pay_unit'])}."
+        ),
+    ]
+    if p.get("purpose"):
+        out += [Spacer(1, 8), P(f"Given at their request for: {safe(p['purpose'])}.")]
+    return out + _notes(p) + _sign_off(p)
+
+
+def _salary_revision(letter, p) -> list:
+    e = p["employee"]
+    out = _opening(letter) + [
+        *_party(p, "To"),
+        P(
+            f"Dear {safe(e['name'])}, we are pleased to tell you that from <b>{day(p['effective_from'])}</b> "
+            f"your pay as {safe(e['designation'])} is <b>{money(p['new_amount'])}</b> {safe(p['pay_unit'])}."
+        ),
+        Spacer(1, 8),
+        P("All other terms of your employment stay the same. Thank you for your work."),
+    ]
+    return out + _notes(p) + _sign_off(p)
+
+
+def _warning_letter(letter, p) -> list:
+    e = p["employee"]
+    when = f" on {day(p['incident_date'])}" if p.get("incident_date") else ""
+    out = _opening(letter) + [
+        *_party(p, "To"),
+        P(
+            f"Dear {safe(e['name'])}, this letter is a warning about what happened{when}:"
+        ),
+        Spacer(1, 6),
+        P(safe(p["incident"])),
+    ]
+    if p.get("expected"):
+        out += [Spacer(1, 8), P(f"What we expect from now on: {safe(p['expected'])}")]
+    out += [
+        Spacer(1, 8),
+        P(
+            "You may give your side in writing within 7 days. Please sign to say you have received this letter."
+        ),
+    ]
+    out += _notes(p)
+    head = p["letterhead"]
+    signed = _signature(safe(e["name"]), head.get("signatory_name"), head.get("signatory_title"))  # fmt: skip
+    return out + [Spacer(1, 14), KeepTogether([signed])]
+
+
+def _registration_details(letter, p) -> list:
+    e = p["employee"]
+    fields = [
+        ("Name", safe(e["name"])),
+        ("Staff no.", safe(e["staff_code"])),
+        ("Designation", safe(e["designation"])),
+        ("Joining date", day(p["joining_date"]) if p.get("joining_date") else "-"),
+        ("Date of birth", day(p["date_of_birth"]) if p.get("date_of_birth") else "-"),
+        ("Gender", safe(p.get("gender"))),
+        ("Father or spouse", safe(p.get("father_or_spouse"))),
+        ("Marital status", safe(p.get("marital_status"))),
+        ("Mobile", safe(e.get("phone"))),
+        ("Address", safe(e.get("address"))),
+        ("Aadhaar", safe(p.get("aadhaar"))),
+        ("PAN", safe(p.get("pan"))),
+        ("UAN (PF)", safe(p.get("uan"))),
+        ("ESI number", safe(p.get("esi_number"))),
+        ("Bank account", safe(p.get("bank_account_number"))),
+        ("IFSC", safe(p.get("ifsc"))),
+        ("Nominee", safe(p.get("nominee_name"))),
+        ("Nominee relation", safe(p.get("nominee_relation"))),
+        (
+            "Nominee born",
+            day(p["nominee_date_of_birth"]) if p.get("nominee_date_of_birth") else "-",
+        ),
+    ]
+    out = _opening(letter) + [
+        P("For entering on the ESIC and EPFO portals. Keep this sheet private."),
+        Spacer(1, 6),
+        _kv(fields),
+    ]
+    out += _notes(p)
+    signed = _signature(safe(e["name"]), None, "Checked by")
+    return out + [Spacer(1, 14), KeepTogether([signed])]
+
+
 BODIES = {
+    "appointment_letter": _offer_letter,
+    "salary_certificate": _salary_certificate,
+    "salary_revision": _salary_revision,
+    "warning_letter": _warning_letter,
+    "registration_details": _registration_details,
     "offer_letter": _offer_letter,
     "payslip": _payslip,
     "experience_letter": _experience_letter,
@@ -641,7 +761,14 @@ class Stamp(Flowable):
 
 def _seal_for(kind, name) -> Seal:
     """Letters about a person's job carry the proprietor's seal, the rest the company's."""
-    if kind in ("offer_letter", "experience_letter"):
+    if kind in (
+        "offer_letter",
+        "experience_letter",
+        "appointment_letter",
+        "salary_certificate",
+        "salary_revision",
+        "warning_letter",
+    ):
         return Seal(name, "PROPRIETOR", "AUTHORISED SIGNATORY", BLUE)
     return Seal(name)
 

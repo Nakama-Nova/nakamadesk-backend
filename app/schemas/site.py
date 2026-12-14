@@ -155,7 +155,7 @@ class BannerOut(BaseModel):
 
 # ---- words on the pages
 class SiteTextIn(BaseModel):
-    value: Optional[str] = Field(default=None, max_length=6000)  # null: the original
+    value: Optional[str] = Field(default=None, max_length=20000)  # null: the original
 
 
 class SiteTextRow(BaseModel):

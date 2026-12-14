@@ -3,7 +3,9 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Numeric,
@@ -53,3 +55,33 @@ class Purchase(Base):
 
     items = relationship("PurchaseItem", back_populates="purchase", lazy="selectin")
     supplier = relationship("Supplier")
+    payments = relationship(
+        "SupplierPayment", lazy="selectin", order_by="SupplierPayment.created_at"
+    )
+
+
+class SupplierPayment(Base):
+    """Money paid to a supplier against one purchase. Never edited or deleted: a wrong
+    one is voided and entered again."""
+
+    __tablename__ = "supplier_payments"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_supplier_payment_amount"),)
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    purchase_id = Column(
+        UUID(as_uuid=True), ForeignKey("purchases.id"), nullable=False, index=True
+    )
+    paid_on = Column(Date, nullable=False, index=True)
+    amount = Column(Numeric(12, 2), nullable=False)
+    method = Column(String, nullable=False, default="cash", server_default="cash")
+    note = Column(String, nullable=True)
+    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    voided_at = Column(DateTime, nullable=True)
+    voided_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    void_reason = Column(String, nullable=True)

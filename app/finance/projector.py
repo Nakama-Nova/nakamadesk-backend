@@ -69,7 +69,7 @@ from app.models.machine import Machine, MachineMaintenance
 from app.models.order import Order
 from app.models.order_payment import OrderPayment
 from app.models.payroll import PayrollPayment, WorkerAdvance
-from app.models.purchase import Purchase
+from app.models.purchase import Purchase, SupplierPayment
 from app.models.sale import Sale
 from app.services.profit_service import IST_AHEAD, india_today
 
@@ -339,10 +339,10 @@ def plan_purchase(purchase: Purchase) -> Optional[Plan]:
 
 
 def plan_purchase_payment(purchase: Purchase) -> Optional[Plan]:
-    """The app records no payment date or method for suppliers, so a paid purchase is
-    settled on the purchase date out of unmatched payments, and flagged."""
+    """A purchase only marked paid, with no payment entered, is settled on the purchase
+    date out of unmatched payments, and flagged. Entered payments post on their own."""
     total = _money(purchase.total_amount)
-    if purchase.status != "confirmed" or total <= 0:
+    if purchase.status != "confirmed" or total <= 0 or purchase.payments:
         return None
     status = purchase.payment_status or "pending"
     if status not in ("paid", "partial"):
@@ -380,6 +380,34 @@ def plan_purchase_payment(purchase: Purchase) -> Optional[Plan]:
             {"account": CLEARING, "credit": total},
         ],
         exceptions=["supplier_payment_unrecorded"],
+    )
+
+
+def plan_supplier_payment(row: SupplierPayment, purchase: Purchase) -> Optional[Plan]:
+    amount = _money(row.amount)
+    if row.voided_at is not None or amount <= 0:
+        return None
+    account, problem = method_account(row.method)
+    supplier = str(purchase.supplier_id) if purchase.supplier_id else None
+    memo = f"Paid for purchase {purchase.invoice_number or purchase.id}"
+    return Plan(
+        source_type="supplier_payment",
+        source_id=str(row.id),
+        entry_date=row.paid_on,
+        memo=memo,
+        lines=[
+            {
+                "account": OWED_TO_SUPPLIERS,
+                "debit": amount,
+                "party_type": "supplier",
+                "party_id": supplier,
+            },
+            {"account": account, "credit": amount},
+        ],
+        fingerprint=_fingerprint(
+            str(row.id), amount, str(row.paid_on), row.method, supplier
+        ),
+        exceptions=[problem] if problem else [],
     )
 
 
@@ -959,7 +987,21 @@ def _costs(session, result, user_id, date_from, date_to, dry_run):
 
     purchases = rows(Purchase, Purchase.purchase_date + IST_AHEAD)
     run("purchase", purchases, plan_purchase)
-    run("purchase_payment", purchases, plan_purchase_payment)
+    # entering a payment also takes back the guessed one posted for the purchase flag
+    paid = rows(SupplierPayment, SupplierPayment.paid_on)
+    bought = {
+        p.id: p
+        for p in session.query(Purchase).filter(
+            Purchase.id.in_({r.purchase_id for r in paid} or [None])
+        )
+    }
+    flagged = {str(p.id): p for p in [*purchases, *bought.values()]}
+    run("purchase_payment", list(flagged.values()), plan_purchase_payment)
+    run(
+        "supplier_payment",
+        paid,
+        lambda r: plan_supplier_payment(r, bought[r.purchase_id]),
+    )
     run("expense", rows(Expense, Expense.spent_on), plan_expense)
     run("loan", rows(Loan, Loan.taken_on), plan_loan)
     repayments = rows(LoanRepayment, LoanRepayment.paid_on)

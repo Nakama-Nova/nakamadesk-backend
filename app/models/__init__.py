@@ -95,7 +95,7 @@ from app.models.production_job import ProductionJob  # noqa: F401
 from app.models.production_material_allocation import (
     ProductionMaterialAllocation,  # noqa: F401, E501
 )
-from app.models.purchase import Purchase  # noqa: F401
+from app.models.purchase import Purchase, SupplierPayment  # noqa: F401
 from app.models.purchase_item import PurchaseItem  # noqa: F401
 from app.models.push_device import PushDevice  # noqa: E402,F401
 from app.models.raw_material import RawMaterial  # noqa: F401

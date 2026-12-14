@@ -408,7 +408,16 @@ def _party(emp: Dict) -> Dict:
     return {"name": emp["name"], "phone": emp["phone"], "address": emp["address"]}
 
 
-def issue_offer_letter(db, user, data, existing=None) -> Letter:
+def issue_appointment_letter(db, user, data, existing=None) -> Letter:
+    """The same terms as the offer, worded as the appointment of someone who has joined."""
+    return issue_offer_letter(
+        db, user, data, existing, "appointment_letter", "Appointment"
+    )
+
+
+def issue_offer_letter(
+    db, user, data, existing=None, kind="offer_letter", word="Offer of employment"
+) -> Letter:
     from app.models.hr import LeaveType, Shift
 
     person = _staff(db, data.user_id)
@@ -446,10 +455,10 @@ def issue_offer_letter(db, user, data, existing=None) -> Letter:
     return _issue(
         db,
         user,
-        "offer_letter",
+        kind,
         existing=existing,
         issued_on=data.issued_on or india_today(),
-        subject=f"Offer of employment: {emp['designation']}",
+        subject=f"{word}: {emp['designation']}",
         party=_party(emp),
         amount=Decimal(str(amount)),
         payload={
@@ -633,7 +642,118 @@ def issue_experience_letter(db, user, data, existing=None) -> Letter:
     )
 
 
+def _about_staff(
+    db, user, kind, person, emp, data, existing, subject, payload, amount=None
+):
+    return _issue(
+        db,
+        user,
+        kind,
+        existing=existing,
+        issued_on=data.issued_on or india_today(),
+        subject=f"{subject}: {emp['name']}",
+        party=_party(emp),
+        amount=amount,
+        payload={"employee": emp, "notes": data.notes, **payload},
+    )
+
+
+def _monthly_pay(db, person):
+    """(amount, unit): the salary structure's monthly gross, else what the staff record says."""
+    from app.services import statutory_service
+
+    st = statutory_service.structure_on(db, person.id, india_today())
+    if st:
+        gross = st.basic + st.da + st.hra + st.other_allowance
+        return gross, PAY_UNIT["monthly"]
+    amount = (
+        person.pay_amount if person.pay_amount is not None else person.base_daily_wage
+    )
+    if not amount:
+        raise HTTPException(422, "Set what this person is paid first")
+    return amount, PAY_UNIT[person.pay_type or "daily"]
+
+
+def issue_salary_certificate(db, user, data, existing=None) -> Letter:
+    person = _staff(db, data.user_id)
+    if not person.joining_date:
+        raise HTTPException(422, "Set the joining date first")
+    amount, unit = _monthly_pay(db, person)
+    emp = _employee(db, person, data.designation)
+    payload = {
+        "joining_date": person.joining_date.isoformat(),
+        "last_working_date": person.last_working_date
+        and person.last_working_date.isoformat(),
+        "pay_amount": money(amount),
+        "pay_unit": unit,
+        "purpose": data.purpose,
+    }
+    return _about_staff(db, user, "salary_certificate", person, emp, data, existing, "Salary certificate", payload, Decimal(str(amount)))  # fmt: skip
+
+
+def issue_salary_revision(db, user, data, existing=None) -> Letter:
+    """A letter only: what the person is paid is changed on the staff and salary screens."""
+    person = _staff(db, data.user_id)
+    pay_type = data.pay_type or person.pay_type or "monthly"
+    emp = _employee(db, person, data.designation)
+    payload = {
+        "new_amount": money(data.new_amount),
+        "pay_unit": PAY_UNIT[pay_type],
+        "effective_from": data.effective_from.isoformat(),
+    }
+    return _about_staff(db, user, "salary_revision", person, emp, data, existing, "Salary revision", payload, data.new_amount)  # fmt: skip
+
+
+def issue_warning_letter(db, user, data, existing=None) -> Letter:
+    person = _staff(db, data.user_id)
+    emp = _employee(db, person, data.designation)
+    payload = {
+        "incident": data.incident.strip(),
+        "incident_date": data.incident_date and data.incident_date.isoformat(),
+        "expected": data.expected,
+    }
+    return _about_staff(
+        db, user, "warning_letter", person, emp, data, existing, "Warning", payload
+    )
+
+
+def issue_registration_details(db, user, data, existing=None) -> Letter:
+    """What the ESI and PF portals ask for a new joiner, on one sheet to key in from."""
+    from app.models.office import StaffDetails
+
+    person = _staff(db, data.user_id)
+    d = db.get(StaffDetails, person.id) or StaffDetails()
+    emp = _employee(db, person, data.designation)
+
+    def when(value):
+        return value.isoformat() if value else None
+
+    aadhaar = f"XXXX XXXX {d.aadhaar_last4}" if d.aadhaar_last4 else None
+    payload = {
+        "joining_date": when(person.joining_date),
+        "date_of_birth": when(d.date_of_birth),
+        "gender": d.gender,
+        "father_or_spouse": d.father_or_spouse,
+        "marital_status": d.marital_status,
+        "aadhaar": aadhaar,
+        "pan": d.pan,
+        "uan": d.uan,
+        "esi_number": d.esi_number,
+        "bank_account_number": d.bank_account_number,
+        "ifsc": d.ifsc,
+        "nominee_name": d.nominee_name,
+        "nominee_relation": d.nominee_relation,
+        "nominee_date_of_birth": when(d.nominee_date_of_birth),
+    }
+    return _about_staff(db, user, "registration_details", person, emp, data, existing, "ESI and PF details", payload)  # fmt: skip
+
+
 ISSUERS = {
+    "appointment_letter": issue_appointment_letter,
+    "salary_certificate": issue_salary_certificate,
+    "salary_revision": issue_salary_revision,
+    "warning_letter": issue_warning_letter,
+    "registration_details": issue_registration_details,
     "offer_letter": issue_offer_letter,
     "payslip": issue_payslip,
     "experience_letter": issue_experience_letter,

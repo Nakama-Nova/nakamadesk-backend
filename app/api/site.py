@@ -150,6 +150,21 @@ def put_text(
     return site_texts.save(db, key, body.value, current_user.id)
 
 
+@router.post("/texts/{key}/picture", response_model=List[SiteTextRow])
+async def post_text_picture(
+    key: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+    store: Optional[S3Store] = Depends(get_store_or_none),
+):
+    """A new photo for one place on the website (JPG, PNG or WebP, 8 MB max). Saved as a draft."""
+    data = await file.read(media_service.max_read_size())
+    return site_texts.save_picture(
+        db, key, file.content_type or "", data, store, current_user.id
+    )
+
+
 @router.post("/texts/publish", response_model=List[SiteTextRow])
 def publish_texts(
     current_user: User = Depends(require("site:content:manage")),
