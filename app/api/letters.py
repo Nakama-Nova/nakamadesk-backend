@@ -12,7 +12,7 @@ manager all but certificates, sales only quotations and order confirmations.
 import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
@@ -29,7 +29,7 @@ from app.services import audit, letter_pdf_service, letter_service
 
 router = APIRouter(prefix="/letters", tags=["Letters"])
 
-Kind = Literal["quotation", "order_confirmation", "purchase_receipt", "completion_certificate", "offer_letter", "payslip", "experience_letter", "appointment_letter", "salary_certificate", "salary_revision", "warning_letter", "registration_details"]  # fmt: skip
+Kind = Literal["quotation", "order_confirmation", "purchase_receipt", "completion_certificate", "offer_letter", "payslip", "experience_letter", "appointment_letter", "salary_certificate", "salary_revision", "warning_letter", "registration_details", "resignation_acceptance", "exit_checklist", "final_settlement"]  # fmt: skip
 assert set(Kind.__args__) == set(KINDS)
 
 
@@ -153,6 +153,31 @@ class WarningLetterIn(BaseModel):
 
 
 class RegistrationDetailsIn(BaseModel):
+    user_id: UUID
+    designation: Optional[str] = Field(default=None, max_length=80)
+    issued_on: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class ResignationAcceptanceIn(BaseModel):
+    user_id: UUID
+    designation: Optional[str] = Field(default=None, max_length=80)
+    resigned_on: date  # when they handed in their resignation
+    last_working_date: Optional[date] = None  # default: the date on the staff record
+    issued_on: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class ExitChecklistIn(BaseModel):
+    user_id: UUID
+    designation: Optional[str] = Field(default=None, max_length=80)
+    # None or empty: the usual list
+    items: Optional[List[Annotated[str, Field(max_length=200)]]] = Field(default=None, max_length=20)  # fmt: skip
+    issued_on: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class FinalSettlementIn(BaseModel):
     user_id: UUID
     designation: Optional[str] = Field(default=None, max_length=80)
     issued_on: Optional[date] = None
@@ -361,6 +386,33 @@ def issue_registration_details(
     )
 
 
+@router.post("/resignation-acceptance", response_model=LetterOut, status_code=201)
+def issue_resignation_acceptance(
+    req: ResignationAcceptanceIn,
+    user: User = Depends(require("letters:resignation_acceptance:issue")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    return _issue(uow, user, "resignation_acceptance", letter_service.issue_resignation_acceptance, req)  # fmt: skip
+
+
+@router.post("/exit-checklist", response_model=LetterOut, status_code=201)
+def issue_exit_checklist(
+    req: ExitChecklistIn,
+    user: User = Depends(require("letters:exit_checklist:issue")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    return _issue(uow, user, "exit_checklist", letter_service.issue_exit_checklist, req)  # fmt: skip
+
+
+@router.post("/final-settlement", response_model=LetterOut, status_code=201)
+def issue_final_settlement(
+    req: FinalSettlementIn,
+    user: User = Depends(require("letters:final_settlement:issue")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    return _issue(uow, user, "final_settlement", letter_service.issue_final_settlement, req)  # fmt: skip
+
+
 # ------------------------------------------------------------------- reading
 @router.get("", response_model=List[LetterOut])
 def list_letters(
@@ -450,6 +502,9 @@ INPUTS = {
     "salary_revision": SalaryRevisionIn,
     "warning_letter": WarningLetterIn,
     "registration_details": RegistrationDetailsIn,
+    "resignation_acceptance": ResignationAcceptanceIn,
+    "exit_checklist": ExitChecklistIn,
+    "final_settlement": FinalSettlementIn,
 }
 
 

@@ -244,6 +244,9 @@ HR_TABLE = {
     "letters:salary_revision:issue": {"owner"},
     "letters:warning_letter:issue": {"owner"},
     "letters:registration_details:issue": {"owner"},
+    "letters:resignation_acceptance:issue": {"owner"},
+    "letters:exit_checklist:issue": {"owner"},
+    "letters:final_settlement:issue": {"owner"},
     "people:user:id_card": OM,
 }
 
