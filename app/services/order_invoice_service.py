@@ -21,7 +21,13 @@ from app.models.order import Order
 from app.models.sale import Sale
 from app.models.sale_item import SaleItem
 from app.repositories.base import AbstractUnitOfWork
-from app.services import gst, inventory_service, pricing, reservation_service
+from app.services import (
+    gst,
+    inventory_service,
+    pricing,
+    reservation_service,
+    stock_location_service,
+)
 from app.services.invoice_service import generate_invoice_number
 
 logger = logging.getLogger(__name__)
@@ -47,8 +53,13 @@ def invoice_order(
     order_id: UUID,
     user_id: Optional[UUID],
     allow_negative_stock: bool = False,
+    location_id: Optional[UUID] = None,
 ) -> Tuple[Sale, bool]:
-    """Returns (sale, created). created is False when the order already had its bill."""
+    """Returns (sale, created). created is False when the order already had its bill.
+
+    The bill is sold at location_id, else the Shop (as a counter bill is): its stock comes
+    off there, goes back there on a return or a cancel, and the place's till counts it.
+    """
     with uow:
         order = (
             uow.session.query(Order)
@@ -79,6 +90,10 @@ def invoice_order(
                 status_code=409, detail="Set the order's amount before billing it"
             )
 
+        if location_id is not None:
+            place = stock_location_service.get_location(uow.session, location_id).id
+        else:
+            place = stock_location_service.default_shop_id(uow.session)
         sale_id = uuid.uuid4()
         lines = []  # (item or None, description, quantity, gross, gst_percent)
         for line in order.items:
@@ -91,6 +106,7 @@ def invoice_order(
                     sale_id=sale_id,
                     created_by=user_id,
                     allow_negative=allow_negative_stock,
+                    location_id=place,
                     billing_order_id=order.id,
                 )
                 lines.append(
@@ -143,6 +159,7 @@ def invoice_order(
             customer_id=order.customer_id,
             user_id=user_id,
             client_id=order.id,  # one bill per order, even if two people press the button
+            location_id=place,
             order_type="order",
             sub_total=sub_total,
             tax_total=tax_total,

@@ -23,7 +23,10 @@ time window, so there is no second set of numbers to drift. Closing freezes it
 
 **Money on orders** (advances, instalments, balances: `POST /orders/{id}/payments`) is part of cash
 received too. Each payment records the place that took it (`location_id`, optional in the request;
-the Shop by default, as for a bill). Making the bill later adds no second payment.
+the Shop by default, as for a bill). Making the bill later adds no second payment. The bill
+itself is sold at a place too (`location_id` on `POST /orders/{id}/invoice`, default the Shop), so
+it counts in that till's sales, a cash refund on it comes out of the drawer, and its stock comes
+off, and goes back on a return or cancel, at that place.
 
 **Not done / known limits**
 - **Requiring a till** is a per-place switch (`plant_units.require_till`, off by default, needs
@@ -37,8 +40,8 @@ the Shop by default, as for a bill). Making the bill later adds no second paymen
 - Order payments recorded before the place was kept, website payments, and an advance sent only
   as `advance_paid` when an order is created (no payment record) are in no till. A cash order
   payment is not blocked at a place that requires an open till.
-- A bill made from an order records no place, so it is missing from `sales_total`, and a cash
-  refund on it is not taken off the drawer.
+- A bill made from an order before it recorded a place is in no till: its sales and any cash
+  refund on it are missing from the report.
 - One till per place. Two cashiers at one counter share the session; a second till needs a
   `till` row per place.
 - Tender types other than cash are totalled but not counted at close (no drawer for UPI).

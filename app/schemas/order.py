@@ -229,3 +229,8 @@ class OrderInvoiceRequest(BaseModel):
         default=False,
         description="Bill even if a piece is not in stock (the goods have already gone out)",
     )
+    location_id: Optional[UUID] = Field(
+        default=None,
+        description="Where it is sold: the place whose till and stock it belongs to. "
+        "Default: the Shop.",
+    )

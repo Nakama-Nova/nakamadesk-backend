@@ -237,7 +237,11 @@ def invoice_order(
     RBAC: OWNER, MANAGER, SALES.
     """
     sale, created = order_invoice_service.invoice_order(
-        uow, order_id, current_user.id, allow_negative_stock=req.allow_negative_stock
+        uow,
+        order_id,
+        current_user.id,
+        allow_negative_stock=req.allow_negative_stock,
+        location_id=req.location_id,
     )
     if not created:
         response.status_code = 200
