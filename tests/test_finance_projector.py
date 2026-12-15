@@ -21,6 +21,7 @@ from app.models.order_payment import OrderPayment
 from app.models.plant_unit import PlantUnit
 from app.models.sale import Sale
 from app.models.sale_item import SaleItem
+from app.models.sale_payment import SalePayment
 from app.models.sale_return import SaleReturn, SaleReturnItem
 from app.services import profit_service
 from app.services.profit_service import india_today
@@ -670,3 +671,73 @@ def test_a_return_taken_at_the_counter_reaches_the_books_and_the_report(
         ("2300", D("450.00"), D("0.00")),
         ("1000", D("0.00"), D("2950.00")),
     }
+
+
+def take_payment(db, sale, amount, method="cash", hour=13):
+    """A payment row on the bill, stamped after the bill and the credit note."""
+    db.add(
+        SalePayment(
+            sale_id=sale.id,
+            amount=D(amount),
+            method=method,
+            paid_on=sale.created_at.date(),
+            created_at=sale.created_at.replace(hour=hour, tzinfo=timezone.utc),
+        )
+    )
+    db.commit()
+
+
+def test_store_credit_on_an_unpaid_bill_comes_off_what_the_customer_owes(db):
+    order = make_order(db)
+    sale = make_sale(
+        db, -71, "5900", tax="900", status="pending", method=None, customer_id=order.customer_id
+    )  # fmt: skip
+    back = make_return(db, sale, "2950", cgst="225", sgst="225", method="store_credit")
+    sale.payment_status = "partial"  # what the bill shows once the credit is on it
+    db.commit()
+
+    run(db, -71)
+    [entry] = entries_of(db, "sale_return", back.id)
+    assert lines(db, entry) == {
+        ("4000", D("2500.00"), D("0.00")),
+        ("2300", D("450.00"), D("0.00")),
+        ("1100", D("0.00"), D("2950.00")),  # no credit is held: they just owe less
+    }
+    assert net(db, "1100", -71) == D("2950.00") and net(db, "2100", -71) == 0
+
+    # they pay the rest: cash 2,950 comes in, and nothing is owed or held
+    take_payment(db, sale, "2950")
+    sale.payment_status, sale.payment_method = "paid", "cash"
+    db.commit()
+    run(db, -71)
+    assert net(db, "1000", -71) == D("2950.00")
+    assert net(db, "1100", -71) == 0 and net(db, "2100", -71) == 0
+    assert net(db, "4000", -71) == D("2500.00") and net(db, "2300", -71) == D("450.00")
+    assert run(db, -71).posted == 0
+
+
+def test_credit_beyond_what_was_owed_is_held_for_the_customer(db):
+    order = make_order(db)
+    sale = make_sale(db, -70, "5900", tax="900", customer_id=order.customer_id)
+    take_payment(db, sale, "4000", hour=9)  # before the credit note
+    sale.payment_status, sale.payment_method = "paid", "cash"
+    db.commit()
+    back = make_return(db, sale, "2950", cgst="225", sgst="225", method="store_credit")
+
+    run(db, -70)
+    [entry] = entries_of(db, "sale_return", back.id)
+    assert lines(db, entry) == {
+        ("4000", D("2500.00"), D("0.00")),
+        ("2300", D("450.00"), D("0.00")),
+        ("1100", D("0.00"), D("1900.00")),  # what was still owed
+        ("2100", D("0.00"), D("1050.00")),  # the rest of the credit
+    }
+    [posted] = entries_of(db, "sale", sale.id)
+    assert lines(db, posted) == {
+        ("1000", D("4000.00"), D("0.00")),  # what was really received
+        ("1100", D("1900.00"), D("0.00")),
+        ("4000", D("0.00"), D("5000.00")),
+        ("2300", D("0.00"), D("900.00")),
+    }
+    assert net(db, "1100", -70) == 0 and net(db, "2100", -70) == D("1050.00")
+    assert net(db, "1000", -70) == D("4000.00")

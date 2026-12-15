@@ -17,7 +17,8 @@ Rules (section 4 of the plan), all dated the day the record says:
   Counter sale, paid       Dr cash or bank/UPI            Cr Sales (and GST payable)
   Counter sale, not paid   Dr customers owe us            Cr Sales
   Goods returned           Dr Sales (and GST payable)     Cr cash or bank/UPI (refunded)
-                           store credit is held for them: Cr customer advances
+                           store credit: Cr customers owe us (what they still owed),
+                           the rest Cr customer advances (credit held for them)
   Order advance received   Dr cash or bank/UPI            Cr customer advances
   Order billed             Dr customer advances (what was received before the bill)
                            Dr customers owe us (the rest)  Cr Sales
@@ -164,6 +165,36 @@ def method_account(method: Optional[str]) -> Tuple[str, Optional[str]]:
 
 
 # --------------------------------------------------------------------------- plans
+def _paid_by(sale: Sale, when: datetime) -> Decimal:
+    """What the customer had paid on the bill by then."""
+    if not sale.payments:  # an old bill, or one made from an order
+        return _money(sale.amount_paid)
+    stamp = _utc_naive(when)
+    return sum(
+        (
+            _money(p.amount)
+            for p in sale.live_payments
+            if _utc_naive(p.created_at) <= stamp
+        ),
+        ZERO,
+    )
+
+
+def store_credit_applied(sale: Sale) -> Dict[str, Decimal]:
+    """How much of each store-credit return settled what the customer still owed on the
+    bill, in the order they were made. The rest is credit held for them. Later payments
+    do not change it, so a return stays posted as it was."""
+    total = _money(sale.total_amount)
+    given = ZERO
+    applied: Dict[str, Decimal] = {}
+    credit = [r for r in sale.returns if r.refund_method == "store_credit"]
+    for back in sorted(credit, key=lambda r: (_utc_naive(r.created_at), str(r.id))):
+        owed = max(total - _paid_by(sale, back.created_at) - given, ZERO)
+        applied[str(back.id)] = min(_money(back.refund_amount), owed)
+        given += _money(back.refund_amount)
+    return applied
+
+
 def plan_sale(sale: Sale, order: Optional[Order], deposits: Decimal) -> Optional[Plan]:
     """The entry a sale should have, or None when it should not be in the books."""
     if (sale.order_status or "completed") == "cancelled":
@@ -206,7 +237,19 @@ def plan_sale(sale: Sale, order: Optional[Order], deposits: Decimal) -> Optional
             account, problem = method_account(sale.payment_method)
             if problem:
                 exceptions.append(problem)
-            debits.append({"account": account, "debit": total})
+            # store credit settled part of it: that part was never paid in money
+            credit = sum(store_credit_applied(sale).values(), ZERO)
+            if total - credit > 0:
+                debits.append({"account": account, "debit": total - credit})
+            if credit > 0:
+                debits.append(
+                    {
+                        "account": OWED_BY_CUSTOMERS,
+                        "debit": credit,
+                        "party_type": "customer",
+                        "party_id": customer,
+                    }
+                )
         else:
             if status == "partial":
                 exceptions.append("partial_sale_amount_unknown")
@@ -266,19 +309,26 @@ def plan_sale_return(back: SaleReturn, sale: Sale) -> Optional[Plan]:
         (_money(r.cgst_amount + r.sgst_amount + r.igst_amount) for r in back.items),
         ZERO,
     )
-    paid: dict = {"credit": total}
     problem = None
-    if back.refund_method == "store_credit":  # nothing left the till: we owe them
-        customer = str(sale.customer_id) if sale.customer_id else None
-        paid.update(account=ADVANCES, party_type="customer", party_id=customer)
-    else:
-        paid["account"], problem = method_account(back.refund_method)
+    settled = ZERO
     lines: List[dict] = []
     if total > tax:
         lines.append({"account": SALES, "debit": total - tax})
     if tax > 0:
         lines.append({"account": GST, "debit": tax})
-    lines.append(paid)
+    if back.refund_method == "store_credit":  # nothing left the till
+        customer = {
+            "party_type": "customer",
+            "party_id": str(sale.customer_id) if sale.customer_id else None,
+        }
+        settled = store_credit_applied(sale).get(str(back.id), ZERO)
+        if settled > 0:  # they owe us less
+            lines.append({"account": OWED_BY_CUSTOMERS, "credit": settled, **customer})
+        if total - settled > 0:  # more than they owed: we hold it for them
+            lines.append({"account": ADVANCES, "credit": total - settled, **customer})
+    else:
+        account, problem = method_account(back.refund_method)
+        lines.append({"account": account, "credit": total})
     for ln in lines:
         ln["location_id"] = sale.location_id
     return Plan(
@@ -294,7 +344,8 @@ def plan_sale_return(back: SaleReturn, sale: Sale) -> Optional[Plan]:
             back.refund_method,
             str(_utc_naive(back.created_at)),
             str(sale.location_id),
-            paid.get("party_id"),
+            str(sale.customer_id),
+            settled,
         ),
         exceptions=[problem] if problem else [],
     )
@@ -933,9 +984,11 @@ def _window(query, column, date_from, date_to):
 
 
 def _sales(session, result, user_id, date_from, date_to, dry_run):
-    sales = _window(
-        session.query(Sale), Sale.created_at + IST_AHEAD, date_from, date_to
-    ).all()
+    sales = (
+        _window(session.query(Sale), Sale.created_at + IST_AHEAD, date_from, date_to)
+        .options(selectinload(Sale.payments), selectinload(Sale.returns))
+        .all()
+    )
     order_sales = [s.id for s in sales if s.order_type == "order"]
     orders = {
         o.sale_id: o

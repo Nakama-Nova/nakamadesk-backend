@@ -16,7 +16,7 @@ from app.repositories.base import AbstractUnitOfWork
 from app.schemas.sale import ReturnCreate
 from app.services import audit, inventory_service, timber_sale_service
 from app.services.invoice_service import generate_credit_note_number
-from app.services.sales_service import locked_sale, q
+from app.services.sales_service import derive_payment_state, locked_sale, q
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +154,9 @@ def create_return(
             items=rows,
         )
         uow.session.add(ret)
+        if data.refund_method == "store_credit":
+            sale.returns.append(ret)  # a part of the bill is now settled
+            derive_payment_state(sale)
         audit.record(
             uow.session,
             user_id,

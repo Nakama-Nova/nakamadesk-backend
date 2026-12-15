@@ -124,8 +124,29 @@ class Sale(Base):
         return sum((Decimal(p.amount) for p in self.live_payments), Decimal("0.00"))
 
     @property
+    def store_credit_total(self):
+        """Credit notes settled as store credit. Nothing was handed back, so they count
+        towards the bill like a payment. A refund in money is not counted: that money
+        went out again, and what the customer paid net of it is what is left."""
+        return sum(
+            (
+                Decimal(r.refund_amount)
+                for r in self.returns
+                if r.refund_method == "store_credit"
+            ),
+            Decimal("0.00"),
+        )
+
+    @property
     def balance_due(self):
-        return max(Decimal(self.total_amount or 0) - self.amount_paid, Decimal("0.00"))
+        """What the customer still owes: the bill, less what they paid and less the
+        store credit they were given for goods returned."""
+        return max(
+            Decimal(self.total_amount or 0)
+            - self.amount_paid
+            - self.store_credit_total,
+            Decimal("0.00"),
+        )
 
     @property
     def returned_total(self):
