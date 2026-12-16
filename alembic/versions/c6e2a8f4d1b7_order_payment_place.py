@@ -4,7 +4,7 @@ Additive only, so the old code keeps working during a deploy: one nullable colum
 Payments already recorded stay empty: nothing says which drawer they went into.
 
 Revision ID: c6e2a8f4d1b7
-Revises: b5d1f7a3c9e2
+Revises: a6f1d3c8b2e4
 Create Date: 2026-12-14 19:00:00.000000
 """
 
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c6e2a8f4d1b7"
-down_revision: Union[str, Sequence[str], None] = "b5d1f7a3c9e2"
+down_revision: Union[str, Sequence[str], None] = "a6f1d3c8b2e4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
