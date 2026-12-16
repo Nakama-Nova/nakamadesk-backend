@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop money for beginners</title>
+<meta name="claude:search" content="A beginner's guide to the money jobs in a furniture shop program. Pick a role to see how to sign in, what that role can open, and worked examples with a GST calculator for bills, orders, wages, loans, demolition, timber and reports.">
+<style>
+:root{--bg:#f7f3ea;--card:#fffdf8;--ink:#23302d;--mute:#5f6b67;--line:#e2d9c6;--teak:#12443e;--brass:#96631a;--soft:#f0e9d9;--warn:#fff1d6;--warnline:#d99a2b}
+@media (prefers-color-scheme:dark){:root{--bg:#141b19;--card:#1c2523;--ink:#e9e4d8;--mute:#a7b0ac;--line:#33403c;--teak:#7fc4b7;--brass:#e0ae5c;--soft:#24302d;--warn:#3a2f17;--warnline:#b98a35}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:20px 16px 60px}
+h1,h2,h3{font-family:Georgia,serif;line-height:1.25;margin:0 0 8px}
+h1{font-size:1.9rem;color:var(--teak)}
+h2{font-size:1.35rem;color:var(--teak);margin-top:34px}
+h3{font-size:1.05rem}
+p{margin:6px 0 10px}
+.mute{color:var(--mute);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0}
+.warn{background:var(--warn);border:1px solid var(--warnline);border-radius:12px;padding:12px 16px;margin:12px 0}
+code,pre{font-family:ui-monospace,Consolas,monospace;font-size:.88rem;background:var(--soft);border-radius:6px}
+code{padding:1px 5px}
+pre{padding:10px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:.95rem}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.total td{font-weight:700;border-top:2px solid var(--brass)}
+.roles{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.roles button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 16px;cursor:pointer}
+.roles button[aria-pressed="true"]{background:var(--teak);border-color:var(--teak);color:var(--bg);font-weight:700}
+button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+.chips span{display:inline-block;background:var(--soft);border-radius:6px;padding:2px 8px;margin:2px;font-size:.88rem}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:8px 0;padding:0 16px}
+summary{cursor:pointer;padding:12px 0;font-weight:700}
+details[open] summary{border-bottom:1px solid var(--line);margin-bottom:8px}
+details>div{padding-bottom:12px}
+ol{padding-left:20px;margin:6px 0 10px}
+.press{font-weight:700;color:var(--brass)}
+.calc{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.calc label{display:flex;flex-direction:column;font-size:.85rem;color:var(--mute);gap:3px}
+.calc input,.calc select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:190px}
+</style>
+</head>
+<body>
+<main>
+<h1>Shop money for beginners</h1>
+<p>Pick a role. You get its sign-in, what it can open, and a worked example of every money job it does. Every figure was produced by your own program running a practice shop.</p>
+
+<div class="warn">
+<b>Read this first: your real shop has no GST yet.</b> The project notes say the shop is not GST-registered. A shop that is not registered must not charge GST, so on real items the GST % stays <b>0</b>. The practice shop puts 18% on the chair and table only so you can learn how it works. Before registering, ask a chartered accountant (CA) which rate applies to each thing you sell.
+</div>
+
+<h2>1. Open the practice shop</h2>
+<p>It is a separate copy on this computer. Nothing you do in it reaches the real shop. In PowerShell, from the <code>nakamadesk-backend</code> folder:</p>
+<pre>.\venv\Scripts\python.exe scripts\practice_shop.py</pre>
+<p>The desk app opens on the practice shop. Keep the PowerShell window open; press Ctrl+C in it when you finish. Add <code>--reset</code> at the end to start again with clean data. Practice has its own folder and saves no sign-in, so the real app is left as it was.</p>
+<p>Password for every practice sign-in: <code>Practice@12345</code>. The user name is the role: <code>owner</code>, <code>manager</code>, <code>accountant</code>, <code>sales</code>, <code>achari</code>, <code>worker</code>, <code>artisan</code>.</p>
+
+<h2>2. GST in two minutes</h2>
+<div class="card">
+<p><b>GST</b> is a tax added on a sale. The shop collects it from the buyer and later pays it to the government. It is not the shop's income.</p>
+<p><b>Add GST:</b> price before GST × rate ÷ 100. A ₹2,500 chair at 18% has ₹450 GST, so the buyer pays ₹2,950.</p>
+<p><b>Take GST out of a price that already includes it:</b> price ÷ 1.18 (for 18%). ₹11,800 ÷ 1.18 = ₹10,000 before GST, so ₹1,800 is GST. Do <i>not</i> take 18% of 11,800: that gives the wrong answer.</p>
+<p><b>Buyer in your own state:</b> the GST is split into two equal halves, <b>CGST</b> (to the centre) and <b>SGST</b> (to the state). ₹450 = ₹225 + ₹225.<br>
+<b>Buyer in another state:</b> one tax called <b>IGST</b>, same total. ₹450.</p>
+</div>
+<div class="card">
+<h3>GST calculator</h3>
+<div class="calc">
+<label>Amount (₹)<input id="amt" type="number" min="0" step="0.01" value="2500"></label>
+<label>GST %<select id="rate"><option>0</option><option>5</option><option selected>18</option></select></label>
+<label>The amount is<select id="mode"><option value="add">before GST</option><option value="in">including GST</option></select></label>
+<label>Buyer is<select id="place"><option value="home">in our state</option><option value="away">in another state</option></select></label>
+</div>
+<p id="out" aria-live="polite"></p>
+</div>
+
+<h2>3. Words you will see</h2>
+<div class="card scroll"><table>
+<tr><th>Word</th><th>Plain meaning</th></tr>
+<tr><td>Cost</td><td>What the piece cost you (bought for, or cost to make)</td></tr>
+<tr><td>Profit %</td><td>How much you add on top of the cost</td></tr>
+<tr><td>Advance</td><td>Money taken before the goods are handed over, or wages lent before pay day</td></tr>
+<tr><td>Balance / due</td><td>What is still to be paid</td></tr>
+<tr><td>Credit note</td><td>The paper that cancels part of a bill when goods come back</td></tr>
+<tr><td>Till float</td><td>Cash put in the drawer at the start of the day, for change</td></tr>
+<tr><td>Supplier</td><td>Someone you buy from</td></tr>
+<tr><td>PF / ESI</td><td>Retirement saving and health insurance for salaried staff; both you and the worker pay</td></tr>
+<tr><td>CFT</td><td>Cubic feet, how timber is measured</td></tr>
+<tr><td>₹2 per 100 a month</td><td>Interest of 2% every month (24% a year)</td></tr>
+</table></div>
+
+<h2>4. Pick a role</h2>
+<div class="roles" id="roles" role="group" aria-label="Role"></div>
+<div id="roleInfo" class="card" aria-live="polite"></div>
+<h2 id="demoTitle">Examples</h2>
+<p class="mute">Do them in order in the practice shop. The practice data already holds these results, so open the screen and compare. If you repeat a step you make a second copy, and totals will differ.</p>
+<div id="lessons"></div>
+
+<h2>5. Three places where the totals do not agree</h2>
+<div class="warn">
+<p>I found these while checking the numbers. Know them before you trust a total.</p>
+<ol>
+<li><b>Returns are missing from the books.</b> After the ₹2,950 return, <i>Accounts</i> still counts the full sale: its GST payable is ₹7,977.96, while <i>Reports</i> correctly says ₹7,527.96 (₹450 less). Accounts also still counts the refunded cash. The money in/out total on the Profit report does not subtract the return either. The per-business table does.</li>
+<li><b>The till does not count cash taken on orders.</b> An advance or balance in cash on an <i>order</i> is not in the drawer total, so the till will look over. The practice advance was paid by UPI. For cash, also press <span class="press">Cash in</span> and write the order number.</li>
+<li><b>Timber bought is not in Accounts.</b> The ₹25,000 lot is on the Profit screen but not in the books.</li>
+</ol>
+<p>Ask your CA to use the GST figure from <b>Reports</b>, and tell them about returns.</p>
+</div>
+<p class="mute">Not in the practice shop: online payment through Razorpay (it needs your Razorpay keys). This page explains how the program calculates; it is not tax or investment advice.</p>
+</main>
+
+<script>
+const ROLES = {
+ owner:{n:"Owner",who:"Everything, including the jobs only the owner may do.",menu:"Every menu (38): Selling, Stock and buying, Workshop, People and pay, Money, Website, Access.",no:"Nothing is locked. Take care: loans, budgets, staff accounts and cancelling money entries are yours alone."},
+ manager:{n:"Manager",who:"Runs the day: selling, buying, expenses, wages.",menu:"Home, New Bill, Till, Bill History, Orders, Estimates, Buyers, Letters, Stock, Materials, Timber, Purchases, Places, Tasks, Production, 3D Lab, Machines and tools, Attendance, Leave, Wages, Daily labour, Statutory pay, Expenses, Profit, Budgets, Accounts, Loans, Reports, Website editor, Journal, Shop settings, Roles",no:"Cannot add or repay loans, open Demolition, add staff, set budgets or cancel an expense. Accounts and Loans are look-only."},
+ accountant:{n:"Accountant / CA",who:"Looks at the money. Changes nothing.",menu:"Home, Bill History, Orders, Estimates, Buyers, Stock, Demolition, Purchases, Leave, Wages, Daily labour, Statutory pay, Expenses, Profit, Budgets, Accounts, Loans, Reports",no:"Cannot make a bill, take a payment, pay anyone or edit anything."},
+ sales:{n:"Sales",who:"The counter: bills, till, orders and buyers.",menu:"Home, New Bill, Till, Bill History, Orders, Buyers, Letters, Stock, Places, Tasks, Attendance, Leave",no:"Cannot take goods back, put cash into or out of the till, change an order's status, or see costs, profit, expenses or reports."},
+ achari:{n:"Achari",who:"The master craftsman: production, wood and tools.",menu:"Home, Stock, Timber, Tasks, Production, 3D Lab, Machines and tools, Attendance, Leave, Wages",no:"Sees no shop money. Only their own pay."},
+ worker:{n:"Worker",who:"Does the work; sees their own pay.",menu:"Home, Stock, Tasks, 3D Lab, Attendance, Leave, Wages",no:"Sees no prices paid, bills or shop money. Only their own pay."},
+ artisan:{n:"Artisan",who:"Carving and restoration work.",menu:"Home, Stock, Tasks, 3D Lab, Restoration, Designs, Attendance, Leave, Wages",no:"Sees no shop money. Only their own pay."}
+};
+
+const t = rows => '<div class="scroll"><table>' + rows.map(r => {
+  const total = r[0].startsWith("=");
+  return `<tr${total?' class="total"':''}><td>${total?r[0].slice(1):r[0]}</td><td class="n">${r[1]}</td></tr>`;
+}).join("") + '</table></div>';
+const steps = a => "<ol>" + a.map(s => "<li>" + s.replace(/\[([^\]]+)\]/g, '<span class="press">$1</span>') + "</li>").join("") + "</ol>";
+const L = (title, who, how, figures, tip) => ({title, who, html: steps(how) + figures + (tip ? `<p class="mute">${tip}</p>` : "")});
+const OM = ["owner","manager"], OMS = ["owner","manager","sales"], SEE = ["owner","manager","accountant"];
+
+const LESSONS = [
+ L("Set a selling price", OM,
+  ["Open [Stock], then the Teak chair.", "Cost to make is 2000 and profit is 25%. The program works out the price."],
+  t([["Cost","₹2,000"],["Profit 25% (2,000 × 25 ÷ 100)","₹500"],["Selling price before GST","₹2,500"],["GST 18%","₹450"],["=Buyer pays","₹2,950"]]),
+  "The stored price is always before GST. The bill adds GST on top."),
+ L("Make a counter bill", OMS,
+  ["Open [New Bill] and add 2 × Teak chair.", "Choose the buyer Ramesh and Cash.", "Press [Create bill]."],
+  t([["2 chairs × 2,500","₹5,000"],["CGST 9%","₹450"],["SGST 9%","₹450"],["=Total","₹5,900"]]),
+  "In the practice shop this is bill NTD-2026-00001 under [Bill History]."),
+ L("Give a discount and take part payment", OMS,
+  ["On [New Bill] add 1 Teak table (₹11,800 with GST) and put 800 in Discount.", "Enter 5000 as received by UPI. The screen shows the balance.", "Press [Create bill].", "When the buyer pays the rest: [Bill History], [Payments] on that bill, add 6000."],
+  t([["Price with GST","₹11,800"],["Discount","− ₹800"],["=Buyer pays","₹11,000"],["Of that, before GST (11,000 ÷ 1.18)","₹9,322.04"],["CGST","₹838.98"],["SGST","₹838.98"],["Paid first","₹5,000"],["Paid later","₹6,000"]]),
+  "GST is charged on what is really paid, so a discount lowers the GST too."),
+ L("Sell to another state (IGST)", OMS,
+  ["On [New Bill] add 1 chair and choose Kumar Stores (Chennai). Their GSTIN starts with 33, Tamil Nadu.", "Press [Create bill]."],
+  t([["Chair","₹2,500"],["IGST 18%","₹450"],["=Total","₹2,950"]]),
+  "The first two digits of a GSTIN are the state. The practice shop is 29, Karnataka."),
+ L("Sell without GST (your real case today)", OMS,
+  ["On [New Bill] add 2 × Small stool. Its GST % is 0.", "Press [Create bill]."],
+  t([["2 stools × 1,000","₹2,000"],["GST","₹0"],["=Total","₹2,000"]])),
+ L("Take goods back", OM,
+  ["[Bill History], press [Return] on bill NTD-2026-00001.", "Choose 1 chair, write the reason, refund in cash."],
+  t([["Chair before GST","₹2,500"],["CGST given back","₹225"],["SGST given back","₹225"],["=Refund (credit note CN/26-27/0001)","₹2,950"]]),
+  "The bill is never edited. A credit note records the return and the chair goes back into stock."),
+ L("Open, use and close the till", OMS,
+  ["[Till], [Open till] and type 2000.", "Sell during the day.", "For tea, the manager or owner presses [Cash out], 100, 'tea'.", "At night count the notes and press [Close till]."],
+  t([["Float","₹2,000"],["Cash bills (5,900 + 2,000)","+ ₹7,900"],["Cash refund","− ₹2,950"],["Cash out for tea","− ₹100"],["=Should be in the drawer","₹6,850"],["Counted","₹6,840"],["=Short","₹10"]]),
+  "UPI and bank money never go in the drawer, so they are not counted here."),
+ L("Take an order with an advance", OMS,
+  ["[Orders], [New order]: 1 Teak table, amount 11800, delivery in two weeks.", "[Record payment]: 5000 by UPI.", "Owner or manager: [Edit] and set it to Confirmed.", "[Create bill]."],
+  t([["Agreed price, GST included","₹11,800"],["Before GST","₹10,000"],["GST (900 + 900)","₹1,800"],["Advance","₹5,000"],["=Balance still to collect","₹6,800"]]),
+  "An order price already includes GST. A counter item price has GST added on top."),
+ L("Price an enquiry (estimate)", OM,
+  ["[Estimates], [New estimate]: Carved teak door.", "Add wood, carver and hinges lines. Set profit 25% and GST 18%."],
+  t([["Teak 10 cft × 3,000","₹30,000"],["Carver 10 days × 900","₹9,000"],["Hinges","₹1,000"],["=Cost","₹40,000"],["Profit 25%","₹10,000"],["Price before GST","₹50,000"],["GST 18%","₹9,000"],["=Quote","₹59,000"]]),
+  "An estimate moves no money. It becomes an order only when the customer accepts."),
+ L("Buy from a supplier and pay part", OM,
+  ["[Purchases], new purchase from Mysore Timber Traders: 5 plywood sheets at 1000, GST 18%.", "Press Confirm when the goods arrive. Stock goes up.", "[Payments]: record 2000 by UPI."],
+  t([["5 × 1,000","₹5,000"],["GST the supplier charged","₹900"],["=Purchase total","₹5,900"],["Paid","₹2,000"],["=You still owe","₹3,900"]]),
+  "If you are GST-registered, your CA may subtract this ₹900 from the GST you collected. The app's GST report shows sales only."),
+ L("Record expenses", OM,
+  ["[Expenses], [Add expense]: Electricity 2400.", "Again: Transport 800."],
+  t([["Electricity","₹2,400"],["Transport","₹800"],["=Money spent","₹3,200"]]),
+  "Cancelling a wrong expense is the owner's job."),
+ L("Pay a worker's wages", OM,
+  ["Ravi earns ₹500 a day: 5 full days and 1 half day are in [Attendance].", "[Wages]: [Advance] 1000 given mid-week.", "[Work or bonus]: overtime 4 hours × 100, bonus 500.", "Press Pay, and take back 400 of the advance."],
+  t([["5 days × 500 + half day 250","₹2,750"],["Overtime 4 × 100","₹400"],["Bonus","₹500"],["=Earned","₹3,650"],["Advance taken back","− ₹400"],["=Paid to Ravi","₹3,250"],["Advance Ravi still owes","₹600"]])),
+ L("Pay a daily coolie", OM,
+  ["[Daily labour], Workers: Manju, ₹700 a day.", "Today's sheet: tick the days and Save the day.", "To pay: pay Manju."],
+  t([["2 days × 700","₹1,400"]])),
+ L("Work out a salary with PF and ESI", OM,
+  ["[Statutory pay], choose Asha: basic 12000, HRA 4000, [Save structure].", "[Work out the month]."],
+  t([["Basic + HRA","₹16,000"],["PF from Asha (12% of basic)","− ₹1,440"],["ESI from Asha (0.75% of 16,000)","− ₹120"],["Professional tax","₹0"],["=Asha takes home","₹14,440"],["You also pay PF, insurance and charges","₹1,560"],["You also pay ESI (3.25%)","₹520"],["=Real cost to you","₹18,080"]]),
+  "This is a calculation only, not a payment. The figures are for a full month."),
+ L("Sell timber by the cubic foot", OMS,
+  ["The manager receives the lot first: [Timber], [Receive a lot]: 12 sawn pieces, 10 ft × 6 in × 2 in, cost 25000.", "On [New Bill] press [Add timber]: 6 pieces at ₹3,500 a cft."],
+  t([["One piece: 10 × 6 × 2 ÷ 144","0.833 cft"],["12 pieces","10 cft"],["Cost per cft (25,000 ÷ 10)","₹2,500"],["Sold 6 pieces = 5 cft × 3,500","₹17,500"],["GST 18%","₹3,150"],["=Buyer pays","₹20,650"],["Your gain before GST (17,500 − 12,500)","₹5,000"]])),
+ L("Borrow money and pay interest", ["owner"],
+  ["[Loans], [Add loan]: Uncle Suresh, ₹1,00,000, simple, ₹2 per 100 a month, taken 3 months ago.", "Press Pay back: interest 6000 and principal 20000."],
+  t([["Interest each month (1,00,000 × 2%)","₹2,000"],["3 months","₹6,000"],["Principal returned","₹20,000"],["=Still owed","₹80,000"],["New monthly interest","₹1,600"]]),
+  "Principal is the borrowed money. Interest is the charge for borrowing: only interest is a cost."),
+ L("Demolish an old house with a partner", ["owner"],
+  ["[Demolition], [Add building]: you pay the seller ₹1,00,000.", "Add payment 40000, then a machine cost 15000.", "[Partners]: Gopal, 40%, and record 20000 he put in.", "Add what came out: an old door.", "Sell it on [New Bill] with [Add recovered] for 90000."],
+  t([["Door sold","₹90,000"],["Paid to seller so far","− ₹40,000"],["Machine","− ₹15,000"],["=Result so far","₹35,000"],["Gopal's 40%","₹14,000"],["Your 60%","₹21,000"],["You owe Gopal (20,000 + 14,000)","₹34,000"]]) +
+  '<div class="warn"><b>Careful:</b> ₹60,000 is still owed to the seller. Once you pay it, and if nothing else is sold, the result is 90,000 − 1,00,000 − 15,000 = a <b>loss of ₹25,000</b>. Do not share out profit before that payment is allowed for.</div>',
+  "The practice door was sold without GST. Ask your CA about GST on salvage."),
+ L("Set a spending limit", ["owner"],
+  ["[Budgets], [Set a budget]: raw materials, ₹20,000 this month."],
+  t([["Limit","₹20,000"],["Spent (the plywood)","₹5,900"],["=Left","₹14,100"],["Used","29.5%"]])),
+ L("Read the Profit screen", SEE,
+  ["Open [Profit]. Read the table for each business."],
+  t([["Shop and general","₹6,172.04"],["Timber depot","₹5,000.00"],["Demolition (before Gopal's share)","₹35,000.00"],["=Result","₹46,172.04"]]) +
+  "<p>The same screen also gives a money in/out total of <b>₹36,172.04</b>:</p>" +
+  t([["Sales without GST","₹1,36,322.04"],["Bought (plywood 5,900 + timber 25,000)","− ₹30,900"],["Wages","− ₹3,650"],["Expenses, coolies, interest, demolition","− ₹65,600"],["=Money in less money out","₹36,172.04"]]),
+  "To ask 'did we earn?', use the per-business table: it counts timber only when sold and subtracts the return."),
+ L("Read the Accounts (balance sheet)", SEE,
+  ["Open [Accounts], then [Balance sheet]."],
+  "<p><b>What the shop has</b></p>" + t([["Cash","₹38,050"],["Bank and UPI","₹1,27,600"],["Customers owe us","₹6,800"],["Staff advances","₹600"],["=Total","₹1,73,050"]]) +
+  "<p><b>What the shop owes, and what is left</b></p>" + t([["Suppliers","₹3,900"],["GST to pay","₹7,977.96"],["Loan","₹80,000"],["Partner's money and share","₹34,000"],["Profit so far (what is left)","₹47,172.04"],["=Total","₹1,73,050"]]),
+  "The two totals always match. See section 5 for why this profit differs from the Profit screen."),
+ L("Read the GST report", SEE,
+  ["Open [Reports] and find the GST summary. It has a file you can give your CA."],
+  t([["Sales before GST, after the return","₹1,33,822.04"],["CGST","₹3,538.98"],["SGST","₹3,538.98"],["IGST","₹450.00"],["=GST collected","₹7,527.96"]])),
+ L("See my own pay", ["worker"],
+  ["Sign in as worker.", "Open [Wages]. You see only your own."],
+  t([["Last payment","₹3,250"],["Advance still to return","₹600"]])),
+ L("See my own pay", ["achari"],
+  ["Sign in as achari.", "Open [Wages]. You see only your own."],
+  t([["3 days × 900, not yet paid","₹2,700"]])),
+ L("See my own pay", ["artisan"],
+  ["Sign in as artisan.", "Open [Wages]. You see only your own."],
+  t([["3 days × 800, not yet paid","₹2,400"]]),
+  "Asha also appears in the manager's salary example. That one is only a calculation.")
+];
+
+const $ = id => document.getElementById(id);
+function show(key){
+  const r = ROLES[key];
+  document.querySelectorAll("#roles button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === key));
+  $("roleInfo").innerHTML = `<h3>${r.n}</h3><p>${r.who}</p><p>Sign in: <code>${key}</code> with <code>Practice@12345</code></p>` +
+    `<p><b>Menu</b></p><p class="chips">${r.menu.startsWith("Every") ? r.menu : r.menu.split(", ").map(m => `<span>${m}</span>`).join("")}</p><p><b>Locked:</b> ${r.no}</p>`;
+  const mine = LESSONS.filter(l => l.who.includes(key));
+  $("demoTitle").textContent = `${r.n}: ${mine.length} example${mine.length > 1 ? "s" : ""}`;
+  $("lessons").innerHTML = mine.map((l, i) => `<details${i ? "" : " open"}><summary>${i + 1}. ${l.title}</summary><div>${l.html}</div></details>`).join("");
+  try { localStorage.setItem("role", key); } catch (e) {}
+}
+Object.entries(ROLES).forEach(([k, r]) => {
+  const b = document.createElement("button");
+  b.type = "button"; b.dataset.r = k; b.textContent = r.n; b.onclick = () => show(k);
+  $("roles").appendChild(b);
+});
+let start = "owner";
+try { const s = localStorage.getItem("role"); if (ROLES[s]) start = s; } catch (e) {}
+show(start);
+
+const money = v => "₹" + v.toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+function calc(){
+  const a = Math.max(0, parseFloat($("amt").value) || 0), r = +$("rate").value;
+  const net = Math.round(($("mode").value === "add" ? a : a / (1 + r / 100)) * 100) / 100;
+  const tax = Math.round(($("mode").value === "add" ? net * r / 100 : a - net) * 100) / 100;
+  const split = $("place").value === "home" ? `CGST ${money(tax / 2)} + SGST ${money(tax / 2)}` : `IGST ${money(tax)}`;
+  $("out").innerHTML = `Before GST <b>${money(net)}</b> · GST <b>${money(tax)}</b> (${split}) · Buyer pays <b>${money(net + tax)}</b>`;
+}
+["amt","rate","mode","place"].forEach(id => $(id).addEventListener("input", calc));
+calc();
+</script>
+</body>
+</html>
