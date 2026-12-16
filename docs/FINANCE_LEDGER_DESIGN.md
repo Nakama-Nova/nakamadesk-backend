@@ -62,6 +62,7 @@ These are written to **reproduce today's profit report exactly**, so the shadow 
 |---|---|---|---|
 | **Counter sale**, paid | Cash (cash) or Bank and UPI (upi, card, bank, online) | Sales (4000) | Not cancelled. Amount = total minus tax; tax goes to GST payable (zero today) |
 | **Counter sale**, not paid | Customers owe us | Sales | |
+| **Goods returned** (credit note), dated the day of the return | Sales, GST payable | The refund method's account (Cash, or Bank and UPI). Store credit: Customer advances | Reversed if the bill is cancelled |
 | **Order advance received** (an order payment before the order is billed) | Cash or Bank and UPI | Customer advances | Money held for an order that has no bill yet |
 | **Order billed** | Customer advances (up to what was received), Customers owe us (the rest) | Sales | |
 | **Payment on a billed order** | Cash or Bank and UPI | Customers owe us | |

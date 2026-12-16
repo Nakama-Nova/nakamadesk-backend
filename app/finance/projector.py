@@ -8,14 +8,16 @@ each record is posted once per version of that record.
   * changed record    -> its old entry is reversed and the new version posted
   * record that should no longer count (a cancelled sale) -> its entry is reversed
 
-Covered: counter sales, billed orders and customer payments on orders; confirmed
-purchases and what is paid for them; expenses; loans taken and repaid; demolition fees
-and recovered goods sold without a bill; pay-outs, old-style wage payments and
-staff advances; machine purchases and repairs.
+Covered: counter sales, their credit notes, billed orders and customer payments on
+orders; confirmed purchases and what is paid for them; expenses; loans taken and repaid;
+demolition fees and recovered goods sold without a bill; pay-outs, old-style wage
+payments and staff advances; machine purchases and repairs.
 
 Rules (section 4 of the plan), all dated the day the record says:
   Counter sale, paid       Dr cash or bank/UPI            Cr Sales (and GST payable)
   Counter sale, not paid   Dr customers owe us            Cr Sales
+  Goods returned           Dr Sales (and GST payable)     Cr cash or bank/UPI (refunded)
+                           store credit is held for them: Cr customer advances
   Order advance received   Dr cash or bank/UPI            Cr customer advances
   Order billed             Dr customer advances (what was received before the bill)
                            Dr customers owe us (the rest)  Cr Sales
@@ -50,7 +52,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import Date, cast, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.finance import service
 from app.finance.models import FinanceEntry
@@ -71,6 +73,7 @@ from app.models.order_payment import OrderPayment
 from app.models.payroll import PayrollPayment, WorkerAdvance
 from app.models.purchase import Purchase, SupplierPayment
 from app.models.sale import Sale
+from app.models.sale_return import SaleReturn
 from app.services.profit_service import IST_AHEAD, india_today
 
 ZERO = Decimal("0.00")
@@ -250,6 +253,50 @@ def plan_sale(sale: Sale, order: Optional[Order], deposits: Decimal) -> Optional
         fingerprint=_fingerprint(*parts, str(when)) if moved else _fingerprint(*parts),
         utc_day_fingerprint=_fingerprint(*parts) if moved else None,
         exceptions=exceptions,
+    )
+
+
+def plan_sale_return(back: SaleReturn, sale: Sale) -> Optional[Plan]:
+    """A credit note takes its share back out of sales and GST, on its own day. The bill
+    stays as posted; a cancelled bill takes its credit notes out with it."""
+    total = _money(back.refund_amount)
+    if (sale.order_status or "completed") == "cancelled" or total <= 0:
+        return None
+    tax = sum(
+        (_money(r.cgst_amount + r.sgst_amount + r.igst_amount) for r in back.items),
+        ZERO,
+    )
+    paid: dict = {"credit": total}
+    problem = None
+    if back.refund_method == "store_credit":  # nothing left the till: we owe them
+        customer = str(sale.customer_id) if sale.customer_id else None
+        paid.update(account=ADVANCES, party_type="customer", party_id=customer)
+    else:
+        paid["account"], problem = method_account(back.refund_method)
+    lines: List[dict] = []
+    if total > tax:
+        lines.append({"account": SALES, "debit": total - tax})
+    if tax > 0:
+        lines.append({"account": GST, "debit": tax})
+    lines.append(paid)
+    for ln in lines:
+        ln["location_id"] = sale.location_id
+    return Plan(
+        source_type="sale_return",
+        source_id=str(back.id),
+        entry_date=_bill_day(back.created_at),
+        memo=f"Credit note {back.credit_note_number}",
+        lines=lines,
+        fingerprint=_fingerprint(
+            str(back.id),
+            total,
+            tax,
+            back.refund_method,
+            str(_utc_naive(back.created_at)),
+            str(sale.location_id),
+            paid.get("party_id"),
+        ),
+        exceptions=[problem] if problem else [],
     )
 
 
@@ -866,6 +913,7 @@ def project(
         lock_conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": LOCK_KEY})
         try:
             _sales(session, result, user_id, date_from, date_to, dry_run)
+            _sale_returns(session, result, user_id, date_from, date_to, dry_run)
             _order_payments(session, result, user_id, date_from, date_to, dry_run)
             _costs(session, result, user_id, date_from, date_to, dry_run)
             _demolition_income(session, result, user_id, date_from, date_to, dry_run)
@@ -911,6 +959,16 @@ def _sales(session, result, user_id, date_from, date_to, dry_run):
             )
         plans[str(sale.id)] = plan_sale(sale, order, deposits)
     _apply(session, "sale", plans, result, user_id, dry_run)
+
+
+def _sale_returns(session, result, user_id, date_from, date_to, dry_run):
+    query = session.query(SaleReturn, Sale).join(Sale, Sale.id == SaleReturn.sale_id)
+    rows = _window(query, SaleReturn.created_at + IST_AHEAD, date_from, date_to)
+    plans = {
+        str(back.id): plan_sale_return(back, sale)
+        for back, sale in rows.options(selectinload(SaleReturn.items))
+    }
+    _apply(session, "sale_return", plans, result, user_id, dry_run)
 
 
 def _order_payments(session, result, user_id, date_from, date_to, dry_run):

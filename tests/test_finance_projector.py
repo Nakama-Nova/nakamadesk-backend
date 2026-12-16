@@ -14,12 +14,15 @@ import pytest
 from sqlalchemy import text
 
 from app.finance import projector, reconcile, service
-from app.finance.models import FinanceEntry
+from app.finance.models import FinanceEntry, FinanceLine
 from app.models.customer import Customer
 from app.models.order import Order
 from app.models.order_payment import OrderPayment
 from app.models.plant_unit import PlantUnit
 from app.models.sale import Sale
+from app.models.sale_item import SaleItem
+from app.models.sale_return import SaleReturn, SaleReturnItem
+from app.services import profit_service
 from app.services.profit_service import india_today
 
 D = Decimal
@@ -475,3 +478,195 @@ def test_only_the_owner_runs_the_sync_the_manager_can_read_the_checks(client_as,
     rec = owner.get(f"/finance/reconciliation?from={start}&to={end}").json()
     assert rec["agrees"] is True and rec["to_post"] == 0
     assert rec["months"][0]["report_sales"] == "321.00"
+
+
+# ===================================================================== sale returns
+def make_return(
+    db, sale, amount, cgst="0", sgst="0", igst="0", method="cash", when=None
+):
+    """A credit note with one line, as sale_returns_service would write it."""
+    line = SaleItem(sale_id=sale.id, quantity=10, price_at_sale=D(amount))
+    db.add(line)
+    db.flush()
+    back = SaleReturn(
+        credit_note_number=f"CN-T-{uuid.uuid4().hex[:10]}",
+        sale_id=sale.id,
+        reason="scratched",
+        refund_method=method,
+        refund_amount=D(amount),
+        created_at=(when or sale.created_at).replace(tzinfo=timezone.utc),
+        items=[
+            SaleReturnItem(
+                sale_item_id=line.id,
+                quantity=1,
+                taxable_value=D(amount) - D(cgst) - D(sgst) - D(igst),
+                cgst_amount=D(cgst),
+                sgst_amount=D(sgst),
+                igst_amount=D(igst),
+                amount=D(amount),
+            )
+        ],
+    )
+    db.add(back)
+    db.commit()
+    db.refresh(back)
+    return back
+
+
+def test_a_return_takes_back_its_share_of_sales_gst_and_the_cash(db):
+    sale = make_sale(db, -79, "5900", tax="900")
+    run(db, -79)  # the bill was in the books before anything came back
+    back = make_return(db, sale, "2950", cgst="225", sgst="225")
+
+    assert run(db, -79).posted == 1
+    [entry] = entries_of(db, "sale_return", back.id)
+    assert entry.entry_date == date(year(-79), 3, 10)
+    assert lines(db, entry) == {
+        ("4000", D("2500.00"), D("0.00")),
+        ("2300", D("450.00"), D("0.00")),
+        ("1000", D("0.00"), D("2950.00")),
+    }
+    assert net(db, "4000", -79) == D("2500.00")
+    assert net(db, "2300", -79) == D("450.00")
+    assert net(db, "1000", -79) == D("2950.00")
+
+    again = run(db, -79)
+    assert again.posted == 0 and again.reversed == 0
+    assert len(entries_of(db, "sale", sale.id)) == 1
+
+
+@pytest.mark.parametrize(
+    "n,method,account,problem",
+    [
+        (-78, "upi", "1010", None),
+        (-77, "cheque", "1010", None),
+        (-76, "store_credit", "2100", None),
+        (-75, "barter", "1090", "payment_method_unclear"),
+    ],
+)
+def test_the_refund_method_says_where_the_money_came_from(
+    db, n, method, account, problem
+):
+    order = make_order(db)  # for a real customer to hold the credit for
+    sale = make_sale(db, n, "1180", tax="180", customer_id=order.customer_id)
+    back = make_return(db, sale, "590", igst="90", method=method)
+
+    result = run(db, n)
+    [entry] = entries_of(db, "sale_return", back.id)
+    assert lines(db, entry) == {
+        ("4000", D("500.00"), D("0.00")),
+        ("2300", D("90.00"), D("0.00")),
+        (account, D("0.00"), D("590.00")),
+    }
+    assert [p.code for p in result.problems] == ([problem] if problem else [])
+    if method == "store_credit":  # money is held for them, none left the till
+        held = db.query(FinanceLine).filter(
+            FinanceLine.entry_id == entry.id, FinanceLine.credit > 0
+        )
+        assert [(x.party_type, x.party_id) for x in held] == [
+            ("customer", str(order.customer_id))
+        ]
+
+
+def test_the_return_of_a_bill_cancelled_later_is_taken_out_too(db):
+    sale = make_sale(db, -74, "1000")
+    back = make_return(db, sale, "400")
+    run(db, -74)
+
+    sale.order_status = "cancelled"
+    db.commit()
+    assert run(db, -74).reversed == 2
+    assert [e.kind for e in entries_of(db, "sale_return", back.id)] == [
+        "posting",
+        "reversal",
+    ]
+    assert net(db, "4000", -74) == 0 and net(db, "1000", -74) == 0
+
+
+def test_a_return_in_a_closed_month_is_reported_not_posted(db):
+    sale = make_sale(db, -73, "1000", when=at(-73, 1, 5))
+    run(db, -73)
+    back = make_return(db, sale, "400", when=at(-73, 1, 20))
+    db.execute(
+        text("UPDATE finance_settings SET closed_through = :d"),
+        {"d": date(year(-73), 1, 31)},
+    )
+    db.commit()
+
+    result = run(db, -73)
+    assert result.posted == 0
+    assert [(p.source_type, p.code) for p in result.problems] == [
+        ("sale_return", "cannot_post")
+    ]
+    assert entries_of(db, "sale_return", back.id) == []
+
+
+def test_a_return_counts_on_its_own_day_in_india_in_books_and_reports(db):
+    sale = make_sale(db, -72, "1180", tax="180", when=at(-72, 1, 10))
+    # 8 pm UTC on 31 January is 1 February in India
+    back = make_return(db, sale, "590", cgst="45", sgst="45", when=at(-72, 1, 31, 20))
+    cancelled = make_sale(db, -72, "700", order_status="cancelled", when=at(-72, 1, 11))
+    make_return(db, cancelled, "700", when=at(-72, 2, 2))
+
+    report = profit_service.profit_report(db, *window(-72))
+    assert [(m["month"], m["sales"]) for m in report["months"]] == [
+        (f"{year(-72)}-01", D("1000.00")),
+        (f"{year(-72)}-02", D("-500.00")),
+    ]
+    assert report["sales"] == D("500.00") and report["profit"] == D("500.00")
+    # a period with the credit note but not the bill
+    later = profit_service.profit_report(db, date(year(-72), 2, 1), window(-72)[1])
+    assert later["sales"] == D("-500.00")
+
+    run(db, -72)
+    [entry] = entries_of(db, "sale_return", back.id)
+    assert entry.entry_date == date(year(-72), 2, 1)
+    after = reconcile.reconcile(db, *window(-72))
+    assert after.agrees is True
+
+
+def test_a_return_taken_at_the_counter_reaches_the_books_and_the_report(
+    auth_client, db
+):
+    today = india_today()
+    item = auth_client.post(
+        "/items/",
+        json={
+            "sku": f"RT-{uuid.uuid4().hex[:8]}",
+            "name": "Chair",
+            "selling_price": 2500,
+            "current_stock": 5,
+            "gst_percent": 18,
+        },
+    ).json()
+
+    def reported():
+        r = auth_client.get(f"/reports/profit?start_date={today}&end_date={today}")
+        return D(r.json()["sales"])
+
+    before = reported()
+    sale = auth_client.post(
+        "/sales/",
+        json={
+            "items": [{"item_id": item["id"], "quantity": 2}],
+            "payments": [{"amount": 5900, "method": "cash"}],
+        },
+    ).json()
+    back = auth_client.post(
+        f"/sales/{sale['id']}/returns",
+        json={
+            "items": [{"sale_item_id": sale["items"][0]["id"], "quantity": 1}],
+            "reason": "one too many",
+            "refund_method": "cash",
+        },
+    ).json()
+    assert reported() - before == D("2500.00")
+
+    projector.project(db, date_from=today, date_to=today)
+    [entry] = entries_of(db, "sale_return", back["id"])
+    assert entry.entry_date == today
+    assert lines(db, entry) == {
+        ("4000", D("2500.00"), D("0.00")),
+        ("2300", D("450.00"), D("0.00")),
+        ("1000", D("0.00"), D("2950.00")),
+    }

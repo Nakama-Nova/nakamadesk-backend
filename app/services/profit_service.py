@@ -1,7 +1,8 @@
 """
 The real profit picture: what was billed, minus what actually went out.
 
-sales      billed (cancelled sales left out), before any tax
+sales      billed (cancelled sales left out), before any tax, less the credit notes dated
+           in the period
 purchases  confirmed raw-material purchases
 wages      everything paid to staff: pay-outs (gross, before advance recovery) plus
            old-style /wages/pay payments that never went through a pay-out
@@ -22,6 +23,7 @@ from app.models.payroll import PayrollPayment, WorkEntry, WorkerAdvance
 from app.models.purchase import Purchase
 from app.models.raw_material import RawMaterial
 from app.models.sale import Sale
+from app.models.sale_return import SaleReturn, SaleReturnItem
 from app.models.timber import TimberLot
 from app.services.payroll_service import q
 
@@ -110,6 +112,18 @@ def profit_report(db: Session, start: Optional[date], end: Optional[date]) -> di
         start=start,
         end=end,
     )
+    returned = _by_month(
+        db,
+        SaleReturn.created_at + IST_AHEAD,
+        SaleReturnItem.taxable_value,
+        SaleReturnItem.return_id == SaleReturn.id,
+        SaleReturn.sale_id == Sale.id,
+        func.coalesce(Sale.order_status, "completed") != "cancelled",
+        start=start,
+        end=end,
+    )
+    for month, total in returned.items():
+        sales[month] = sales.get(month, ZERO) - total
     purchases = materials_bought(db, start, end)
     for month, total in timber_bought(db, start, end).items():
         purchases[month] = purchases.get(month, ZERO) + total
