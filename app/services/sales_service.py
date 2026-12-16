@@ -48,15 +48,17 @@ def q(value) -> Decimal:
     return Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def _derive(sale: Sale) -> None:
-    """payment_status and payment_method follow the un-voided payment rows."""
-    live = sale.live_payments
-    paid = sum((Decimal(p.amount) for p in live), Decimal("0.00"))
+def derive_payment_state(sale: Sale) -> None:
+    """payment_status and payment_method follow the un-voided payment rows, and the store
+    credit given on returns, which settles the bill as a payment does."""
+    paid = sale.amount_paid + sale.store_credit_total
     total = Decimal(sale.total_amount or 0)
     sale.payment_status = (
         "pending" if paid <= 0 else ("paid" if paid >= total else "partial")
     )
-    methods = {p.method for p in live}
+    if not sale.payments:  # an old bill paid before payment rows keeps its method
+        return
+    methods = {p.method for p in sale.live_payments}
     sale.payment_method = (
         None if not methods else (methods.pop() if len(methods) == 1 else "split")
     )
@@ -90,7 +92,7 @@ def _first_payments(sale: Sale, sale_data: SaleCreate, user_id: UUID) -> None:
         )
         for amount, method, reference, note in rows
     ]
-    _derive(sale)
+    derive_payment_state(sale)
 
 
 def build_sale(
@@ -258,7 +260,7 @@ def build_sale(
         razorpay_service.put_on_bill(
             uow.session, new_sale, sale_data.counter_payment_id, current_user_id
         )
-        _derive(new_sale)
+        derive_payment_state(new_sale)
     else:
         _first_payments(new_sale, sale_data, current_user_id)
 
@@ -618,7 +620,7 @@ def add_payment(
                 created_by=user_id,
             )
         )
-        _derive(sale)
+        derive_payment_state(sale)
         audit.record(
             uow.session,
             user_id,
@@ -651,7 +653,7 @@ def void_payment(
         payment.voided_at = datetime.now(timezone.utc)
         payment.voided_by = user_id
         payment.void_reason = reason.strip()
-        _derive(sale)
+        derive_payment_state(sale)
         audit.record(
             uow.session,
             user_id,

@@ -513,3 +513,76 @@ def test_payment_and_return_permissions(client_as):
     assert worker.post(f"/sales/{sale['id']}/payments", json=pay).status_code == 403
     assert worker.post(f"/sales/{sale['id']}/returns", json=ret_body).status_code == 403
     assert worker.get(f"/returns/{number}/pdf").status_code == 403
+
+
+# ------------------------------------------------ what the bill still owes after a return
+def owing(client, sale):
+    body = client.get(f"/sales/{sale['id']}").json()
+    return D(body["balance_due"]), body["payment_status"]
+
+
+def test_store_credit_on_an_unpaid_bill_comes_off_what_is_owed(auth_client):
+    # 2 chairs at 2,500 + 18% GST = 5,900, nothing paid; one comes back as store credit
+    sale = make_sale(auth_client, [(make_item(auth_client, 2500, gst=18), 2)])
+    assert owing(auth_client, sale) == (D("5900"), "pending")
+
+    ret = do_return(auth_client, sale, 1, refund_method="store_credit")
+    assert ret.status_code == 200, ret.text
+    assert owing(auth_client, sale) == (D("2950"), "partial")
+
+    over = auth_client.post(
+        f"/sales/{sale['id']}/payments", json={"amount": 3000, "method": "cash"}
+    )
+    assert over.status_code == 422 and "2950" in over.json()["detail"]
+    paid = auth_client.post(
+        f"/sales/{sale['id']}/payments", json={"amount": 2950, "method": "upi"}
+    ).json()
+    assert D(paid["balance_due"]) == 0 and paid["payment_status"] == "paid"
+    assert D(paid["amount_paid"]) == D("2950")
+
+    # taking the payment off again puts the debt back
+    voided = auth_client.post(
+        f"/sales/{sale['id']}/payments/{paid['payments'][0]['id']}/void",
+        json={"reason": "wrong bill"},
+    ).json()
+    assert D(voided["balance_due"]) == D("2950")
+    assert voided["payment_status"] == "partial"
+
+
+def test_a_refund_of_money_already_paid_leaves_nothing_owed(auth_client):
+    paid = make_sale(
+        auth_client,
+        [(make_item(auth_client, 2500, gst=18), 2)],
+        payments=[{"amount": 5900, "method": "cash"}],
+    )
+    assert do_return(auth_client, paid, 1).status_code == 200  # refunded in cash
+    assert owing(auth_client, paid) == (D("0"), "paid")
+
+    credit = make_sale(
+        auth_client,
+        [(make_item(auth_client, 2500, gst=18), 2)],
+        payments=[{"amount": 5900, "method": "cash"}],
+    )
+    do_return(auth_client, credit, 1, refund_method="store_credit")
+    assert owing(auth_client, credit) == (D("0"), "paid")  # the credit is held for them
+
+
+def test_a_cash_refund_on_an_unpaid_bill_does_not_settle_it(auth_client):
+    sale = make_sale(auth_client, [(make_item(auth_client, 2500, gst=18), 2)])
+    do_return(auth_client, sale, 1)  # the money went out, so the debt is as it was
+    assert owing(auth_client, sale) == (D("5900"), "pending")
+
+
+def test_credit_part_pays_a_part_paid_bill(auth_client):
+    sale = make_sale(
+        auth_client,
+        [(make_item(auth_client, 2500, gst=18), 2)],
+        payments=[{"amount": 2000, "method": "cash"}],
+    )
+    do_return(auth_client, sale, 1, refund_method="store_credit")
+    assert owing(auth_client, sale) == (D("950"), "partial")
+    auth_client.post(
+        f"/sales/{sale['id']}/payments", json={"amount": 950, "method": "cash"}
+    )
+    assert owing(auth_client, sale) == (D("0"), "paid")
+    assert auth_client.get(f"/sales/{sale['id']}").json()["payment_method"] == "cash"
