@@ -21,6 +21,7 @@ from app.models.item import Item
 from app.models.purchase import Purchase
 from app.models.raw_material import RawMaterial
 from app.models.supplier import Supplier
+from app.models.timber import TimberLot
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.utils.paging import Page
@@ -144,8 +145,10 @@ def delete_supplier(
     uow: AbstractUnitOfWork = Depends(get_uow),
 ):
     row = _get_or_404(uow, Supplier, supplier_id, "Supplier")
-    used = _used(uow, Purchase, Purchase.supplier_id, supplier_id)
-    return _delete(uow, row, used, "Supplier", "on past purchases")
+    bought = _used(uow, Purchase, Purchase.supplier_id, supplier_id)
+    used = bought or _used(uow, TimberLot, TimberLot.supplier_id, supplier_id)
+    why = "on past purchases" if bought else "on timber lots"
+    return _delete(uow, row, used, "Supplier", why)
 
 
 # ------------------------------------------------------------ categories
