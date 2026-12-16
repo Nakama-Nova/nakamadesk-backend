@@ -452,3 +452,94 @@ def test_cash_on_a_cancelled_order_is_flagged(client_as, db):
     x = x_report(c, till)
     assert D(x["cancelled_with_payments"]) == 150
     assert D(x["expected_cash"]) == 150  # still in the drawer until paid out
+
+
+def order_of(client, item, qty=2):
+    r = client.post(
+        "/orders/",
+        json={
+            "items": [{"item_id": str(item.id), "quantity": qty, "unit_price": 100}],
+            "estimated_amount": 100 * qty,
+        },
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def bill_the_order(client, order, **body):
+    assert (
+        client.patch(
+            f"/orders/{order['id']}/status", json={"status": "confirmed"}
+        ).status_code
+        == 200
+    )
+    return client.post(f"/orders/{order['id']}/invoice", json=body)
+
+
+def test_a_bill_made_from_an_order_is_sold_at_a_place_and_in_its_till(client_as, db):
+    from app.services import stock_location_service
+
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    item = make_item(db, stock=50)
+    till = open_till(c, shop, 0)
+    order = order_of(c, item)
+    take(c, order, 200)
+
+    bill = bill_the_order(c, order)
+    assert bill.status_code == 201, bill.text
+    assert bill.json()["location_id"] == str(shop.id)
+    x = x_report(c, till)
+    assert x["sales_count"] == 1 and D(x["sales_total"]) == 200
+    assert D(x["cash_received"]) == 200  # the money is still counted once
+    # the goods left, and will come back, at the same place
+    level = lambda: stock_location_service.level_at(  # noqa: E731
+        db, shop.id, item_id=item.id
+    )
+    db.expire_all()
+    assert level() == -2
+
+
+def test_a_cash_refund_on_an_order_bill_comes_out_of_the_drawer(client_as, db):
+    from app.services import stock_location_service
+
+    c, _ = client_as("manager")
+    shop = make_location(db, "Shop", kind="shop")
+    item = make_item(db, stock=50)
+    till = open_till(c, shop, 0)
+    order = order_of(c, item)
+    take(c, order, 200)
+    bill = bill_the_order(c, order).json()
+    line = c.get(f"/sales/{bill['id']}/items").json()[0]
+    ret = c.post(
+        f"/sales/{bill['id']}/returns",
+        json={
+            "items": [{"sale_item_id": line["id"], "quantity": 1}],
+            "reason": "scratched",
+            "refund_method": "cash",
+        },
+    )
+    assert ret.status_code == 200, ret.text
+    x = x_report(c, till)
+    assert D(x["cash_refunded"]) == 100 and D(x["expected_cash"]) == 100
+    db.expire_all()
+    assert stock_location_service.level_at(db, shop.id, item_id=item.id) == -1
+
+
+def test_an_order_bill_can_be_made_at_a_named_place(client_as, db):
+    c, _ = client_as("manager")
+    first = make_location(db, "Shop", kind="shop")
+    second = make_location(db, "Shop", kind="shop")
+    item = make_item(db, stock=50)
+    till = open_till(c, second, 0)
+    order = order_of(c, item, qty=1)
+    bill = bill_the_order(c, order, location_id=str(second.id))
+    assert bill.status_code == 201, bill.text
+    assert bill.json()["location_id"] == str(second.id)
+    assert x_report(c, till)["sales_count"] == 1
+    bad = bill_the_order(
+        c,
+        order_of(c, item, qty=1),
+        location_id="00000000-0000-0000-0000-000000000000",
+    )
+    assert bad.status_code == 400 and first.id != second.id
