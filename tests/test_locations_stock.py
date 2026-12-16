@@ -551,3 +551,23 @@ def test_a_purchase_of_a_finished_item_adds_its_stock_and_places_it(client_as, d
     assert owner.patch(f"/purchases/{pending}/confirm").status_code == 400
     db.expire_all()
     assert db.get(Item, item.id).current_stock == 6
+
+
+def test_the_counting_sheet_lists_what_the_place_holds(auth_client, db):
+    place = make_location(db, "Yard")
+    item, mat = make_item(db), make_material(db)
+    item.name = f"Table <teak> & rose {item.sku}"  # must not break the PDF
+    db.commit()
+    for key, thing in (("item_id", item), ("raw_material_id", mat)):
+        moved = auth_client.post(
+            "/stock/transfers",
+            json={key: str(thing.id), "to_location_id": str(place.id), "quantity": "3"},
+        )
+        assert moved.status_code == 201, moved.text
+
+    sheet = auth_client.get(
+        "/stock/count-sheet.pdf", params={"location_id": str(place.id)}
+    )
+    assert sheet.status_code == 200 and sheet.content.startswith(b"%PDF")
+    nowhere = {"location_id": str(uuid.uuid4())}
+    assert auth_client.get("/stock/count-sheet.pdf", params=nowhere).status_code == 404
