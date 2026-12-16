@@ -26,6 +26,7 @@ from app.api import (
     backup,
     bom,
     budgets,
+    challans,
     comments,
     customers,
     dashboard,
@@ -198,6 +199,7 @@ app.include_router(scans.router)
 app.include_router(restorations.router)
 app.include_router(designs.router)
 app.include_router(letters.router)
+app.include_router(challans.router)
 app.include_router(comments.router)
 app.include_router(site.router)
 app.include_router(journal.router)
