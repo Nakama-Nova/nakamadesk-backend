@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func
 
@@ -20,7 +20,10 @@ from app.models.plant_unit import PlantUnit
 from app.models.raw_material import RawMaterial
 from app.models.stock_level import StockLevel
 from app.repositories.base import AbstractUnitOfWork
-from app.services import stock_location_service
+from app.services import report_pdf, stock_location_service
+from app.services.letter_pdf_service import safe
+from app.services.letter_service import get_profile
+from app.services.profit_service import india_today
 
 router = APIRouter(prefix="/stock", tags=["Stock by location"])
 
@@ -106,6 +109,57 @@ def levels(
         )
         for r, loc_name in rows
     ]
+
+
+@router.get("/count-sheet.pdf")
+def count_sheet(
+    location_id: UUID,
+    acc: Access = Depends(require_place("inventory:stock_location:view")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """A sheet to count one place by hand. The system's quantities are left off on
+    purpose, so whoever counts writes what is really there."""
+    acc.check(location_id)
+    with uow:
+        s = uow.session
+        place = s.get(PlantUnit, location_id)
+        if not place:
+            raise HTTPException(status_code=404, detail="Place not found")
+        sections = []
+        for heading, model, column in (
+            ("Products", Item, StockLevel.item_id),
+            ("Materials", RawMaterial, StockLevel.raw_material_id),
+        ):
+            things = (
+                s.query(model.name, model.unit)
+                .join(StockLevel, column == model.id)
+                .filter(StockLevel.location_id == location_id, StockLevel.quantity != 0)
+                .order_by(model.name)
+                .limit(report_pdf.MAX_ROWS)
+                .all()
+            )
+            rows = [
+                [str(n), safe(name), safe(unit, ""), "", ""]
+                for n, (name, unit) in enumerate(things, 1)
+            ]
+            columns = ["No.", "Name", "Unit", "Counted", "Remarks"]
+            sections.append((heading, columns, rows, [8, 70, 16, 30, 50], []))
+        pdf = report_pdf.render(
+            "Stock counting sheet",
+            "Stock count",
+            [("Place", safe(place.name)), ("Counted on", "____________")],
+            sections,
+            get_profile(s),
+            acc.user.full_name or acc.user.username,
+            None,
+            india_today(),
+            left_lines=("Counted by", "Checked by"),
+        )
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'inline; filename="stock-count.pdf"'},
+    )
 
 
 @router.get("/unassigned", response_model=List[LevelOut])
