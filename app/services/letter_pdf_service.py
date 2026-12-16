@@ -51,6 +51,9 @@ TITLES = {
     "salary_revision": "SALARY REVISION",
     "warning_letter": "WARNING LETTER",
     "registration_details": "ESI AND PF JOINING DETAILS",
+    "resignation_acceptance": "ACCEPTANCE OF RESIGNATION",
+    "exit_checklist": "EXIT CHECKLIST",
+    "final_settlement": "FULL AND FINAL SETTLEMENT",
 }
 
 
@@ -656,7 +659,124 @@ def _registration_details(letter, p) -> list:
     return out + [Spacer(1, 14), KeepTogether([signed])]
 
 
+def _resignation_acceptance(letter, p) -> list:
+    e = p["employee"]
+    last = day(p["last_working_date"])
+    out = _opening(letter) + [
+        *_party(p, "To"),
+        P(
+            f"Dear {safe(e['name'])}, we have your resignation dated {day(p['resigned_on'])} "
+            f"from the post of {safe(e['designation'])}, and we accept it. "
+            f"Your last working day is <b>{last}</b>."
+        ),
+        Spacer(1, 8),
+        P(
+            "Before you leave, please hand over your work and return any tools, keys and "
+            "your ID card. Your final wages are due within two working days of your last "
+            "working day."
+        ),
+        Spacer(1, 8),
+        P("Thank you for your work, and we wish you well."),
+    ]
+    return out + _notes(p) + _sign_off(p)
+
+
+def _staff_block(letter, p) -> list:
+    e = p["employee"]
+    rows = [
+        ("No.", safe(letter.number)),
+        ("Date", day(letter.issued_on)),
+        ("Name", safe(e["name"])),
+        ("Staff no.", safe(e["staff_code"])),
+        ("Position", safe(e["designation"])),
+    ]
+    if p.get("joining_date"):
+        rows.append(("Joined", day(p["joining_date"])))
+    if p.get("last_working_date"):
+        rows.append(("Last working day", day(p["last_working_date"])))
+    return [_kv(rows), Spacer(1, 8)]
+
+
+def _both_sign(p) -> list:
+    e, head = p["employee"], p["letterhead"]
+    signed = _signature(safe(e["name"]), head.get("signatory_name"), head.get("signatory_title"))  # fmt: skip
+    return [Spacer(1, 10), KeepTogether([signed])]
+
+
+def _exit_checklist(letter, p) -> list:
+    rows = [[str(i), safe(item), ""] for i, item in enumerate(p["items"], 1)]
+    out = _staff_block(letter, p) + [
+        _grid(["#", "To be done", "Done"], rows, [10 * mm, 132 * mm, 24 * mm]),
+        Spacer(1, 8),
+        P("What happens next", "label"),
+        P(
+            "1. Your final wages are due within two working days of your last working day.<br/>"
+            "2. You get a settlement statement showing how the amount was worked out.<br/>"
+            "3. If you have PF, your account number (UAN) stays yours: move it to your next "
+            "job, or claim it on the EPFO member site.<br/>"
+            "4. Give us your current phone number and address so later papers reach you.",
+            "small",
+        ),
+    ]
+    return out + _notes(p) + _both_sign(p)
+
+
+def _final_settlement(letter, p) -> list:
+    rows = [["Wages not yet paid", "", money(p["pending_daily"])]]
+    rows += [
+        [safe(r["label"]), safe(r["detail"]), money(r["amount"])] for r in p["extras"]
+    ]
+    out = _staff_block(letter, p) + [
+        _grid(
+            ["Still to be paid", "Details", "Amount"],
+            rows,
+            [66 * mm, 66 * mm, 34 * mm],
+            right_cols=(2,),
+        ),
+        Spacer(1, 4),
+        _totals(
+            [
+                ("Total", money(p["gross"])),
+                ("Less: advance taken back", "- " + money(p["advance_taken_back"])),
+                ("Balance payable", money(p["net"])),
+            ]
+        ),
+        Spacer(1, 6),
+        P(f"Balance in words: {safe(amount_in_words(p['net']))}", "small"),
+    ]
+    if Decimal(p["advance_still_owed"]) > 0:
+        out.append(
+            P(f"Advance still to be returned to us: {money(p['advance_still_owed'])}")
+        )
+    if p["paid"]:
+        paid = [
+            [
+                day(x["paid_on"]),
+                method_word(x["method"])
+                + (f", {safe(x['reference'])}" if x.get("reference") else ""),
+                money(x["gross"]),
+                money(x["deductions"]),
+                money(x["amount"]),
+            ]
+            for x in p["paid"]
+        ]
+        out += [
+            Spacer(1, 10),
+            P("Already paid for the period up to the last working day", "label"),
+            _grid(
+                ["Paid on", "How", "Earned", "Advance", "Paid"],
+                paid,
+                [28 * mm, 54 * mm, 28 * mm, 28 * mm, 28 * mm],
+                right_cols=(2, 3, 4),
+            ),
+        ]
+    return out + _notes(p) + _both_sign(p)
+
+
 BODIES = {
+    "resignation_acceptance": _resignation_acceptance,
+    "exit_checklist": _exit_checklist,
+    "final_settlement": _final_settlement,
     "appointment_letter": _offer_letter,
     "salary_certificate": _salary_certificate,
     "salary_revision": _salary_revision,
@@ -768,6 +888,8 @@ def _seal_for(kind, name) -> Seal:
         "salary_certificate",
         "salary_revision",
         "warning_letter",
+        "resignation_acceptance",
+        "final_settlement",
     ):
         return Seal(name, "PROPRIETOR", "AUTHORISED SIGNATORY", BLUE)
     return Seal(name)

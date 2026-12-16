@@ -286,6 +286,22 @@ def offboard(
     )
     db.flush()
     wage_service.refresh_current(db, user)
+    figures = settlement_figures(db, user, last_day)
+    db.commit()
+    return {
+        "user_id": user.id,
+        "last_working_date": last_day,
+        "deactivates_on": switch_off_on,
+        "is_active": bool(user.is_active),
+        **figures,
+    }
+
+
+def settlement_figures(db: Session, user: User, last_day: date) -> dict:
+    """
+    What is still owed up to the last working day, and the advance to take back (capped
+    at what is owed). Offboarding and the settlement statement both use this.
+    """
     daily = payroll_service.pending_daily(db, user.id, last_day)
     if wage_service.has_salaried(db, user):
         daily += wage_service.salaried_period(db, user, last_day, cap_today=False)[
@@ -294,12 +310,7 @@ def offboard(
     extras = payroll_service.pending_extras(db, user.id, last_day)
     advance = payroll_service.advance_balance(db, user.id)
     gross = daily + extras
-    db.commit()
     return {
-        "user_id": user.id,
-        "last_working_date": last_day,
-        "deactivates_on": switch_off_on,
-        "is_active": bool(user.is_active),
         "pending_daily": daily,
         "pending_extras": extras,
         "advance_balance": advance,

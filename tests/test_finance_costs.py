@@ -423,7 +423,7 @@ def test_the_ledger_agrees_with_the_whole_profit_report_once_everything_is_poste
     assert by_month[jun].report_wages == D("6000.00")
     assert by_month[jun].ledger_wages == D("6000.00")
 
-    pay = db.query(PayrollPayment).filter(PayrollPayment.paid_on >= start).first()
+    pay = db.query(PayrollPayment).filter(PayrollPayment.paid_on.between(start, end)).first()  # fmt: skip
     pay.gross_extras = D("2000")  # a pay-out is corrected after posting
     db.commit()
     drift = reconcile.reconcile(db, start, end)

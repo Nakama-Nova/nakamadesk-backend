@@ -12,6 +12,7 @@ from app.models.backup_run import BackupRun  # noqa: E402,F401
 from app.models.bom import BillOfMaterials  # noqa: F401
 from app.models.budget import Budget  # noqa: F401
 from app.models.category import Category  # noqa: F401
+from app.models.challan import DeliveryChallan  # noqa: F401
 from app.models.customer import Customer  # noqa: F401
 from app.models.customer_account import (  # noqa: F401
     CustomerAccount,
