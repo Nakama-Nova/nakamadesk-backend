@@ -288,3 +288,13 @@ def my_order(
 ):
     """One of your orders. 404 for any order that is not yours."""
     return shop.get_order(uow, account, order_number)
+
+
+@router.post("/link-guest-orders")
+def link_guest_orders(
+    account: CustomerAccount = Depends(get_current_customer),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Link guest/walk-in orders matching the customer's verified phone number."""
+    linked = shop.link_guest_orders_by_phone(uow, account)
+    return {"linked": linked}

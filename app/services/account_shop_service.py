@@ -245,3 +245,36 @@ def get_order(
     uow: AbstractUnitOfWork, account: CustomerAccount, order_number: str
 ) -> PublicOrder:
     return public_service.to_public_order(own_order(uow, account, order_number))
+
+
+def link_guest_orders_by_phone(
+    uow: AbstractUnitOfWork, account: CustomerAccount
+) -> int:
+    """Link unattached guest/walk-in orders matching the customer's verified phone."""
+    if not account.phone or not account.phone_verified:
+        raise HTTPException(
+            status_code=400,
+            detail="Verify your phone number first to link phone orders",
+        )
+    from app.models.customer import Customer
+    from app.services import sms_service
+
+    target_digits = sms_service.normalize_phone(account.phone)
+    candidates = (
+        uow.session.query(Order)
+        .join(Customer, Customer.id == Order.customer_id)
+        .filter(Order.account_id.is_(None), Customer.phone.isnot(None))
+        .all()
+    )
+    linked = 0
+    for order in candidates:
+        try:
+            cust_digits = sms_service.normalize_phone(order.customer.phone)
+        except ValueError:
+            continue
+        if cust_digits == target_digits:
+            order.account_id = account.id
+            linked += 1
+    if linked:
+        uow.commit()
+    return linked

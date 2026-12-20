@@ -122,6 +122,7 @@ def transfer(
     quantity,
     user_id: UUID,
     notes: Optional[str] = None,
+    in_transit: bool = False,
 ) -> UUID:
     """
     Move stock between two locations (None = unassigned). Writes two ledger rows that
@@ -172,10 +173,15 @@ def transfer(
         )
 
     transfer_id = uuid.uuid4()
-    for loc, sign, kind in (
-        (from_location_id, -1, "transfer_out"),
-        (to_location_id, 1, "transfer_in"),
-    ):
+    legs = (
+        ((from_location_id, -1, "transfer_out"),)
+        if in_transit
+        else (
+            (from_location_id, -1, "transfer_out"),
+            (to_location_id, 1, "transfer_in"),
+        )
+    )
+    for loc, sign, kind in legs:
         apply(
             session,
             loc,
@@ -186,8 +192,8 @@ def transfer(
         session.add(
             InventoryMovement(
                 movement_type=kind,
-                reference_type="transfer",
-                reference_id=transfer_id,
+                reference_type="transfer_transit" if in_transit else "transfer",
+                reference_id=to_location_id if in_transit else transfer_id,
                 transfer_id=transfer_id,
                 item_id=item_id,
                 raw_material_id=raw_material_id,
@@ -199,3 +205,61 @@ def transfer(
         )
     session.flush()
     return transfer_id
+
+
+def receive_transfer(
+    session: Session,
+    *,
+    transfer_id: UUID,
+    user_id: UUID,
+    to_location_id: Optional[UUID] = None,
+    notes: Optional[str] = None,
+) -> InventoryMovement:
+    """Confirm receipt of an in-transit stock transfer at its destination location."""
+    out_row = (
+        session.query(InventoryMovement)
+        .filter(
+            InventoryMovement.transfer_id == transfer_id,
+            InventoryMovement.movement_type == "transfer_out",
+        )
+        .first()
+    )
+    if not out_row:
+        raise HTTPException(status_code=404, detail="Transfer not found")
+    existing_in = (
+        session.query(InventoryMovement)
+        .filter(
+            InventoryMovement.transfer_id == transfer_id,
+            InventoryMovement.movement_type == "transfer_in",
+        )
+        .first()
+    )
+    if existing_in:
+        raise HTTPException(status_code=409, detail="Transfer already received")
+
+    dest = to_location_id if to_location_id is not None else out_row.reference_id
+    if dest is not None:
+        get_location(session, dest)
+    qty = abs(Decimal(str(out_row.quantity)))
+    apply(
+        session,
+        dest,
+        qty,
+        item_id=out_row.item_id,
+        raw_material_id=out_row.raw_material_id,
+    )
+    in_row = InventoryMovement(
+        movement_type="transfer_in",
+        reference_type="transfer",
+        reference_id=transfer_id,
+        transfer_id=transfer_id,
+        item_id=out_row.item_id,
+        raw_material_id=out_row.raw_material_id,
+        location_id=dest,
+        quantity=qty,
+        notes=notes or out_row.notes,
+        created_by=user_id,
+    )
+    session.add(in_row)
+    session.flush()
+    return in_row

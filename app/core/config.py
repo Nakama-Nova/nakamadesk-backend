@@ -99,6 +99,15 @@ class Settings:
     WHATSAPP_API_URL: str = os.getenv(
         "WHATSAPP_API_URL", "https://graph.facebook.com/v21.0"
     )
+    WHATSAPP_USE_TEMPLATES: bool = os.getenv(
+        "WHATSAPP_USE_TEMPLATES", "false"
+    ).strip().lower() in ("1", "true", "yes", "on")
+    WHATSAPP_TEMPLATE_LANG: str = os.getenv("WHATSAPP_TEMPLATE_LANG", "en")
+    WHATSAPP_TEMPLATE_ORDER_CONFIRMED: str = os.getenv(
+        "WHATSAPP_TEMPLATE_ORDER_CONFIRMED", ""
+    )
+    WHATSAPP_TEMPLATE_PAYMENT: str = os.getenv("WHATSAPP_TEMPLATE_PAYMENT", "")
+    WHATSAPP_TEMPLATE_READY: str = os.getenv("WHATSAPP_TEMPLATE_READY", "")
     BREVO_LIST_ID: int = int(os.getenv("BREVO_LIST_ID") or "0")
     BREVO_SENDER_EMAIL: str = os.getenv("BREVO_SENDER_EMAIL", "")  # a verified sender
     BREVO_SENDER_NAME: str = os.getenv("BREVO_SENDER_NAME") or "Vriksha Studios"

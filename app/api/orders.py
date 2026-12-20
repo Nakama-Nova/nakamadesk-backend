@@ -385,3 +385,28 @@ def delete_order(
     """
     order_service.delete_order(uow, order_id)
     return Response(status_code=204)
+
+
+@router.get("/{order_id}/care-certificate")
+def get_care_certificate(
+    order_id: UUID,
+    current_user: User = Depends(require("sales:order:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Download the Wood Authenticity & Care Certificate PDF for an order."""
+    import re
+
+    from app.services.care_certificate_service import generate_care_certificate_pdf
+
+    order = order_service.get_order(uow, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    pdf_bytes = generate_care_certificate_pdf(order)
+    safe_num = re.sub(r"[^A-Za-z0-9._-]", "_", order.order_number or "order")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_num}-care-certificate.pdf"'
+        },
+    )

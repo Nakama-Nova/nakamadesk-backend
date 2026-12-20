@@ -73,6 +73,7 @@ from app.models.machine import (  # noqa: F401
     Machine,
     MachineDowntime,
     MachineMaintenance,
+    ProductionMachineLog,
 )
 from app.models.newsletter_subscriber import NewsletterSubscriber  # noqa: F401
 from app.models.office import (  # noqa: E402,F401

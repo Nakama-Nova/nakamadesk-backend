@@ -131,6 +131,8 @@ class Alerts(Group):
     eway_between_states: Optional[int] = Field(default=None, ge=1, le=100000000)
     # {GST state code: rupees} for states with their own limit inside the state
     eway_state_limits: Optional[Dict[str, int]] = None
+    whatsapp_notifications_enabled: Optional[bool] = None
+    whatsapp_use_templates: Optional[bool] = None
 
     @field_validator("eway_state_limits")
     @classmethod
@@ -197,6 +199,8 @@ def built_in(group: str) -> dict:
         "eway_state_limits": {
             k: int(float(v)) for k, v in settings.EWAY_STATE_LIMITS.items()
         },
+        "whatsapp_notifications_enabled": True,
+        "whatsapp_use_templates": settings.WHATSAPP_USE_TEMPLATES,
     }
 
 

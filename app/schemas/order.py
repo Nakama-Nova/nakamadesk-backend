@@ -106,6 +106,10 @@ class OrderCreate(BaseModel):
     # Dates
     expected_delivery: Optional[date] = None
     notes: Optional[str] = None
+    partner_name: Optional[str] = Field(default=None, max_length=120)
+    partner_commission_pct: Optional[Decimal] = Field(
+        default=None, ge=0, le=100, max_digits=5, decimal_places=2
+    )
 
 
 class PaymentCreate(BaseModel):
@@ -162,6 +166,10 @@ class OrderUpdate(BaseModel):
     )
     expected_delivery: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=2000)
+    partner_name: Optional[str] = Field(default=None, max_length=120)
+    partner_commission_pct: Optional[Decimal] = Field(
+        default=None, ge=0, le=100, max_digits=5, decimal_places=2
+    )
 
 
 class OrderStatusUpdate(BaseModel):
@@ -205,6 +213,8 @@ class OrderResponse(BaseModel):
     source: str = "pos"
     delivery_address: Optional[Dict[str, Any]] = None
     notes: Optional[str] = None
+    partner_name: Optional[str] = None
+    partner_commission_pct: Optional[Decimal] = None
 
     items: List[OrderItemResponse] = []
     payments: List[PaymentResponse] = []

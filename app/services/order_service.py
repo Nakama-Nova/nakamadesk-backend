@@ -137,6 +137,8 @@ def create_order(
             expected_delivery=order_data.expected_delivery,
             created_by=created_by,
             notes=order_data.notes,
+            partner_name=order_data.partner_name,
+            partner_commission_pct=order_data.partner_commission_pct,
         )
         uow.session.add(new_order)
         uow.flush()  # Materialise new_order.id for FK references below

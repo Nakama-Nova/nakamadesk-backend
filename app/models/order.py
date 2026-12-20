@@ -94,6 +94,8 @@ class Order(Base):
         JSONB, nullable=True
     )  # web orders: address, town, pincode...
     notes = Column(Text, nullable=True)
+    partner_name = Column(String(120), nullable=True)
+    partner_commission_pct = Column(Numeric(5, 2), nullable=True)
     # The address a shopper typed at website checkout, lower case. Set only by
     # public_service.checkout and the only address order emails are ever sent to: staff
     # orders leave it empty, so a customer record's email never gets order mail.
