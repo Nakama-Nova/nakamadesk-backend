@@ -284,21 +284,21 @@ def export_trial_balance_csv(
         [
             "Account Code",
             "Account Name",
-            "Kind",
-            "Debit (paise)",
-            "Credit (paise)",
-            "Balance (paise)",
+            "Type",
+            "Debit Total",
+            "Credit Total",
+            "Balance",
         ]
     )
-    for row in tb["rows"]:
+    for row in tb.rows:
         w.writerow(
             [
-                row["code"],
-                row["name"],
-                row["kind"],
-                row["debit"],
-                row["credit"],
-                row["balance"],
+                row.code,
+                row.name,
+                row.type,
+                f"{row.debit_total:.2f}",
+                f"{row.credit_total:.2f}",
+                f"{row.balance:.2f}",
             ]
         )
     return Response(
@@ -319,33 +319,29 @@ def export_ledger_csv(
     """Auditor CSV export for one account's ledger."""
     import csv
     import io
+    import re
 
     from fastapi.responses import Response
 
     led = service.ledger(db, code, date_from, date_to)
+    safe_code = re.sub(r"[^A-Za-z0-9_-]", "", code) or "account"
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(
-        [
-            "Date",
-            "Description",
-            "Debit (paise)",
-            "Credit (paise)",
-            "Running Balance (paise)",
-        ]
-    )
-    for row in led["entries"]:
+    w.writerow(["Date", "Memo", "Debit", "Credit", "Running Balance"])
+    for row in led.lines:
         w.writerow(
             [
-                row["date"],
-                row["description"],
-                row["debit"],
-                row["credit"],
-                row["balance"],
+                row.entry_date.isoformat(),
+                row.memo,
+                f"{row.debit:.2f}",
+                f"{row.credit:.2f}",
+                f"{row.balance:.2f}",
             ]
         )
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="ledger-{code}.csv"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="ledger-{safe_code}.csv"'
+        },
     )
