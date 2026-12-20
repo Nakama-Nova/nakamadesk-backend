@@ -234,3 +234,14 @@ class OrderInvoiceRequest(BaseModel):
         description="Where it is sold: the place whose till and stock it belongs to. "
         "Default: the Shop.",
     )
+
+
+class OrderProgressPhotoResponse(BaseModel):
+    id: UUID
+    order_id: UUID
+    stage: str
+    note: Optional[str] = None
+    uploaded_by: Optional[UUID] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

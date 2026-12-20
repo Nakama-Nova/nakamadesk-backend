@@ -18,9 +18,12 @@ from fastapi import (
     BackgroundTasks,
     Body,
     Depends,
+    File,
+    Form,
     HTTPException,
     Query,
     Response,
+    UploadFile,
 )
 from sqlalchemy.orm import Session
 
@@ -32,6 +35,7 @@ from app.schemas.order import (
     OrderCreate,
     OrderInvoiceRequest,
     OrderItemsUpdate,
+    OrderProgressPhotoResponse,
     OrderResponse,
     OrderStatusUpdate,
     OrderUpdate,
@@ -40,7 +44,12 @@ from app.schemas.order import (
     PaymentVoid,
 )
 from app.schemas.sale import SaleResponse
-from app.services import enquiry_photo_service, order_invoice_service, order_service
+from app.services import (
+    enquiry_photo_service,
+    order_invoice_service,
+    order_progress_service,
+    order_service,
+)
 from app.services.object_store import get_store_or_none
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
@@ -132,6 +141,75 @@ def order_photo(
         media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=3600"},
     )
+
+
+@router.get(
+    "/{order_id}/progress-photos", response_model=List[OrderProgressPhotoResponse]
+)
+def list_progress_photos(
+    order_id: UUID,
+    current_user: User = Depends(require("sales:order:read")),
+    db: Session = Depends(get_db),
+):
+    """List workshop progress photos for an order."""
+    return order_progress_service.list_for_order(db, order_id)
+
+
+@router.post(
+    "/{order_id}/progress-photos",
+    response_model=OrderProgressPhotoResponse,
+    status_code=201,
+)
+def add_progress_photo(
+    order_id: UUID,
+    stage: str = Form(..., max_length=40),
+    note: Optional[str] = Form(default=None, max_length=300),
+    file: UploadFile = File(...),
+    current_user: User = Depends(require("sales:order:update")),
+    store=Depends(get_store_or_none),
+    db: Session = Depends(get_db),
+):
+    """Upload a workshop progress photo for an order."""
+    data = file.file.read(order_progress_service.MAX_BYTES + 1)
+    return order_progress_service.add(
+        db,
+        order_id,
+        stage,
+        note,
+        file.content_type or "",
+        data,
+        current_user.id,
+        store,
+    )
+
+
+@router.get("/{order_id}/progress-photos/{photo_id}/image", response_class=Response)
+def get_progress_photo_image(
+    order_id: UUID,
+    photo_id: UUID,
+    current_user: User = Depends(require("sales:order:read")),
+    store=Depends(get_store_or_none),
+    db: Session = Depends(get_db),
+):
+    """Fetch a workshop progress photo image (staff)."""
+    return Response(
+        order_progress_service.read_image_for_staff(db, order_id, photo_id, store),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.delete("/{order_id}/progress-photos/{photo_id}", status_code=204)
+def delete_progress_photo(
+    order_id: UUID,
+    photo_id: UUID,
+    current_user: User = Depends(require("sales:order:update")),
+    store=Depends(get_store_or_none),
+    db: Session = Depends(get_db),
+):
+    """Remove a workshop progress photo."""
+    order_progress_service.delete(db, order_id, photo_id, store)
+    return Response(status_code=204)
 
 
 @router.get("/{order_id}", response_model=OrderResponse)

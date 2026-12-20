@@ -85,6 +85,7 @@ from app.models.order import Order  # noqa: F401
 from app.models.order_email_log import OrderEmailLog  # noqa: F401
 from app.models.order_item import OrderItem  # noqa: F401
 from app.models.order_payment import OrderPayment  # noqa: F401
+from app.models.order_progress_photo import OrderProgressPhoto  # noqa: F401
 from app.models.payroll import (  # noqa: F401
     PayrollPayment,
     WorkEntry,
