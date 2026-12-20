@@ -1,0 +1,157 @@
+"""
+WhatsApp notifications for customer orders (Meta WhatsApp Cloud API).
+
+Runs in BackgroundTasks just like order_email_service: never blocks or raises
+into checkout, status transitions, or payment recording. When WHATSAPP_TOKEN or
+WHATSAPP_PHONE_ID is empty, notifications are skipped cleanly.
+"""
+
+import logging
+import re
+import uuid
+from decimal import Decimal
+from typing import Optional
+
+import httpx
+from fastapi import BackgroundTasks
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.db.session import SessionLocal
+from app.models.customer import Customer
+from app.models.order import Order
+from app.models.order_payment import OrderPayment
+from app.services.order_email_service import rupees, tracking_link
+
+logger = logging.getLogger(__name__)
+
+
+def normalize_phone(phone: Optional[str]) -> Optional[str]:
+    """Return E.164 digits without '+', defaulting 10-digit Indian numbers to 91."""
+    digits = re.sub(r"\D", "", phone or "")
+    if len(digits) == 10 and digits[0] in "6789":
+        return f"91{digits}"
+    if 11 <= len(digits) <= 15:
+        return digits
+    return None
+
+
+def _message_text(
+    order: Order, kind: str, payment: Optional[OrderPayment] = None
+) -> Optional[str]:
+    url = tracking_link(order.order_number)
+    total = Decimal(order.final_amount or 0) or Decimal(order.estimated_amount or 0)
+    paid = Decimal(order.advance_paid or 0)
+    due = max(Decimal("0.00"), total - paid)
+
+    if kind == "order_received":
+        return (
+            f"Vriksha Studios: Thank you! We received your order {order.order_number}. "
+            f"We will confirm price and timeline soon. Track: {url}"
+        )
+    if kind == "order_confirmed":
+        parts = [f"Vriksha Studios: Your order {order.order_number} is confirmed."]
+        if total > 0:
+            parts.append(f"Total: {rupees(total)}.")
+        if due > 0:
+            parts.append(f"Balance due: {rupees(due)}.")
+        parts.append(f"Track & pay online: {url}")
+        return " ".join(parts)
+    if kind == "payment_received":
+        amt = rupees(payment.amount) if payment else ""
+        parts = [
+            f"Vriksha Studios: Payment {amt} received for order {order.order_number}.".strip()
+        ]
+        if due > 0:
+            parts.append(f"Balance due: {rupees(due)}.")
+        else:
+            parts.append("Paid in full.")
+        parts.append(f"Track: {url}")
+        return " ".join(parts)
+    if kind == "order_ready":
+        parts = [
+            f"Vriksha Studios: Good news! Your order {order.order_number} is ready for dispatch/pickup."
+        ]
+        if due > 0:
+            parts.append(f"Balance due: {rupees(due)}. Pay or track: {url}")
+        else:
+            parts.append(f"Track: {url}")
+        return " ".join(parts)
+    return None
+
+
+def _post_whatsapp(to_digits: str, body: str) -> None:
+    url = (
+        f"{settings.WHATSAPP_API_URL.rstrip('/')}/{settings.WHATSAPP_PHONE_ID}/messages"
+    )
+    payload = {
+        "messaging_product": "whatsapp",
+        "to": to_digits,
+        "type": "text",
+        "text": {"preview_url": False, "body": body},
+    }
+    headers = {
+        "Authorization": f"Bearer {settings.WHATSAPP_TOKEN}",
+        "Content-Type": "application/json",
+    }
+    with httpx.Client(timeout=10.0) as client:
+        resp = client.post(url, json=payload, headers=headers)
+        if resp.status_code >= 400:
+            logger.warning(
+                "WhatsApp API error %s for %s: %s",
+                resp.status_code,
+                to_digits,
+                resp.text,
+            )
+
+
+def notify(
+    background: Optional[BackgroundTasks],
+    order: Order,
+    kind: str,
+    payment_id: Optional[uuid.UUID] = None,
+) -> None:
+    """Queue a WhatsApp notification in the background. Never raises, never blocks."""
+    try:
+        if (
+            background is None
+            or not settings.WHATSAPP_TOKEN
+            or not settings.WHATSAPP_PHONE_ID
+        ):
+            return
+        background.add_task(send, order.id, kind, payment_id)
+    except Exception:
+        logger.exception("could not queue %s whatsapp notification", kind)
+
+
+def send(
+    order_id: uuid.UUID, kind: str, payment_id: Optional[uuid.UUID] = None
+) -> None:
+    """Send one WhatsApp message in its own DB session; swallows and logs errors."""
+    try:
+        if not settings.WHATSAPP_TOKEN or not settings.WHATSAPP_PHONE_ID:
+            return
+        with SessionLocal() as db:
+            _send(db, order_id, kind, payment_id)
+    except Exception:
+        logger.exception("whatsapp %s for order %s crashed", kind, order_id)
+
+
+def _send(
+    db: Session,
+    order_id: uuid.UUID,
+    kind: str,
+    payment_id: Optional[uuid.UUID] = None,
+) -> None:
+    order = db.get(Order, order_id)
+    if not order or not order.customer_id:
+        return
+    customer = db.get(Customer, order.customer_id)
+    to_digits = normalize_phone(customer.phone if customer else None)
+    if not to_digits:
+        return
+    payment = db.get(OrderPayment, payment_id) if payment_id else None
+    body = _message_text(order, kind, payment)
+    if not body:
+        return
+    _post_whatsapp(to_digits, body)

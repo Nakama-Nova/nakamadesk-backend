@@ -30,7 +30,12 @@ from app.models.order import Order
 from app.models.order_payment import OrderPayment
 from app.models.sale import Sale
 from app.models.sale_payment import SalePayment, paid_today
-from app.services import order_email_service, public_service, shop_settings
+from app.services import (
+    order_email_service,
+    public_service,
+    shop_settings,
+    whatsapp_service,
+)
 from app.services.order_invoice_service import payment_status as invoice_status
 
 logger = logging.getLogger(__name__)
@@ -246,6 +251,7 @@ def settle(
     db.commit()
     logger.info("Online payment recorded on order %s", order.order_number)
     order_email_service.notify(background, order, "payment_received", entry.id)
+    whatsapp_service.notify(background, order, "payment_received", entry.id)
     return True
 
 

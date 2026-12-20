@@ -93,6 +93,12 @@ class Settings:
     # Empty BREVO_API_KEY (or list id / sender): sign-up answers 503; in ENV=dev the
     # confirm link is only logged so it can be tried locally.
     BREVO_API_KEY: str = os.getenv("BREVO_API_KEY", "")
+    # WhatsApp Cloud API: empty = WhatsApp notifications are skipped cleanly.
+    WHATSAPP_TOKEN: str = os.getenv("WHATSAPP_TOKEN", "")
+    WHATSAPP_PHONE_ID: str = os.getenv("WHATSAPP_PHONE_ID", "")
+    WHATSAPP_API_URL: str = os.getenv(
+        "WHATSAPP_API_URL", "https://graph.facebook.com/v21.0"
+    )
     BREVO_LIST_ID: int = int(os.getenv("BREVO_LIST_ID") or "0")
     BREVO_SENDER_EMAIL: str = os.getenv("BREVO_SENDER_EMAIL", "")  # a verified sender
     BREVO_SENDER_NAME: str = os.getenv("BREVO_SENDER_NAME") or "Vriksha Studios"

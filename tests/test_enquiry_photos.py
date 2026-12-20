@@ -50,19 +50,19 @@ def test_pictures_are_kept_for_staff_and_nobody_else(client, db):
 
     assert send(client, number, "9000000000").status_code == 404  # not their phone
     assert send(client, number, phone, b"not a picture").status_code == 400
-    for n in (1, 2, 3):
+    for n in (1, 2, 3, 4, 5):
         got = send(client, number, phone)
         assert got.status_code == 201, got.text
         assert got.json() == {"photos": n}
-    assert send(client, number, phone).status_code == 409  # three is the most
+    assert send(client, number, phone).status_code == 409  # five is the most
 
     order = db.query(Order).filter(Order.order_number == number).one()
-    assert order.custom_specs["photos"] == 3
+    assert order.custom_specs["photos"] == 5
 
     act_as(make_user(db, "worker"))
     assert client.get(f"/orders/{order.id}/photos/1").status_code == 403
     act_as(make_user(db, "owner"))
     seen = client.get(f"/orders/{order.id}/photos/1")
     assert seen.status_code == 200 and seen.content[:2] == b"\xff\xd8"  # a JPEG
-    assert client.get(f"/orders/{order.id}/photos/4").status_code == 404
+    assert client.get(f"/orders/{order.id}/photos/6").status_code == 404
     assert client.get(f"/media/private/enquiries/{order.id}/1.jpg").status_code == 404

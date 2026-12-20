@@ -42,6 +42,7 @@ from app.services import (
     reservation_service,
     shop_settings,
     site_service,
+    whatsapp_service,
 )
 from app.services.order_service import _generate_order_number
 
@@ -323,6 +324,7 @@ def checkout(
         return to_public_order(twin)
     order = _save_new_order(uow, build)
     order_email_service.notify(background, order, "order_received")
+    whatsapp_service.notify(background, order, "order_received")
     return to_public_order(order)
 
 

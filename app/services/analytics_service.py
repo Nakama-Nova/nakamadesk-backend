@@ -350,3 +350,255 @@ def export_sales_to_excel(
 
     output.seek(0)
     return output
+
+
+def get_gstr1(
+    uow: AbstractUnitOfWork,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+) -> dict:
+    """GSTR-1 outward supplies breakdown: B2B (with buyer GSTIN), B2C, and HSN summary."""
+    query = (
+        uow.session.query(Sale)
+        .options(
+            joinedload(Sale.customer),
+            joinedload(Sale.items).joinedload(SaleItem.item),
+        )
+        .filter(_counted())
+    )
+    query = _dated(query, Sale.created_at, start_date, end_date)
+    sales = query.order_by(Sale.created_at.asc()).all()
+
+    b2b = []
+    b2c_buckets: dict[tuple[str, str], dict] = {}
+    hsn_buckets: dict[str, dict] = {}
+
+    for sale in sales:
+        cgst = sum((Decimal(str(x.cgst_amount or 0)) for x in sale.items), Decimal("0"))
+        sgst = sum((Decimal(str(x.sgst_amount or 0)) for x in sale.items), Decimal("0"))
+        igst = sum((Decimal(str(x.igst_amount or 0)) for x in sale.items), Decimal("0"))
+        total = Decimal(str(sale.total_amount or 0))
+        taxable = total - cgst - sgst - igst
+        pos = sale.place_of_supply or ""
+        cust_gstin = (
+            (sale.customer.gstin or "").strip().upper() if sale.customer else ""
+        )
+
+        if cust_gstin:
+            b2b.append(
+                {
+                    "invoice_number": sale.invoice_number,
+                    "date": sale.created_at.date().isoformat(),
+                    "customer_name": sale.customer.name if sale.customer else "",
+                    "customer_gstin": cust_gstin,
+                    "place_of_supply": pos,
+                    "taxable_value": float(taxable),
+                    "cgst": float(cgst),
+                    "sgst": float(sgst),
+                    "igst": float(igst),
+                    "total": float(total),
+                }
+            )
+        else:
+            key = (pos, "B2C")
+            row = b2c_buckets.setdefault(
+                key,
+                {
+                    "place_of_supply": pos,
+                    "invoices": 0,
+                    "taxable_value": Decimal("0"),
+                    "cgst": Decimal("0"),
+                    "sgst": Decimal("0"),
+                    "igst": Decimal("0"),
+                    "total": Decimal("0"),
+                },
+            )
+            row["invoices"] += 1
+            row["taxable_value"] += taxable
+            row["cgst"] += cgst
+            row["sgst"] += sgst
+            row["igst"] += igst
+            row["total"] += total
+
+        for item in sale.items:
+            hsn = (item.item.hsn_code if item.item else None) or "UNSPECIFIED"
+            l_cgst = Decimal(str(item.cgst_amount or 0))
+            l_sgst = Decimal(str(item.sgst_amount or 0))
+            l_igst = Decimal(str(item.igst_amount or 0))
+            l_total = Decimal(str(item.total_price or 0))
+            l_taxable = l_total - l_cgst - l_sgst - l_igst
+            hb = hsn_buckets.setdefault(
+                hsn,
+                {
+                    "hsn_code": hsn,
+                    "quantity": 0,
+                    "taxable_value": Decimal("0"),
+                    "cgst": Decimal("0"),
+                    "sgst": Decimal("0"),
+                    "igst": Decimal("0"),
+                    "total": Decimal("0"),
+                },
+            )
+            hb["quantity"] += int(item.quantity or 0)
+            hb["taxable_value"] += l_taxable
+            hb["cgst"] += l_cgst
+            hb["sgst"] += l_sgst
+            hb["igst"] += l_igst
+            hb["total"] += l_total
+
+    b2c = [
+        {
+            "place_of_supply": v["place_of_supply"],
+            "invoices": v["invoices"],
+            "taxable_value": float(v["taxable_value"]),
+            "cgst": float(v["cgst"]),
+            "sgst": float(v["sgst"]),
+            "igst": float(v["igst"]),
+            "total": float(v["total"]),
+        }
+        for v in sorted(b2c_buckets.values(), key=lambda r: r["place_of_supply"])
+    ]
+    hsn = [
+        {
+            "hsn_code": v["hsn_code"],
+            "quantity": v["quantity"],
+            "taxable_value": float(v["taxable_value"]),
+            "cgst": float(v["cgst"]),
+            "sgst": float(v["sgst"]),
+            "igst": float(v["igst"]),
+            "total": float(v["total"]),
+        }
+        for v in sorted(hsn_buckets.values(), key=lambda r: r["hsn_code"])
+    ]
+    return {"b2b": b2b, "b2c": b2c, "hsn": hsn}
+
+
+def get_gstr3b(
+    uow: AbstractUnitOfWork,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+) -> dict:
+    """GSTR-3B Table 3.1 summary (net of credit notes)."""
+    summary = get_gst_summary(uow, start_date, end_date)
+    return {
+        "outward_taxable_supplies": {
+            "taxable_value": float(summary.taxable_value),
+            "igst": float(summary.igst_total),
+            "cgst": float(summary.cgst_total),
+            "sgst": float(summary.sgst_total),
+            "total_tax": float(summary.total_tax),
+        }
+    }
+
+
+def gstr1_csv(
+    uow: AbstractUnitOfWork,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+) -> str:
+    import csv
+    import io
+
+    data = get_gstr1(uow, start_date, end_date)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["GSTR-1 B2B Invoices"])
+    w.writerow(
+        [
+            "Invoice No",
+            "Date",
+            "Buyer Name",
+            "Buyer GSTIN",
+            "Place of Supply",
+            "Taxable Value",
+            "CGST",
+            "SGST",
+            "IGST",
+            "Total",
+        ]
+    )
+    for r in data["b2b"]:
+        w.writerow(
+            [
+                r["invoice_number"],
+                r["date"],
+                r["customer_name"],
+                r["customer_gstin"],
+                r["place_of_supply"],
+                f"{r['taxable_value']:.2f}",
+                f"{r['cgst']:.2f}",
+                f"{r['sgst']:.2f}",
+                f"{r['igst']:.2f}",
+                f"{r['total']:.2f}",
+            ]
+        )
+    w.writerow([])
+    w.writerow(["GSTR-1 B2C Summary"])
+    w.writerow(
+        [
+            "Place of Supply",
+            "Invoices",
+            "Taxable Value",
+            "CGST",
+            "SGST",
+            "IGST",
+            "Total",
+        ]
+    )
+    for r in data["b2c"]:
+        w.writerow(
+            [
+                r["place_of_supply"],
+                r["invoices"],
+                f"{r['taxable_value']:.2f}",
+                f"{r['cgst']:.2f}",
+                f"{r['sgst']:.2f}",
+                f"{r['igst']:.2f}",
+                f"{r['total']:.2f}",
+            ]
+        )
+    w.writerow([])
+    w.writerow(["GSTR-1 HSN Summary"])
+    w.writerow(
+        ["HSN Code", "Quantity", "Taxable Value", "CGST", "SGST", "IGST", "Total"]
+    )
+    for r in data["hsn"]:
+        w.writerow(
+            [
+                r["hsn_code"],
+                r["quantity"],
+                f"{r['taxable_value']:.2f}",
+                f"{r['cgst']:.2f}",
+                f"{r['sgst']:.2f}",
+                f"{r['igst']:.2f}",
+                f"{r['total']:.2f}",
+            ]
+        )
+    return buf.getvalue()
+
+
+def gstr3b_csv(
+    uow: AbstractUnitOfWork,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+) -> str:
+    import csv
+    import io
+
+    s = get_gstr3b(uow, start_date, end_date)["outward_taxable_supplies"]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(
+        ["GSTR-3B Table 3.1", "Taxable Value", "IGST", "CGST", "SGST", "Total Tax"]
+    )
+    w.writerow(
+        [
+            "Outward taxable supplies (net of credit notes)",
+            f"{s['taxable_value']:.2f}",
+            f"{s['igst']:.2f}",
+            f"{s['cgst']:.2f}",
+            f"{s['sgst']:.2f}",
+            f"{s['total_tax']:.2f}",
+        ]
+    )
+    return buf.getvalue()
