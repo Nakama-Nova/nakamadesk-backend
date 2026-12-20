@@ -1,5 +1,7 @@
 """A delivery challan on the letterhead, one page each for receiver, carrier and us."""
 
+from decimal import Decimal
+
 from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, Spacer
 
@@ -44,14 +46,22 @@ def _body(challan) -> list:
         facts.append(("Driver", safe(challan.driver_name)))
 
     priced = any(line.get("value") for line in challan.lines)
+    back = any(line.get("returned") for line in challan.lines)
     rows = []
     for i, line in enumerate(challan.lines, 1):
         row = [str(i), safe(line["description"]), line["quantity"], safe(line["unit"])]
         if priced:
             row.append(money(line["value"]) if line.get("value") else "-")
+        if back:
+            got = Decimal(str(line.get("returned") or 0))
+            row += [f"{got:g}", f"{Decimal(str(line['quantity'])) - got:g}"]
         rows.append(row)
     header = ["#", "Goods", "Qty", "Unit"] + (["Value"] if priced else [])
     widths = [10, 90, 18, 14, 34] if priced else [10, 120, 20, 16]
+    if back:
+        header += ["Back", "Still out"]
+        widths[1] -= 32
+        widths += [16, 16]
 
     story = [
         _kv(facts),
@@ -63,7 +73,11 @@ def _body(challan) -> list:
             header,
             rows,
             [w * mm for w in widths],
-            right_cols=(2, 4) if priced else (2,),
+            right_cols=(
+                (2, 4) + ((5, 6) if back else ())
+                if priced
+                else (2,) + ((4, 5) if back else ())
+            ),
         ),
     ]
     if priced:

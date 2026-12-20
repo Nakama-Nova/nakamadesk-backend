@@ -39,3 +39,42 @@ def test_a_challan_needs_goods_and_a_name(auth_client):
 
 def test_signed_out_sees_nothing(client):
     assert client.get("/challans").status_code == 401
+
+
+def test_goods_coming_back_are_tracked_and_never_pass_what_went_out(auth_client):
+    c = auth_client.post("/challans", json=_body()).json()
+    url = f"/challans/{c['id']}"
+    first = auth_client.post(
+        f"{url}/returns", json={"line": 0, "quantity": "1", "note": "polished"}
+    )
+    assert first.status_code == 200, first.text
+    line = first.json()["lines"][0]
+    assert line["returned"] == "1" and line["returns"][0]["note"] == "polished"
+    assert (
+        auth_client.post(
+            f"{url}/returns", json={"line": 0, "quantity": "1.5"}
+        ).status_code
+        == 422
+    )
+    assert (
+        auth_client.post(
+            f"{url}/returns", json={"line": 3, "quantity": "1"}
+        ).status_code
+        == 404
+    )
+    assert (
+        auth_client.post(
+            f"{url}/returns", json={"line": 0, "quantity": "0"}
+        ).status_code
+        == 422
+    )
+    done = auth_client.post(f"{url}/returns", json={"line": 0, "quantity": "1"})
+    assert done.json()["lines"][0]["returned"] == "2"
+    assert auth_client.get(f"{url}/pdf").content.startswith(b"%PDF")
+    auth_client.post(f"{url}/cancel", json={"reason": "wrong lorry"})
+    assert (
+        auth_client.post(
+            f"{url}/returns", json={"line": 0, "quantity": "1"}
+        ).status_code
+        == 409
+    )
