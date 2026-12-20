@@ -21,12 +21,12 @@ New here? Read [docs/ONBOARDING.md](docs/ONBOARDING.md) first.
 
 Routes live in `app/api/`, one file per area, all mounted in `app/main.py`. Open `/docs` (not served in production) for the full list.
 
-- **Shop floor:** items and stock (with an inventory movement ledger), sales and bills (PDF), customers, raw materials, bills of materials, orders, production jobs, purchases, suppliers, categories and brands.
-- **People and money:** attendance (phone check-in with a GPS accuracy limit), daily wages, payroll, expenses, reports and dashboard. Roles: `owner`, `manager`, `sales`, `achari`, `worker`, enforced per route.
+- **Shop floor:** items and stock (with an inventory movement ledger and printable stock counting sheets per place), sales, bills (PDF) and delivery challans (with goods-came-back tracking), customers, raw materials, bills of materials, orders, production jobs, purchases, purchase orders, suppliers, categories and brands.
+- **People, safety and money:** attendance (phone check-in with a GPS accuracy limit, printable staff muster roll), daily wages (casual-labour month muster roll and wage register), payroll, ESI/PF files, accident register, expenses, reports and dashboard. Roles: `owner`, `manager`, `sales`, `achari`, `worker`, enforced per route.
 - **Business insights** (owner and manager): `/reports/compare` (a period against the one before), `/reports/product-earnings` (money, cost and margin per product), `/reports/customers` (best buyers and those gone quiet) and `/reports/stock-cover` (days until stock runs out).
 - **Offline billing:** bills made on the desktop without internet are sent later with `POST /sync/push` (safe to repeat). `GET /sync/pull` returns what changed, with deletes as tombstones.
-- **Public website API:** `/public/*` (catalogue, delivery check, checkout, order tracking) with its own response schemas, so cost fields never leak, and a per-IP rate limit. Shoppers can also keep a customer account (`/account`), signing in with a code sent by email or SMS.
-- **Scans, 3D Lab and restoration:** presigned uploads to a private S3-compatible bucket, scan jobs that the workshop worker claims, and the 3D Lab links for furniture parts.
+- **Public website API:** `/public/*` (catalogue, delivery check, checkout, order tracking, customer comments at `/public/comments`, double opt-in newsletter at `/public/newsletter/*`, and owner-editable website content and languages) with its own response schemas, so cost fields never leak, and a per-IP rate limit. Shoppers can also keep a customer account (`/account`), signing in with a code sent by email or SMS.
+- **Scans, 3D Lab and restoration:** presigned uploads to a private S3-compatible bucket, scan jobs that the workshop worker claims (including `export`, `cad`, and template `suggest` jobs), and the 3D Lab links for furniture parts.
 - **AI assistant:** `POST /assistant/chat` answers staff questions in plain words from live data, strictly within the asker's role (it reads through the same routes with their own login and cannot change anything). Off until `ANTHROPIC_API_KEY` is set. See [docs/ASSISTANT.md](docs/ASSISTANT.md).
 - **Notifications and app updates:** a feed for the desktop and phone, and endpoints that serve the newest desktop installer and phone APK from private GitHub Releases.
 
