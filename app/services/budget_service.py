@@ -217,3 +217,25 @@ def current(session: Session, today: Optional[date] = None) -> List[BudgetStatus
 def warnings(session: Session, today: Optional[date] = None) -> List[BudgetStatus]:
     """Only the budgets at 80% or more, or over."""
     return [s for s in current(session, today) if s.state in ("warning", "over")]
+
+
+def approve_overrun(
+    session: Session, budget_id: UUID, extra_amount, user_id: UUID
+) -> BudgetStatus:
+    """Owner approves increasing a budget by `extra_amount` to cover an overrun."""
+    from decimal import Decimal
+
+    extra = Decimal(str(extra_amount))
+    if extra <= 0:
+        raise HTTPException(400, "Extra amount must be positive")
+    budget = session.get(Budget, budget_id)
+    if not budget:
+        raise HTTPException(404, "Budget not found")
+    budget.amount = Decimal(str(budget.amount or 0)) + extra
+    budget.updated_by = user_id
+    session.commit()
+    session.refresh(budget)
+    _, end = period_bounds(budget.period, budget.period_start)
+    return _status(
+        session, budget.category, budget.period, budget.period_start, end, budget
+    )

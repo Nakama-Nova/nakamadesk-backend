@@ -263,3 +263,89 @@ def exceptions(
     """Records the ledger cannot post cleanly, and why (a dry run; nothing is written)."""
     result = projector.project(db, date_from=date_from, date_to=date_to, dry_run=True)
     return _sync_out(result).problems
+
+
+@router.get("/export/trial-balance")
+def export_trial_balance_csv(
+    as_of: Optional[date] = None,
+    _: User = Depends(require(READ)),
+    db: Session = Depends(get_db),
+):
+    """Auditor CSV export of the trial balance up to `as_of`."""
+    import csv
+    import io
+
+    from fastapi.responses import Response
+
+    tb = service.trial_balance(db, as_of)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(
+        [
+            "Account Code",
+            "Account Name",
+            "Kind",
+            "Debit (paise)",
+            "Credit (paise)",
+            "Balance (paise)",
+        ]
+    )
+    for row in tb["rows"]:
+        w.writerow(
+            [
+                row["code"],
+                row["name"],
+                row["kind"],
+                row["debit"],
+                row["credit"],
+                row["balance"],
+            ]
+        )
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="trial-balance.csv"'},
+    )
+
+
+@router.get("/export/ledger/{code}")
+def export_ledger_csv(
+    code: str,
+    date_from: Optional[date] = Query(None, alias="from"),
+    date_to: Optional[date] = Query(None, alias="to"),
+    _: User = Depends(require(READ)),
+    db: Session = Depends(get_db),
+):
+    """Auditor CSV export for one account's ledger."""
+    import csv
+    import io
+
+    from fastapi.responses import Response
+
+    led = service.ledger(db, code, date_from, date_to)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(
+        [
+            "Date",
+            "Description",
+            "Debit (paise)",
+            "Credit (paise)",
+            "Running Balance (paise)",
+        ]
+    )
+    for row in led["entries"]:
+        w.writerow(
+            [
+                row["date"],
+                row["description"],
+                row["debit"],
+                row["credit"],
+                row["balance"],
+            ]
+        )
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="ledger-{code}.csv"'},
+    )
