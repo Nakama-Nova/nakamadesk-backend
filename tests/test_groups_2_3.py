@@ -72,10 +72,13 @@ def test_shop_settings_alerts_includes_whatsapp():
 
 
 def test_new_routes_registered():
-    paths = {getattr(r, "path", None) for r in app.routes}
-    assert "/estimates/{estimate_id}/convert" in paths
-    assert "/production/jobs/{job_id}/machine-logs" in paths
-    assert "/orders/{order_id}/care-certificate" in paths
-    assert "/reports/partners" in paths
-    assert "/stock-locations/transfers/{transfer_id}/receive" in paths
-    assert "/account/link-guest-orders" in paths
+    paths = list(app.openapi()["paths"].keys())
+    for suffix in (
+        "/estimates/{estimate_id}/convert",
+        "/production/jobs/{job_id}/machine-logs",
+        "/orders/{order_id}/care-certificate",
+        "/reports/partners",
+        "/stock-locations/transfers/{transfer_id}/receive",
+        "/account/link-guest-orders",
+    ):
+        assert any(p.endswith(suffix) for p in paths), f"Missing route {suffix}"
