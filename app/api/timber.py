@@ -696,3 +696,12 @@ def seasoning(
         svc.set_seasoning(db, lot, body.state, body.on or india_today(), acc.user.id),
         True,
     )
+
+
+@router.get("/yield-summary")
+def yield_summary(
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+):
+    """Timber yield & wastage summary: logs received vs sawn output, issued, and in-stock CFT."""
+    return svc.yield_summary(db)

@@ -323,3 +323,67 @@ def set_seasoning(db: Session, lot: TimberLot, state: str, on, user_id) -> Timbe
     db.commit()
     db.refresh(lot)
     return lot
+
+
+def yield_summary(db: Session) -> dict:
+    """Summarize log-to-sawn yield %, issued CFT, and remaining yard CFT."""
+    lots = db.query(TimberLot).all()
+    by_id = {lot.id: lot for lot in lots}
+    logs_received = sum(
+        (_d(lot.received_cft) for lot in lots if lot.form == "log"), Decimal("0")
+    )
+    sawn_from_logs = sum(
+        (
+            _d(lot.received_cft)
+            for lot in lots
+            if lot.form == "sawn" and lot.source_lot_id
+        ),
+        Decimal("0"),
+    )
+    in_stock_cft = sum(
+        (_d(lot.cft) for lot in lots if lot.status == "in_stock"), Decimal("0")
+    )
+    moves = (
+        db.query(TimberMovement)
+        .filter(TimberMovement.kind.in_(("issue", "job_return")))
+        .all()
+    )
+    issued_cft = sum(
+        (-_d(m.cft_delta) for m in moves),
+        Decimal("0"),
+    )
+    # Per-log yield where sawn lots exist
+    sawn_by_src: dict = {}
+    for lot in lots:
+        if lot.source_lot_id:
+            sawn_by_src[lot.source_lot_id] = sawn_by_src.get(
+                lot.source_lot_id, Decimal("0")
+            ) + _d(lot.received_cft)
+    per_log = []
+    for src_id, sawn_cft in sawn_by_src.items():
+        src = by_id.get(src_id)
+        if not src:
+            continue
+        rec = _d(src.received_cft)
+        pct = float((sawn_cft / rec * 100).quantize(Decimal("0.1"))) if rec > 0 else 0.0
+        per_log.append(
+            {
+                "lot_code": src.lot_code,
+                "log_cft": float(rec),
+                "sawn_cft": float(sawn_cft),
+                "yield_percent": pct,
+            }
+        )
+    overall_pct = (
+        float((sawn_from_logs / logs_received * 100).quantize(Decimal("0.1")))
+        if logs_received > 0
+        else 0.0
+    )
+    return {
+        "logs_received_cft": float(logs_received),
+        "sawn_from_logs_cft": float(sawn_from_logs),
+        "overall_yield_percent": overall_pct,
+        "issued_to_jobs_cft": float(max(issued_cft, Decimal("0"))),
+        "in_stock_cft": float(in_stock_cft),
+        "lots": per_log,
+    }

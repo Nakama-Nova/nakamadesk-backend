@@ -602,3 +602,141 @@ def gstr3b_csv(
         ]
     )
     return buf.getvalue()
+
+
+def _bucket(days: int) -> str:
+    if days <= 30:
+        return "0_30"
+    if days <= 60:
+        return "31_60"
+    if days <= 90:
+        return "61_90"
+    return "90_plus"
+
+
+def get_ageing(uow: AbstractUnitOfWork) -> dict:
+    """Who owes whom: customer order balances and unpaid supplier purchases by age."""
+    from app.models.order import Order
+    from app.models.purchase import Purchase
+    from app.services import supplier_payment_service
+    from app.services.profit_service import india_today
+
+    today = india_today()
+    buckets = ("0_30", "31_60", "61_90", "90_plus")
+    cust_totals = {b: Decimal("0") for b in buckets}
+    sup_totals = {b: Decimal("0") for b in buckets}
+
+    cust_rows = []
+    orders = (
+        uow.session.query(Order)
+        .options(joinedload(Order.customer))
+        .filter(Order.status != "cancelled")
+        .all()
+    )
+    for o in orders:
+        base = Decimal(str(o.final_amount or 0)) or Decimal(
+            str(o.estimated_amount or 0)
+        )
+        due = max(Decimal("0.00"), base - Decimal(str(o.advance_paid or 0)))
+        if due <= 0:
+            continue
+        days = max(0, (today - o.order_date.date()).days) if o.order_date else 0
+        b = _bucket(days)
+        cust_totals[b] += due
+        cust_rows.append(
+            {
+                "reference": o.order_number,
+                "name": o.customer.name if o.customer else "Walk-in customer",
+                "phone": o.customer.phone if o.customer else None,
+                "days": days,
+                "bucket": b,
+                "due": float(due),
+            }
+        )
+
+    sup_rows = []
+    purchases = (
+        uow.session.query(Purchase)
+        .options(joinedload(Purchase.supplier), joinedload(Purchase.payments))
+        .filter(Purchase.status != "cancelled")
+        .all()
+    )
+    for p in purchases:
+        due = supplier_payment_service.balance(p)
+        if due <= 0:
+            continue
+        days = max(0, (today - p.purchase_date.date()).days) if p.purchase_date else 0
+        b = _bucket(days)
+        sup_totals[b] += due
+        sup_rows.append(
+            {
+                "reference": p.invoice_number or str(p.id)[:8],
+                "name": p.supplier.name if p.supplier else "Supplier",
+                "phone": p.supplier.phone if p.supplier else None,
+                "days": days,
+                "bucket": b,
+                "due": float(due),
+            }
+        )
+
+    cust_rows.sort(key=lambda r: (-r["days"], -r["due"]))
+    sup_rows.sort(key=lambda r: (-r["days"], -r["due"]))
+    return {
+        "customers": {
+            "total": float(sum(cust_totals.values())),
+            "buckets": {k: float(v) for k, v in cust_totals.items()},
+            "rows": cust_rows[:100],
+        },
+        "suppliers": {
+            "total": float(sum(sup_totals.values())),
+            "buckets": {k: float(v) for k, v in sup_totals.items()},
+            "rows": sup_rows[:100],
+        },
+    }
+
+
+def get_care_reminders(uow: AbstractUnitOfWork) -> list[dict]:
+    """Past buyers whose delivered orders hit the 6-month or 1-year wood-care window."""
+    from app.models.order import Order
+    from app.services.profit_service import india_today
+
+    today = india_today()
+    orders = (
+        uow.session.query(Order)
+        .options(joinedload(Order.customer))
+        .filter(Order.status == "delivered", Order.delivered_at.isnot(None))
+        .all()
+    )
+    out = []
+    for o in orders:
+        if not o.customer or not o.customer.phone:
+            continue
+        days = (today - o.delivered_at.date()).days
+        if 170 <= days <= 195:
+            milestone = "6_months"
+            msg = (
+                f"Namaste {o.customer.name}, it has been 6 months since your order "
+                f"{o.order_number} from Vriksha Studios. Wipe with a dry soft cloth and "
+                "apply natural beeswax/teak oil if needed. Reply if you'd like a polish checkup!"
+            )
+        elif 350 <= days <= 380:
+            milestone = "1_year"
+            msg = (
+                f"Namaste {o.customer.name}, happy 1 year with your Vriksha Studios piece "
+                f"({o.order_number})! Would you like our artisans to schedule an annual polish or inspection?"
+            )
+        else:
+            continue
+        out.append(
+            {
+                "order_number": o.order_number,
+                "customer_name": o.customer.name,
+                "phone": o.customer.phone,
+                "delivered_on": o.delivered_at.date().isoformat(),
+                "days_ago": days,
+                "milestone": milestone,
+                "message": msg,
+            }
+        )
+    out.sort(key=lambda r: r["days_ago"])
+    return out
