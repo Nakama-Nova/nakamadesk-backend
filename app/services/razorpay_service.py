@@ -280,8 +280,22 @@ def confirm(
 
 
 def show(db: Session, order: Order):
+    from app.schemas.public import PublicProgressPhoto
+    from app.services import order_progress_service
+
     shown = public_service.to_public_order(order)
     shown.online_payment = can_pay(db, shown.status, shown.balance_due)
+    rows = order_progress_service.list_for_order(db, order.id)
+    shown.progress_photos = [
+        PublicProgressPhoto(
+            id=p.id,
+            stage=p.stage,
+            note=p.note,
+            taken_at=p.created_at,
+            url=f"/public/orders/{order.order_number}/progress-photos/{p.id}",
+        )
+        for p in rows
+    ]
     return shown
 
 

@@ -6,6 +6,7 @@ customers' data are never returned.
 """
 
 from typing import Dict, List, Optional
+from uuid import UUID
 
 from fastapi import (
     APIRouter,
@@ -16,6 +17,7 @@ from fastapi import (
     Header,
     Query,
     Request,
+    Response,
     UploadFile,
 )
 from fastapi.responses import FileResponse
@@ -54,6 +56,7 @@ from app.services import (
     enquiry_photo_service,
     journal_service,
     newsletter_service,
+    order_progress_service,
     public_service,
     razorpay_service,
     recommendation_service,
@@ -193,6 +196,28 @@ def track_order(
     """Order status. Needs the order number AND the phone it was placed with."""
     order = public_service.order_for_phone(uow, order_number, phone)
     return razorpay_service.show(uow.session, order)
+
+
+@router.get(
+    "/orders/{order_number}/progress-photos/{photo_id}",
+    response_class=Response,
+    dependencies=[Depends(public_rate_limit("track"))],
+)
+def public_progress_photo(
+    order_number: str,
+    photo_id: UUID,
+    phone: str = Query(..., max_length=20),
+    store=Depends(get_store_or_none),
+    db: Session = Depends(get_db),
+):
+    """Serve a workshop progress photo when order_number and phone match."""
+    return Response(
+        order_progress_service.read_image_for_customer(
+            db, order_number, phone, photo_id, store
+        ),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.post(

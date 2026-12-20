@@ -73,6 +73,14 @@ class PublicOrderLine(BaseModel):
     unit_price: Decimal
 
 
+class PublicProgressPhoto(BaseModel):
+    id: UUID
+    stage: str
+    note: Optional[str] = None
+    taken_at: datetime
+    url: str
+
+
 class PublicOrder(BaseModel):
     order_number: str
     status: str
@@ -89,6 +97,7 @@ class PublicOrder(BaseModel):
     upi_link: Optional[str] = None
     online_payment: bool = False  # the order can be paid here, by Razorpay now
     items: List[PublicOrderLine]
+    progress_photos: List[PublicProgressPhoto] = Field(default_factory=list)
 
 
 class PaymentInfo(BaseModel):
