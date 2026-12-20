@@ -1,8 +1,9 @@
+import calendar
 from datetime import date
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.db.deps import get_current_user, get_uow
 from app.iam.service import Access, require, require_place
@@ -15,7 +16,13 @@ from app.schemas.attendance import (
     AttendanceUpdate,
 )
 from app.schemas.plant_unit import CardScanIn, GeoAttendanceIn, GeoPointIn
-from app.services import hr_service, staff_card_service, workforce_service
+from app.services import (
+    hr_service,
+    muster_pdf_service,
+    staff_card_service,
+    workforce_service,
+)
+from app.services.profit_service import india_today
 
 router = APIRouter(prefix="/attendance", tags=["Workforce"])
 
@@ -264,6 +271,36 @@ def get_all_attendance(
         return rows
     return _with_holidays(
         uow, rows, start_date, end_date, [user_id] if user_id else None
+    )
+
+
+@router.get("/register.pdf")
+def staff_register(
+    month: Optional[str] = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    acc: Access = Depends(require_place("attendance:record:read_all")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """The month's muster roll of staff (YYYY-MM, default this month). A place manager gets
+    only the days marked at their places."""
+    now = india_today()
+    year, mon = (int(month[:4]), int(month[5:])) if month else (now.year, now.month)
+    first = date(year, mon, 1)
+    last = date(year, mon, calendar.monthrange(year, mon)[1])
+    q = (
+        uow.session.query(Attendance)
+        .filter(Attendance.date >= first, Attendance.date <= last)
+        .order_by(Attendance.date)
+    )
+    rows = acc.narrow(q, Attendance.plant_unit_id).all()
+    pdf = muster_pdf_service.render_staff(
+        uow.session, rows, year, mon, acc.user.full_name or acc.user.username, now
+    )
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="staff-muster-{year}-{mon:02d}.pdf"'
+        },
     )
 
 

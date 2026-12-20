@@ -174,3 +174,23 @@ def test_the_month_register_prints_for_a_place(auth_client, db):
     assert auth_client.get("/labour/register.pdf", params=bad).status_code == 422
     nowhere = {"place_id": "00000000-0000-0000-0000-000000000000"}
     assert auth_client.get("/labour/register.pdf", params=nowhere).status_code == 404
+
+
+def test_the_staff_muster_roll_prints_for_a_month(auth_client, db):
+    me = make_user(db, "worker")  # not the user other tests mark today
+    day = svc.today().isoformat()
+    first = auth_client.post(
+        "/attendance/",
+        json={
+            "user_id": str(me.id),
+            "date": day,
+            "status": "present",
+            "daily_wage": 100,
+        },
+    )
+    assert first.status_code == 200, first.text
+    sheet = auth_client.get("/attendance/register.pdf")
+    assert sheet.status_code == 200 and sheet.content.startswith(b"%PDF")
+    empty = auth_client.get("/attendance/register.pdf", params={"month": "2020-02"})
+    assert empty.status_code == 200 and empty.content.startswith(b"%PDF")
+    assert auth_client.get("/attendance/register.pdf", params={"month": "2020-13"}).status_code == 422  # fmt: skip

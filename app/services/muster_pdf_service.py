@@ -75,6 +75,93 @@ def _muster(workers, by_day, first: int, last: int) -> Table:
     return _grid(header, rows, widths)
 
 
+STAFF_MARK = {
+    "present": "P",
+    "half-day": "½",
+    "half_day": "½",
+    "leave": "L",
+    "absent": "A",
+}
+
+
+def render_staff(db, rows, year: int, month: int, printed_by: str, printed_on) -> bytes:
+    """The month's muster roll of salaried staff, from their attendance. `rows` are the
+    Attendance rows of the month already narrowed to what the reader may see."""
+    from app.models.user import User
+
+    last = calendar.monthrange(year, month)[1]
+    by_day = defaultdict(dict)
+    count = defaultdict(lambda: defaultdict(Decimal))
+    for r in rows:
+        key = r.status.lower()
+        by_day[r.user_id][r.date.day] = STAFF_MARK.get(key, "?")
+        count[r.user_id][STAFF_MARK.get(key, "?")] += 1
+    people = (
+        db.query(User)
+        .filter(User.id.in_(list(by_day)))
+        .order_by(User.full_name, User.username)
+        .all()
+        if by_day
+        else []
+    )
+    scale = W / mm
+
+    def half(first, final):
+        n = final - first + 1
+        widths = [8 * mm, (scale - 8 - 5.4 * n) * mm] + [5.4 * mm] * n
+        header = ["No.", "Name"] + [str(d) for d in range(first, final + 1)]
+        body = [
+            [str(i), P(safe(u.full_name or u.username))]
+            + [by_day[u.id].get(d, "") for d in range(first, final + 1)]
+            for i, u in enumerate(people, 1)
+        ]
+        return _grid(header, body, widths)
+
+    title = f"Staff muster roll - {calendar.month_name[month]} {year}"
+    story = [
+        P("STAFF MUSTER ROLL", "title"),
+        Spacer(1, 6),
+        report_pdf.facts(
+            [
+                ("Month", f"{calendar.month_name[month]} {year}"),
+                ("People", str(len(people))),
+            ]
+        ),
+    ]
+    if not people:
+        story += report_pdf.heading(
+            "Muster roll", P("No attendance was recorded in this month.", "small")
+        )
+    else:
+        story += report_pdf.heading("Muster roll, 1 to 15", half(1, 15))
+        story += report_pdf.heading(f"Muster roll, 16 to {last}", half(16, last))
+        story.append(P("P = present, ½ = half day, L = leave, A = absent.", "small"))
+        head = ["No.", "Name", "Present", "Half days", "Leave", "Absent", "Signature"]
+        widths = [8, scale - 8 - 16 - 16 - 14 - 14 - 34, 16, 16, 14, 14, 34]
+        summary = [
+            [
+                str(i),
+                P(safe(u.full_name or u.username)),
+                _days(count[u.id]["P"]),
+                _days(count[u.id]["½"]),
+                _days(count[u.id]["L"]),
+                _days(count[u.id]["A"]),
+                "",
+            ]
+            for i, u in enumerate(people, 1)
+        ]
+        story += report_pdf.heading(
+            "Month totals", _grid(head, summary, [w * mm for w in widths])
+        )
+    story += [
+        Spacer(1, 16),
+        report_pdf.KeepTogether(
+            report_pdf.signatures(("Checked by",), printed_by, None, printed_on)
+        ),
+    ]
+    return report_pdf.build(story, title, "Staff muster", get_profile(db))
+
+
 def render(db, place, year: int, month: int, printed_by: str, printed_on) -> bytes:
     first, last = date_range(year, month)
     start, end = f"{year}-{month:02d}-01", f"{year}-{month:02d}-{last:02d}"
