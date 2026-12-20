@@ -104,6 +104,7 @@ class SyncPushResponse(BaseModel):
     Response schema summarizing the results of a batch sync push.
     """
 
+    sync_protocol_version: int = 1
     success: List[SyncOperationResult]
     failed: List[SyncOperationResult]
 
@@ -113,6 +114,7 @@ class SyncPullResponse(BaseModel):
     Response schema providing new/updated data for client synchronization.
     """
 
+    sync_protocol_version: int = 1
     items: List[Dict[str, Any]]
     sales: List[Dict[str, Any]]
     attendance: List[Dict[str, Any]]

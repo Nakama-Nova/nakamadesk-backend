@@ -299,3 +299,21 @@ def get_gstr3b_report(
             headers={"Content-Disposition": 'attachment; filename="gstr3b.csv"'},
         )
     return analytics_service.get_gstr3b(uow, start_date, end_date)
+
+
+@router.get("/ageing")
+def get_ageing_report(
+    current_user: User = Depends(require("reports:report:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Customer and supplier ageing buckets (0-30, 31-60, 61-90, 90+ days)."""
+    return analytics_service.get_ageing(uow)
+
+
+@router.get("/care-reminders")
+def get_care_reminders_report(
+    current_user: User = Depends(require("reports:report:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Delivered orders hitting the 6-month or 1-year wood-care follow-up window."""
+    return analytics_service.get_care_reminders(uow)
