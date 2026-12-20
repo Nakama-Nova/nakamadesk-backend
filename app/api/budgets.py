@@ -65,3 +65,14 @@ def delete_budget(
     """Owner only. Removes a budget (the spending records are untouched)."""
     service.delete_budget(db, budget_id)
     return Response(status_code=204)
+
+
+@router.post("/{budget_id}/approve-overrun", response_model=BudgetStatus)
+def approve_budget_overrun(
+    budget_id: UUID,
+    extra_amount: float = Query(..., gt=0),
+    current_user: User = Depends(require("budgets:budget:write")),
+    db: Session = Depends(get_db),
+):
+    """Owner approves increasing a budget by `extra_amount` to cover an overrun."""
+    return service.approve_overrun(db, budget_id, extra_amount, current_user.id)

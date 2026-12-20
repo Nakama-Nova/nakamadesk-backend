@@ -15,12 +15,13 @@ from fastapi import (
     File,
     Form,
     Header,
+    HTTPException,
     Query,
     Request,
     Response,
     UploadFile,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.core.ratelimit import public_rate_limit
@@ -412,3 +413,68 @@ def newsletter_brevo_webhook(body: BrevoWebhookEvent, db: Session = Depends(get_
     """Brevo tells us someone unsubscribed, hard-bounced or marked a campaign as spam."""
     newsletter_service.apply_brevo_event(db, body.event, body.email, body.list_id)
     return {"status": "ok"}
+
+
+@router.get("/downloads", dependencies=[Depends(public_rate_limit("downloads"))])
+def public_downloads():
+    """Latest Windows (.exe) and Android (.apk) releases for the public downloads page."""
+    from app.core.config import settings
+    from app.services import release_service
+
+    def _shape(rel: Optional[dict], target: str) -> Optional[dict]:
+        if not rel:
+            return None
+        return {
+            "version": rel["version"],
+            "notes": rel.get("notes") or "",
+            "file_name": rel["installer_name"],
+            "size": rel["size"],
+            "sha256": rel["sha256"],
+            "download_url": f"/public/downloads/{target}/{rel['version']}",
+        }
+
+    desktop = release_service.latest() if settings.GITHUB_RELEASES_REPO else None
+    mobile = (
+        release_service.latest_mobile()
+        if settings.GITHUB_MOBILE_RELEASES_REPO
+        else None
+    )
+    return {
+        "desktop": _shape(desktop, "desktop"),
+        "mobile": _shape(mobile, "mobile"),
+    }
+
+
+def _is_semver(version: str) -> bool:
+    parts = version.split(".")
+    return (
+        len(version) <= 32
+        and len(parts) == 3
+        and all(p.isascii() and p.isdigit() for p in parts)
+    )
+
+
+@router.get(
+    "/downloads/{target}/{version}",
+    dependencies=[Depends(public_rate_limit("downloads"))],
+)
+def public_download_file(target: str, version: str):
+    """Redirect to a short-lived signed download URL for the newest desktop .exe or mobile .apk."""
+    from app.core.config import settings
+    from app.services import release_service
+
+    if target not in ("desktop", "mobile") or not _is_semver(version):
+        raise HTTPException(status_code=404, detail="Download not found")
+    if target == "desktop":
+        rel = release_service.latest()
+        repo = settings.GITHUB_RELEASES_REPO
+    else:
+        rel = release_service.latest_mobile()
+        repo = settings.GITHUB_MOBILE_RELEASES_REPO
+    if not rel or rel["version"] != version:
+        raise HTTPException(status_code=404, detail="That version is not available")
+    return RedirectResponse(
+        release_service.installer_address(rel["asset_id"], repo),
+        status_code=302,
+        headers={"Cache-Control": "no-store"},
+    )
