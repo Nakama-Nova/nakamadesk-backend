@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import (
@@ -224,3 +225,9 @@ def root():
         dict: A simple status message.
     """
     return {"message": "NakamaDesk Backend Running"}
+
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots_txt():
+    """Keep search engines off the API while allowing public media."""
+    return PlainTextResponse("User-agent: *\nAllow: /media/\nDisallow: /\n")
