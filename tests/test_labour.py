@@ -156,3 +156,21 @@ def test_a_place_manager_works_only_their_own_place(client, db):
     )
     act_as(make_user(db, "worker"))
     assert client.get("/labour/workers").status_code == 403
+
+
+def test_the_month_register_prints_for_a_place(auth_client, db):
+    place = make_location(db, "Yard")
+    ramu = worker(auth_client, place, name="Ramu <A> & Co")
+    mark(auth_client, ramu, place, portion="1")
+    mark(auth_client, ramu, place, day=svc.today() - timedelta(days=1), portion="0.5")
+    sheet = auth_client.get("/labour/register.pdf", params={"place_id": str(place.id)})
+    assert sheet.status_code == 200 and sheet.content.startswith(b"%PDF")
+    empty = auth_client.get(
+        "/labour/register.pdf",
+        params={"place_id": str(place.id), "month": "2020-02"},
+    )
+    assert empty.status_code == 200 and empty.content.startswith(b"%PDF")
+    bad = {"place_id": str(place.id), "month": "2020-13"}
+    assert auth_client.get("/labour/register.pdf", params=bad).status_code == 422
+    nowhere = {"place_id": "00000000-0000-0000-0000-000000000000"}
+    assert auth_client.get("/labour/register.pdf", params=nowhere).status_code == 404
