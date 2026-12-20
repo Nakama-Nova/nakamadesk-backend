@@ -128,6 +128,8 @@ ACTIONS = {
     "letters:exit_checklist:issue": "Issue and see exit checklists",
     "letters:final_settlement:issue": "Issue and see full and final settlement statements",
     "people:user:id_card": "Make a staff ID card",
+    "safety:incident:read": "See the accident register",
+    "safety:incident:write": "Record and update accidents and near misses",
     "letters:profile:write": "Edit the business profile on letters",
     "sales:online_payments:manage": "Set up and switch on online payments",
     "system:sms:manage": "Set up text messages (owner)",

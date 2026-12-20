@@ -55,6 +55,7 @@ from app.models.iam import (  # noqa: F401
     IamRolePolicy,
     IamUserRole,
 )
+from app.models.incident import SiteIncident  # noqa: F401
 from app.models.inventory_movement import InventoryMovement  # noqa: F401
 from app.models.invoice_counter import (  # noqa: F401
     CreditNoteCounter,

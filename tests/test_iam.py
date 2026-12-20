@@ -249,6 +249,8 @@ HR_TABLE = {
     "letters:exit_checklist:issue": {"owner"},
     "letters:final_settlement:issue": {"owner"},
     "people:user:id_card": OM,
+    "safety:incident:read": OM,
+    "safety:incident:write": OM,
 }
 
 
