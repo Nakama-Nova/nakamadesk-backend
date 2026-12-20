@@ -318,3 +318,33 @@ def test_the_list_filters_by_kind_and_search(client, people):
     none = client.get("/letters", headers=h, params={"kind": "purchase_receipt", "search": name}).json()  # fmt: skip
     assert none == []
     assert Decimal(only[0]["amount"]) == Decimal("57501.00")
+
+
+def test_a_purchase_order_is_numbered_printed_and_edited(auth_client):
+    body = {
+        "party_name": "Mysore Timber & Sons",
+        "party_gstin": "29ABCDE1234F1Z5",
+        "lines": [
+            {
+                "description": "Teak <planks> 2in",
+                "quantity": "12.5",
+                "unit": "cft",
+                "rate": "4200",
+            },
+            {"description": "Polish", "quantity": "3", "unit": "ltr", "rate": "350.50"},
+        ],
+        "deliver_by": "2026-12-30",
+        "payment_terms": "50% advance",
+    }
+    made = auth_client.post("/letters/purchase-order", json=body)
+    assert made.status_code == 201, made.text
+    letter = made.json()
+    assert letter["number"].startswith("PO-") and letter["kind"] == "purchase_order"
+    assert Decimal(str(letter["amount"])) == Decimal("53551.50")
+    pdf = auth_client.get(f"/letters/{letter['id']}/pdf")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    body["lines"] = body["lines"][:1]
+    edited = auth_client.put(f"/letters/{letter['id']}", json=body)
+    assert edited.status_code == 200, edited.text
+    assert Decimal(str(edited.json()["amount"])) == Decimal("52500.00")
+    assert auth_client.post("/letters/purchase-order", json={**body, "party_name": " "}).status_code == 422  # fmt: skip

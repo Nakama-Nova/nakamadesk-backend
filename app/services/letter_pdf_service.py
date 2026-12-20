@@ -42,6 +42,7 @@ TITLES = {
     "quotation": "QUOTATION",
     "order_confirmation": "ORDER CONFIRMATION AND ADVANCE RECEIPT",
     "purchase_receipt": "PURCHASE RECEIPT",
+    "purchase_order": "PURCHASE ORDER",
     "completion_certificate": "CERTIFICATE OF COMPLETION",
     "offer_letter": "OFFER OF EMPLOYMENT",
     "payslip": "PAYSLIP",
@@ -295,6 +296,41 @@ def _quotation(letter, p) -> list:
         P(amount_in_words(p["total"]), "words"),
         *_notes(p),
     ]
+
+
+def _purchase_order(letter, p) -> list:
+    rows = [
+        [str(i), safe(x["description"]), safe(x["quantity"]), safe(x["unit"]), money(x["rate"]), money(x["amount"])]
+        for i, x in enumerate(p["lines"], 1)
+    ]  # fmt: skip
+    facts = [("Order no.", safe(letter.number)), ("Date", day(letter.issued_on))]
+    if p.get("deliver_by"):
+        facts.append(("Deliver by", day(p["deliver_by"])))
+    if p.get("deliver_to"):
+        facts.append(("Deliver to", safe(p["deliver_to"])))
+    if p.get("payment_terms"):
+        facts.append(("Payment", safe(p["payment_terms"])))
+    party = dict(p["party"])
+    out = [_kv(facts), Spacer(1, 8), *_party({"party": party}, "Supplier")]
+    if party.get("gstin"):
+        out.insert(-2, P(f"GSTIN {safe(party['gstin'])}", "small"))
+    out += [
+        _grid(
+            ["#", "Goods", "Qty", "Unit", "Rate", "Amount"],
+            rows,
+            [10 * mm, 76 * mm, 18 * mm, 16 * mm, 24 * mm, 28 * mm],
+            right_cols=(2, 4, 5),
+        ),
+        Spacer(1, 4),
+        _totals([("Total", money(p["total"]))]),
+        Spacer(1, 4),
+        P(amount_in_words(p["total"]), "words"),
+        P("Prices and GST as agreed. Please confirm you can supply on these terms.", "small"),
+        *_notes(p),
+        Spacer(1, 10),
+        KeepTogether([_signature("Supplier's acceptance", p["letterhead"].get("signatory_name"), p["letterhead"].get("signatory_title"))]),  # fmt: skip
+    ]
+    return out
 
 
 def _order_confirmation(letter, p) -> list:
@@ -788,6 +824,7 @@ BODIES = {
     "quotation": _quotation,
     "order_confirmation": _order_confirmation,
     "purchase_receipt": _purchase_receipt,
+    "purchase_order": _purchase_order,
     "completion_certificate": _completion_certificate,
 }
 

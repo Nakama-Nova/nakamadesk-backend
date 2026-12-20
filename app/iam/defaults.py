@@ -113,6 +113,7 @@ DOCS_DESK = ("letters:quotation:issue", "letters:order_confirmation:issue")
 DOCS_BOSS = DOCS_DESK + (
     "letters:terms:write",
     "letters:purchase_receipt:issue",
+    "letters:purchase_order:issue",
     "budgets:budget:read",
     "reports:report:read",
     "reports:dashboard:read",
