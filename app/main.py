@@ -65,6 +65,7 @@ from app.api import (
     reports,
     restorations,
     returns,
+    safety,
     sales,
     scans,
     shifts,
@@ -200,6 +201,7 @@ app.include_router(restorations.router)
 app.include_router(designs.router)
 app.include_router(letters.router)
 app.include_router(challans.router)
+app.include_router(safety.router)
 app.include_router(comments.router)
 app.include_router(site.router)
 app.include_router(journal.router)
