@@ -56,6 +56,7 @@ def month_rows(db: Session, year: int, month: int) -> List[Dict]:
             month,
             rates,
             svc.slabs_on(db, st.pt_state, first),
+            svc.esi_carried(db, person.id, year, month),
         )
         d = details.get(person.id)
         out.append(

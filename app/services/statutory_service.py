@@ -71,8 +71,12 @@ def compute(
     month: int,
     rates: Dict[str, Decimal],
     pt_slabs: List[dict],
+    esi_carry: bool = False,
 ) -> dict:
     """The month's pay for one person.
+
+    esi_carry: pay passed the ESI limit part-way through the six-month contribution period
+    (Apr-Sep, Oct-Mar); the person stays in ESI to its end (see esi_carried).
 
     structure: basic, da, hra, other_allowance (full-month amounts) and the switches
     pf_applicable, pf_on_full_wage, esi_applicable. paid_days over basis_days prorates every
@@ -124,7 +128,7 @@ def compute(
     }
     if (
         structure.get("esi_applicable", True)
-        and full_gross <= rates["esi.wage_ceiling"]
+        and (full_gross <= rates["esi.wage_ceiling"] or esi_carry)
         and gross > 0
     ):
         esi = {
@@ -361,6 +365,35 @@ def structure_on(db: Session, user_id, day: date) -> Optional[SalaryStructure]:
         )
         .first()
     )
+
+
+def esi_carried(db: Session, user_id, year: int, month: int) -> bool:
+    """True when this person was inside the ESI limit at the start of the contribution
+    period (Apr-Sep or Oct-Mar) that holds this month. ESI keeps such a person covered
+    to the period's end even after pay rises above the limit. The first month of a
+    period never carries: it is judged on its own pay."""
+    start = date(year, 4 if 4 <= month <= 9 else 10, 1)
+    if year == start.year and month == start.month:
+        return False
+    if month < 4:  # Jan-Mar belong to the period that began last October
+        start = date(year - 1, 10, 1)
+    first_st = structure_on(db, user_id, start) or (
+        db.query(SalaryStructure)
+        .filter(
+            SalaryStructure.user_id == user_id,
+            SalaryStructure.effective_from > start,
+            SalaryStructure.effective_from <= date(year, month, 1),
+        )
+        .order_by(SalaryStructure.effective_from)
+        .first()
+    )
+    if not first_st or not first_st.esi_applicable:
+        return False
+    gross = sum(
+        (_d(getattr(first_st, k)) for k in ("basic", "da", "hra", "other_allowance")),
+        Decimal(0),
+    )
+    return gross <= rates_on(db, start)["esi.wage_ceiling"]
 
 
 def days_paid(db: Session, user_id, year: int, month: int) -> Decimal:

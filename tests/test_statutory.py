@@ -307,3 +307,45 @@ def test_only_the_paymasters_see_salary_figures(client, db, rates_seeded):
     assert (
         client.put(f"/statutory/structure/{person.id}", json=body()).status_code == 200
     )
+
+
+def test_esi_carry_keeps_a_person_covered_when_the_limit_is_passed_mid_period():
+    r = svc.compute(HIGH, 30, 30, 11, RATES, KARNATAKA, esi_carry=True)
+    assert r["esi"]["applies"] and r["esi"]["employee"] == 300  # 0.75% of 40,000
+    assert svc.compute(HIGH, 30, 30, 11, RATES, KARNATAKA)["esi"]["applies"] is False
+    off = {**HIGH, "esi_applicable": False}  # the switch still wins
+    assert not svc.compute(off, 30, 30, 11, RATES, KARNATAKA, esi_carry=True)["esi"][
+        "applies"
+    ]
+
+
+def test_esi_carry_follows_the_contribution_period(client, db, rates_seeded):
+    act_as(make_user(db, "manager"))
+    person = make_user(db, "worker")
+    low = body(effective_from="2026-10-01")
+    assert client.put(f"/statutory/structure/{person.id}", json=low).status_code == 200
+    raised = {**low, "effective_from": "2026-12-01", "basic": 30000}
+    assert (
+        client.put(f"/statutory/structure/{person.id}", json=raised).status_code == 200
+    )
+    # December is in the Oct-Mar period that began inside the limit: still covered
+    assert svc.esi_carried(db, person.id, 2026, 12) is True
+    assert svc.esi_carried(db, person.id, 2027, 2) is True
+    # October is the first month of its period, April starts a new one judged on its own pay
+    assert svc.esi_carried(db, person.id, 2026, 10) is False
+    assert svc.esi_carried(db, person.id, 2027, 4) is False
+    out = client.get(
+        "/statutory/preview",
+        params={"user_id": str(person.id), "month": "2026-12", "paid_days": "31"},
+    ).json()
+    assert out["esi"]["applies"] is True
+    # Someone already over the limit when the period began is not carried
+    rich = make_user(db, "worker")
+    assert (
+        client.put(
+            f"/statutory/structure/{rich.id}",
+            json={**raised, "effective_from": "2026-10-01"},
+        ).status_code
+        == 200
+    )
+    assert svc.esi_carried(db, rich.id, 2026, 12) is False
