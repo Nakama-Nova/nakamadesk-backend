@@ -196,7 +196,10 @@ def _send(
         return
     use_templates = bool(alerts_cfg.get("whatsapp_use_templates", False))
     tpl = _template_for(kind) if use_templates else None
-    params = [order.order_number]
-    if payment is not None:
-        params.append(rupees(payment.amount))
-    _post_whatsapp(to_digits, body, template_name=tpl, template_params=params)
+    if tpl:
+        params = [order.order_number]
+        if payment is not None:
+            params.append(rupees(payment.amount))
+        _post_whatsapp(to_digits, body, template_name=tpl, template_params=params)
+    else:
+        _post_whatsapp(to_digits, body)

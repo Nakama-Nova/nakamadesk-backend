@@ -72,7 +72,7 @@ def test_shop_settings_alerts_includes_whatsapp():
 
 
 def test_new_routes_registered():
-    paths = {r.path for r in app.routes}
+    paths = {getattr(r, "path", None) for r in app.routes}
     assert "/estimates/{estimate_id}/convert" in paths
     assert "/production/jobs/{job_id}/machine-logs" in paths
     assert "/orders/{order_id}/care-certificate" in paths
