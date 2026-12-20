@@ -114,6 +114,7 @@ ACTIONS = {
     "letters:quotation:issue": "Issue and see quotations",
     "letters:order_confirmation:issue": "Issue and see order confirmations",
     "letters:purchase_receipt:issue": "Issue and see purchase receipts",
+    "letters:purchase_order:issue": "Issue and see purchase orders to suppliers",
     "letters:completion_certificate:issue": "Issue and see completion certificates",
     "letters:offer_letter:issue": "Issue and see offer letters",
     "letters:payslip:issue": "Issue and see payslips",

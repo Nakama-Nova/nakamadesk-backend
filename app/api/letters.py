@@ -29,7 +29,7 @@ from app.services import audit, letter_pdf_service, letter_service
 
 router = APIRouter(prefix="/letters", tags=["Letters"])
 
-Kind = Literal["quotation", "order_confirmation", "purchase_receipt", "completion_certificate", "offer_letter", "payslip", "experience_letter", "appointment_letter", "salary_certificate", "salary_revision", "warning_letter", "registration_details", "resignation_acceptance", "exit_checklist", "final_settlement"]  # fmt: skip
+Kind = Literal["quotation", "order_confirmation", "purchase_receipt", "completion_certificate", "offer_letter", "payslip", "experience_letter", "appointment_letter", "salary_certificate", "salary_revision", "warning_letter", "registration_details", "resignation_acceptance", "exit_checklist", "final_settlement", "purchase_order"]  # fmt: skip
 assert set(Kind.__args__) == set(KINDS)
 
 
@@ -65,6 +65,27 @@ class QuotationIn(BaseModel):
     issued_on: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
     terms: Optional[List[str]] = Field(default=None, max_length=10)
+
+
+class PurchaseOrderLine(BaseModel):
+    description: str = Field(min_length=1, max_length=300)
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+    unit: str = Field(default="nos", min_length=1, max_length=20)
+    rate: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+
+
+class PurchaseOrderIn(BaseModel):
+    supplier_id: Optional[UUID] = None
+    party_name: Optional[str] = Field(default=None, max_length=120)
+    party_phone: Optional[str] = Field(default=None, max_length=40)
+    party_address: Optional[str] = Field(default=None, max_length=300)
+    party_gstin: Optional[str] = Field(default=None, max_length=20)
+    lines: List[PurchaseOrderLine] = Field(min_length=1, max_length=50)
+    deliver_by: Optional[date] = None
+    deliver_to: Optional[str] = Field(default=None, max_length=300)
+    payment_terms: Optional[str] = Field(default=None, max_length=200)
+    issued_on: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
 
 
 class OrderConfirmationIn(BaseModel):
@@ -386,6 +407,15 @@ def issue_registration_details(
     )
 
 
+@router.post("/purchase-order", response_model=LetterOut, status_code=201)
+def issue_purchase_order(
+    req: PurchaseOrderIn,
+    user: User = Depends(require("letters:purchase_order:issue")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    return _issue(uow, user, "purchase_order", letter_service.issue_purchase_order, req)  # fmt: skip
+
+
 @router.post("/resignation-acceptance", response_model=LetterOut, status_code=201)
 def issue_resignation_acceptance(
     req: ResignationAcceptanceIn,
@@ -491,6 +521,7 @@ def void_letter(
 # ------------------------------------------------------------ editing, deleting
 INPUTS = {
     "quotation": QuotationIn,
+    "purchase_order": PurchaseOrderIn,
     "order_confirmation": OrderConfirmationIn,
     "purchase_receipt": PurchaseReceiptIn,
     "completion_certificate": CompletionIn,

@@ -320,6 +320,55 @@ def issue_purchase_receipt(db, user, data, existing=None) -> Letter:
     )
 
 
+def issue_purchase_order(db, user, data, existing=None) -> Letter:
+    """An order to a supplier for goods not yet received. It moves no stock or money; the
+    purchase is recorded when the goods arrive."""
+    supplier = db.get(Supplier, data.supplier_id) if data.supplier_id else None
+    if data.supplier_id and not supplier:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+    party = {
+        "name": (data.party_name or "").strip()
+        or (supplier.name if supplier else None),
+        "phone": data.party_phone or (supplier.phone if supplier else None),
+        "address": data.party_address or (supplier.address if supplier else None),
+        "gstin": data.party_gstin or (supplier.gstin if supplier else None),
+    }
+    if not party["name"]:
+        raise HTTPException(status_code=422, detail="Say which supplier it is for")
+    lines, total = [], Decimal("0")
+    for x in data.lines:
+        amount = x.quantity * x.rate
+        total += amount
+        lines.append(
+            {
+                "description": x.description.strip(),
+                "quantity": f"{x.quantity.normalize():f}",
+                "unit": x.unit.strip(),
+                "rate": money(x.rate),
+                "amount": money(amount),
+            }
+        )
+    return _issue(
+        db,
+        user,
+        "purchase_order",
+        existing=existing,
+        issued_on=data.issued_on or india_today(),
+        subject=f"Purchase order for {lines[0]['description']}",
+        party=party,
+        amount=total,
+        payload={
+            "lines": lines,
+            "total": money(total),
+            "deliver_by": data.deliver_by.isoformat() if data.deliver_by else None,
+            "deliver_to": data.deliver_to,
+            "payment_terms": data.payment_terms,
+            "notes": data.notes,
+        },
+        supplier_id=supplier.id if supplier else None,
+    )
+
+
 def issue_completion_certificate(db, user, data, existing=None) -> Letter:
     project = db.get(RestorationProject, data.restoration_id)
     if not project:
@@ -871,6 +920,7 @@ ISSUERS = {
     "quotation": issue_quotation,
     "order_confirmation": issue_order_confirmation,
     "purchase_receipt": issue_purchase_receipt,
+    "purchase_order": issue_purchase_order,
     "completion_certificate": issue_completion_certificate,
 }
 

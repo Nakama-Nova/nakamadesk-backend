@@ -176,6 +176,7 @@ LEGACY_DOCS = {
     "letters:quotation:issue": OMS,
     "letters:order_confirmation:issue": OMS,
     "letters:purchase_receipt:issue": OM,
+    "letters:purchase_order:issue": OM,
     "letters:completion_certificate:issue": {"owner"},
     "letters:profile:write": {"owner"},
     "sales:online_payments:manage": {"owner"},
