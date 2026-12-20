@@ -36,6 +36,7 @@ from app.services import (
     order_email_service,
     reservation_service,
     stock_location_service,
+    whatsapp_service,
 )
 from app.services.order_invoice_service import payment_status as invoice_status
 from app.services.profit_service import india_today
@@ -315,6 +316,9 @@ def update_order_status(
     logger.info("Order %s transitioned to '%s'", order.order_number, order.status)
     if update_data.status == "confirmed":  # only draft -> confirmed can get here
         order_email_service.notify(background, order, "order_confirmed")
+        whatsapp_service.notify(background, order, "order_confirmed")
+    elif update_data.status == "ready":
+        whatsapp_service.notify(background, order, "order_ready")
     return get_order(uow, order.id)
 
 
@@ -383,6 +387,7 @@ def add_payment(
         uow.commit()
     logger.info("Payment of %s recorded on order %s", amount, order.order_number)
     order_email_service.notify(background, order, "payment_received", payment_id)
+    whatsapp_service.notify(background, order, "payment_received", payment_id)
     return get_order(uow, order_id)
 
 

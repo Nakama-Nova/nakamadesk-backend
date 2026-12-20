@@ -257,3 +257,45 @@ def export_sales_excel(
         headers=headers,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
+
+@router.get("/gstr1")
+def get_gstr1_report(
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    format: str = Query("json", pattern="^(json|csv)$"),
+    current_user: User = Depends(require("reports:report:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Export GSTR-1 outward supplies (B2B, B2C, HSN summary) as JSON or CSV."""
+    if format == "csv":
+        from fastapi.responses import Response
+
+        csv_text = analytics_service.gstr1_csv(uow, start_date, end_date)
+        return Response(
+            content=csv_text,
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="gstr1.csv"'},
+        )
+    return analytics_service.get_gstr1(uow, start_date, end_date)
+
+
+@router.get("/gstr3b")
+def get_gstr3b_report(
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    format: str = Query("json", pattern="^(json|csv)$"),
+    current_user: User = Depends(require("reports:report:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Export GSTR-3B Table 3.1 summary as JSON or CSV."""
+    if format == "csv":
+        from fastapi.responses import Response
+
+        csv_text = analytics_service.gstr3b_csv(uow, start_date, end_date)
+        return Response(
+            content=csv_text,
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="gstr3b.csv"'},
+        )
+    return analytics_service.get_gstr3b(uow, start_date, end_date)
