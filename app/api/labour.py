@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import List, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from app.iam.service import Access, require_place
 from app.models.labour import CasualDay, CasualPayment, CasualWorker
 from app.models.plant_unit import PlantUnit
 from app.services import labour_service as svc
+from app.services import muster_pdf_service
 
 router = APIRouter(prefix="/labour", tags=["Casual labour"])
 
@@ -227,6 +228,32 @@ def mark_day(
     _place(db, body.place_id)
     worker = svc.get_worker(db, body.worker_id, lock=True)
     return svc.mark(db, worker, body, acc.user.id)
+
+
+@router.get("/register.pdf")
+def register(
+    place_id: UUID,
+    month: Optional[str] = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    acc: Access = Depends(require_place(READ)),
+    db: Session = Depends(get_db),
+):
+    """The muster roll and wage register of one place for a month (YYYY-MM, default this month)."""
+    acc.check(place_id)
+    place = db.get(PlantUnit, place_id)
+    if not place:
+        raise HTTPException(status_code=404, detail="Place not found")
+    now = svc.today()
+    year, mon = (int(month[:4]), int(month[5:])) if month else (now.year, now.month)
+    pdf = muster_pdf_service.render(
+        db, place, year, mon, acc.user.full_name or acc.user.username, now
+    )
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="muster-{year}-{mon:02d}.pdf"'
+        },
+    )
 
 
 @router.get("/dues", response_model=List[DueOut])
