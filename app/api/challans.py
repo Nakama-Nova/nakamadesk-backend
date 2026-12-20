@@ -134,6 +134,49 @@ def challan_pdf(
         )
 
 
+class ReturnIn(BaseModel):
+    line: int = Field(ge=0, description="Position of the line on the challan, from 0")
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+    returned_on: Optional[date] = None
+    note: Optional[str] = Field(default=None, max_length=200)
+
+
+@router.post("/{challan_id}/returns", response_model=ChallanOut)
+def record_return(
+    challan_id: UUID,
+    data: ReturnIn,
+    user: User = Depends(require("sales:sale:create")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Goods that came back (work sent to a carver, goods on approval). Each return is kept
+    on its line with its date; the total can never pass what went out."""
+    with uow:
+        challan = _find(uow, challan_id, lock=True)
+        if challan.cancelled_at:
+            raise HTTPException(status_code=409, detail="This challan is cancelled")
+        lines = [dict(x) for x in challan.lines]
+        if data.line >= len(lines):
+            raise HTTPException(status_code=404, detail="No such line on this challan")
+        line = lines[data.line]
+        back = Decimal(str(line.get("returned") or 0)) + data.quantity
+        if back > Decimal(str(line["quantity"])):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Only {line['quantity']} {line['unit']} went out on this line",
+            )
+        line["returned"] = str(back)
+        line["returns"] = list(line.get("returns") or []) + [
+            {
+                "on": (data.returned_on or india_today()).isoformat(),
+                "quantity": str(data.quantity),
+                "note": (data.note or "").strip() or None,
+            }
+        ]
+        challan.lines = lines  # a new list, so the change is saved
+        uow.commit()
+        return ChallanOut.model_validate(challan)
+
+
 @router.post("/{challan_id}/cancel", response_model=ChallanOut)
 def cancel(
     challan_id: UUID,
