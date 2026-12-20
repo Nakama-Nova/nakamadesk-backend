@@ -78,7 +78,7 @@ def test_new_routes_registered():
         "/production/jobs/{job_id}/machine-logs",
         "/orders/{order_id}/care-certificate",
         "/reports/partners",
-        "/stock-locations/transfers/{transfer_id}/receive",
+        "/stock/transfers/{transfer_id}/receive",
         "/account/link-guest-orders",
     ):
         assert any(p.endswith(suffix) for p in paths), f"Missing route {suffix}"
