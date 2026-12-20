@@ -64,5 +64,5 @@ def test_pictures_are_kept_for_staff_and_nobody_else(client, db):
     act_as(make_user(db, "owner"))
     seen = client.get(f"/orders/{order.id}/photos/1")
     assert seen.status_code == 200 and seen.content[:2] == b"\xff\xd8"  # a JPEG
-    assert client.get(f"/orders/{order.id}/photos/4").status_code == 404
+    assert client.get(f"/orders/{order.id}/photos/6").status_code == 404
     assert client.get(f"/media/private/enquiries/{order.id}/1.jpg").status_code == 404
