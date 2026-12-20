@@ -80,16 +80,51 @@ def _message_text(
     return None
 
 
-def _post_whatsapp(to_digits: str, body: str) -> None:
+def _template_for(kind: str) -> Optional[str]:
+    if kind == "order_confirmed":
+        return settings.WHATSAPP_TEMPLATE_ORDER_CONFIRMED or None
+    if kind == "payment_received":
+        return settings.WHATSAPP_TEMPLATE_PAYMENT or None
+    if kind == "order_ready":
+        return settings.WHATSAPP_TEMPLATE_READY or None
+    return None
+
+
+def _post_whatsapp(
+    to_digits: str,
+    body: str,
+    template_name: Optional[str] = None,
+    template_params: Optional[list] = None,
+) -> None:
     url = (
         f"{settings.WHATSAPP_API_URL.rstrip('/')}/{settings.WHATSAPP_PHONE_ID}/messages"
     )
-    payload = {
-        "messaging_product": "whatsapp",
-        "to": to_digits,
-        "type": "text",
-        "text": {"preview_url": False, "body": body},
-    }
+    if template_name:
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": to_digits,
+            "type": "template",
+            "template": {
+                "name": template_name,
+                "language": {"code": settings.WHATSAPP_TEMPLATE_LANG or "en"},
+                "components": [
+                    {
+                        "type": "body",
+                        "parameters": [
+                            {"type": "text", "text": str(p)}
+                            for p in (template_params or [])
+                        ],
+                    }
+                ],
+            },
+        }
+    else:
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": to_digits,
+            "type": "text",
+            "text": {"preview_url": False, "body": body},
+        }
     headers = {
         "Authorization": f"Bearer {settings.WHATSAPP_TOKEN}",
         "Content-Type": "application/json",
@@ -143,6 +178,11 @@ def _send(
     kind: str,
     payment_id: Optional[uuid.UUID] = None,
 ) -> None:
+    from app.services import shop_settings
+
+    alerts_cfg = shop_settings.values(db, "alerts")
+    if not alerts_cfg.get("whatsapp_notifications_enabled", True):
+        return
     order = db.get(Order, order_id)
     if not order or not order.customer_id:
         return
@@ -154,4 +194,12 @@ def _send(
     body = _message_text(order, kind, payment)
     if not body:
         return
-    _post_whatsapp(to_digits, body)
+    use_templates = bool(alerts_cfg.get("whatsapp_use_templates", False))
+    tpl = _template_for(kind) if use_templates else None
+    if tpl:
+        params = [order.order_number]
+        if payment is not None:
+            params.append(rupees(payment.amount))
+        _post_whatsapp(to_digits, body, template_name=tpl, template_params=params)
+    else:
+        _post_whatsapp(to_digits, body)

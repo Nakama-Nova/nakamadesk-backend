@@ -339,3 +339,39 @@ def accept_estimate(
             e.order_id = order.id
         e.status = "accepted"
         return _saved(uow, e)
+
+
+class ConvertIn(BaseModel):
+    expected_delivery: Optional[date] = None
+
+
+@router.post("/{estimate_id}/convert", response_model=EstimateOut, status_code=201)
+def convert_estimate_to_order(
+    estimate_id: UUID,
+    body: Optional[ConvertIn] = None,
+    user: User = Depends(require(WRITE)),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """1-click conversion of an open furniture/carving estimate into a draft order."""
+    with uow:
+        db = uow.session
+        e = estimate_service.lock(db, estimate_id)
+        estimate_service.require_open(e)
+        if e.kind == "demolition":
+            raise HTTPException(
+                status_code=400,
+                detail="Demolition estimates must be accepted via /accept with a place_id",
+            )
+        if e.kind == "timber":
+            raise HTTPException(
+                status_code=400,
+                detail="Timber estimates are billed directly at the counter",
+            )
+        if not iam.allowed(db, user, "sales:order:create"):
+            raise HTTPException(403, "Missing permission: sales:order:create")
+        order = estimate_service.make_order(
+            uow, e, user.id, body.expected_delivery if body else None
+        )
+        e.order_id = order.id
+        e.status = "accepted"
+        return _saved(uow, e)

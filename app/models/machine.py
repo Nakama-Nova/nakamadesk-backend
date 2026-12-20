@@ -112,3 +112,37 @@ class MachineDowntime(Base):
     ended_at = Column(DateTime, nullable=True)
     reason = Column(String, nullable=True)
     created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+
+
+class ProductionMachineLog(Base):
+    """Machine / CNC router hours and tool/bit wear logged against a production job."""
+
+    __tablename__ = "production_machine_logs"
+    __table_args__ = (
+        CheckConstraint("hours > 0", name="ck_prod_machine_hours"),
+        CheckConstraint("bit_wear_cost >= 0", name="ck_prod_machine_bit_cost"),
+    )
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    job_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("production_jobs.id"),
+        nullable=False,
+        index=True,
+    )
+    machine_id = Column(
+        UUID(as_uuid=True), ForeignKey("machines.id"), nullable=False, index=True
+    )
+    hours = Column(Numeric(8, 2), nullable=False)
+    bit_or_tool = Column(String(120), nullable=True)
+    bit_wear_cost = Column(
+        Numeric(10, 2), nullable=False, default=0, server_default="0"
+    )
+    notes = Column(Text, nullable=True)
+    logged_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=_now)

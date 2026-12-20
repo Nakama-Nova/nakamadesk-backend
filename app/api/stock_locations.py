@@ -45,6 +45,7 @@ class TransferIn(BaseModel):
     to_location_id: Optional[UUID] = None
     quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=4)
     notes: Optional[str] = Field(default=None, max_length=300)
+    in_transit: bool = False
 
     @model_validator(mode="after")
     def one_thing_two_places(self):
@@ -251,6 +252,7 @@ def create_transfer(
             quantity=body.quantity,
             user_id=current_user.id,
             notes=body.notes,
+            in_transit=body.in_transit,
         )
         uow.commit()
     key = dict(item_id=body.item_id, raw_material_id=body.raw_material_id)
@@ -274,6 +276,7 @@ class TransferRow(BaseModel):
     to_location_id: Optional[UUID]
     quantity: Decimal
     notes: Optional[str]
+    status: str = "received"
 
 
 @router.get("/transfers", response_model=List[TransferRow])
@@ -323,9 +326,46 @@ def list_transfers(
             item_id=r.item_id,
             raw_material_id=r.raw_material_id,
             from_location_id=r.location_id,
-            to_location_id=in_by_transfer.get(r.transfer_id),
+            to_location_id=in_by_transfer.get(r.transfer_id)
+            or (r.reference_id if r.reference_type == "transfer_transit" else None),
             quantity=-r.quantity,
             notes=r.notes,
+            status="received" if r.transfer_id in in_by_transfer else "in_transit",
         )
         for r in out_rows
     ]
+
+
+class ReceiveTransferIn(BaseModel):
+    to_location_id: Optional[UUID] = None
+    notes: Optional[str] = Field(default=None, max_length=300)
+
+
+@router.post("/transfers/{transfer_id}/receive", response_model=TransferRow)
+def receive_transfer(
+    transfer_id: UUID,
+    body: Optional[ReceiveTransferIn] = None,
+    acc: Access = Depends(require_place("inventory:stock_location:transfer")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Confirm receipt of an in-transit stock transfer at the destination location."""
+    with uow:
+        in_row = stock_location_service.receive_transfer(
+            uow.session,
+            transfer_id=transfer_id,
+            user_id=acc.user.id,
+            to_location_id=body.to_location_id if body else None,
+            notes=body.notes if body else None,
+        )
+        uow.commit()
+        return TransferRow(
+            transfer_id=transfer_id,
+            created_at=in_row.created_at.isoformat(),
+            item_id=in_row.item_id,
+            raw_material_id=in_row.raw_material_id,
+            from_location_id=None,
+            to_location_id=in_row.location_id,
+            quantity=in_row.quantity,
+            notes=in_row.notes,
+            status="received",
+        )

@@ -27,6 +27,7 @@ STAGES = (
     "hand_finishing",
     "polishing",
     "ready",
+    "dispatch_crating",
 )
 
 

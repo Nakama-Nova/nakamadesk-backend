@@ -11,15 +11,18 @@ RBAC design:
   - WORKER: read-only on their assigned jobs (future scope)
 """
 
+from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.db.deps import get_uow
 from app.iam.service import allowed, require
 from app.models.design import Design
+from app.models.machine import Machine, ProductionMachineLog
+from app.models.production_job import ProductionJob
 from app.models.user import User
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.cancel import CancelRequest
@@ -336,3 +339,98 @@ def cancel_production_job(
 ):
     """Cancel a job that is not finished. Material it had taken goes back into stock."""
     return production_service.cancel_job(uow, job_id, body.reason, current_user.id)
+
+
+class MachineLogCreate(BaseModel):
+    machine_id: UUID
+    hours: Decimal = Field(..., gt=0, max_digits=8, decimal_places=2)
+    bit_or_tool: Optional[str] = Field(default=None, max_length=120)
+    bit_wear_cost: Decimal = Field(
+        default=Decimal("0.00"), ge=0, max_digits=10, decimal_places=2
+    )
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class MachineLogOut(BaseModel):
+    id: UUID
+    job_id: UUID
+    machine_id: UUID
+    machine_name: Optional[str] = None
+    hours: Decimal
+    bit_or_tool: Optional[str] = None
+    bit_wear_cost: Decimal
+    notes: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+@router.post(
+    "/jobs/{job_id}/machine-logs",
+    response_model=MachineLogOut,
+    status_code=201,
+)
+def log_job_machine_time(
+    job_id: UUID,
+    body: MachineLogCreate,
+    current_user: User = Depends(require("production:job:run")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Log CNC / router machine hours and bit/tool wear on a production job."""
+    with uow:
+        job = uow.session.get(ProductionJob, job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Production job not found")
+        machine = uow.session.get(Machine, body.machine_id)
+        if not machine:
+            raise HTTPException(status_code=404, detail="Machine not found")
+        row = ProductionMachineLog(
+            job_id=job_id,
+            machine_id=body.machine_id,
+            hours=body.hours,
+            bit_or_tool=body.bit_or_tool,
+            bit_wear_cost=body.bit_wear_cost,
+            notes=body.notes,
+            logged_by=current_user.id,
+        )
+        uow.session.add(row)
+        uow.commit()
+        uow.session.refresh(row)
+        return MachineLogOut(
+            id=row.id,
+            job_id=row.job_id,
+            machine_id=row.machine_id,
+            machine_name=machine.name,
+            hours=row.hours,
+            bit_or_tool=row.bit_or_tool,
+            bit_wear_cost=row.bit_wear_cost,
+            notes=row.notes,
+        )
+
+
+@router.get("/jobs/{job_id}/machine-logs", response_model=List[MachineLogOut])
+def list_job_machine_logs(
+    job_id: UUID,
+    current_user: User = Depends(require("production:job:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """List machine / CNC hours and bit wear logged on a production job."""
+    rows = (
+        uow.session.query(ProductionMachineLog, Machine.name)
+        .join(Machine, Machine.id == ProductionMachineLog.machine_id)
+        .filter(ProductionMachineLog.job_id == job_id)
+        .order_by(ProductionMachineLog.created_at.desc())
+        .all()
+    )
+    return [
+        MachineLogOut(
+            id=log.id,
+            job_id=log.job_id,
+            machine_id=log.machine_id,
+            machine_name=mname,
+            hours=log.hours,
+            bit_or_tool=log.bit_or_tool,
+            bit_wear_cost=log.bit_wear_cost,
+            notes=log.notes,
+        )
+        for log, mname in rows
+    ]

@@ -317,3 +317,53 @@ def get_care_reminders_report(
 ):
     """Delivered orders hitting the 6-month or 1-year wood-care follow-up window."""
     return analytics_service.get_care_reminders(uow)
+
+
+@router.get("/partners")
+def get_partners_report(
+    current_user: User = Depends(require("reports:report:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Aggregate orders and estimated commissions by architect / interior / temple-trust partner."""
+    from decimal import Decimal
+
+    from app.models.order import Order
+
+    orders = (
+        uow.session.query(Order)
+        .filter(Order.partner_name.isnot(None), Order.status != "cancelled")
+        .all()
+    )
+    by_partner = {}
+    for o in orders:
+        name = (o.partner_name or "").strip()
+        if not name:
+            continue
+        base = Decimal(
+            o.final_amount if (o.final_amount or 0) > 0 else o.estimated_amount or 0
+        )
+        pct = Decimal(o.partner_commission_pct or 0)
+        comm = (base * pct / Decimal("100")).quantize(Decimal("0.01"))
+        entry = by_partner.setdefault(
+            name,
+            {
+                "partner_name": name,
+                "orders_count": 0,
+                "total_revenue": Decimal("0.00"),
+                "estimated_commission": Decimal("0.00"),
+            },
+        )
+        entry["orders_count"] += 1
+        entry["total_revenue"] += base
+        entry["estimated_commission"] += comm
+
+    rows = sorted(by_partner.values(), key=lambda r: r["total_revenue"], reverse=True)
+    return [
+        {
+            "partner_name": r["partner_name"],
+            "orders_count": r["orders_count"],
+            "total_revenue": float(r["total_revenue"]),
+            "estimated_commission": float(r["estimated_commission"]),
+        }
+        for r in rows
+    ]
