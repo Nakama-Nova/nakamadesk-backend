@@ -5,7 +5,6 @@ Staff never call these; the storefront does. Costs, stock counts and other
 customers' data are never returned.
 """
 
-import re
 from typing import Dict, List, Optional
 from uuid import UUID
 
@@ -446,6 +445,15 @@ def public_downloads():
     }
 
 
+def _is_semver(version: str) -> bool:
+    parts = version.split(".")
+    return (
+        len(version) <= 32
+        and len(parts) == 3
+        and all(p.isascii() and p.isdigit() for p in parts)
+    )
+
+
 @router.get(
     "/downloads/{target}/{version}",
     dependencies=[Depends(public_rate_limit("downloads"))],
@@ -455,9 +463,7 @@ def public_download_file(target: str, version: str):
     from app.core.config import settings
     from app.services import release_service
 
-    if target not in ("desktop", "mobile") or not re.fullmatch(
-        r"\d+\.\d+\.\d+", version
-    ):
+    if target not in ("desktop", "mobile") or not _is_semver(version):
         raise HTTPException(status_code=404, detail="Download not found")
     if target == "desktop":
         rel = release_service.latest()
