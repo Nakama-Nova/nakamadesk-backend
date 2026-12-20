@@ -286,6 +286,7 @@ def preview(
             mon,
             svc.rates_on(db, first),
             svc.slabs_on(db, st.pt_state, first),
+            svc.esi_carried(db, user_id, year, mon),
         )
     except (ValueError, KeyError) as e:
         raise HTTPException(
