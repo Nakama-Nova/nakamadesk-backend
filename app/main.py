@@ -82,6 +82,7 @@ from app.api import (
     tools,
     uploads,
     wages,
+    whatsapp_bot,
 )
 from app.core import alerts_loop, db_errors, finance_loop, push_loop
 from app.core.activity import ActivityMiddleware
@@ -192,6 +193,7 @@ app.include_router(purchases.router)
 app.include_router(assets.router)
 app.include_router(public.router)
 app.include_router(online_payments.router)
+app.include_router(whatsapp_bot.router)
 app.include_router(sms_settings.router)
 app.include_router(shop_settings.router)
 app.include_router(media.router)
