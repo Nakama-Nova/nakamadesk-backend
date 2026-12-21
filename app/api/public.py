@@ -474,7 +474,7 @@ def public_download_file(target: str, version: str):
     if not rel or rel["version"] != version:
         raise HTTPException(status_code=404, detail="That version is not available")
     return RedirectResponse(
-        release_service.installer_address(rel["asset_id"], repo),
+        release_service.mirror_to_s3_or_github(rel, repo),
         status_code=302,
         headers={"Cache-Control": "no-store"},
     )
