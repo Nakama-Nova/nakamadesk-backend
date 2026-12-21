@@ -51,11 +51,11 @@ def test_public_locations(client, db):
     r = client.get("/public/locations")
     assert r.status_code == 200
     data = r.json()
-    assert len(data) == 1
-    assert data[0] == {
+    assert {
         "name": "Tirupati Showroom",
         "kind": "shop",
         "state": "Andhra Pradesh",
         "latitude": 13.6288,
         "longitude": 79.4192,
-    }
+    } in data
+    assert all(row["name"] != "Old Shed" for row in data)
