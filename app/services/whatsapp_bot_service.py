@@ -13,7 +13,6 @@ from typing import Optional
 from uuid import UUID
 
 import httpx
-from app.core.time import india_today
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 from sqlalchemy import desc, text
@@ -28,6 +27,7 @@ from app.models.order_progress_photo import OrderProgressPhoto
 from app.models.whatsapp_bot import WhatsAppGateway, WhatsAppSession
 from app.services import shop_settings
 from app.services.order_email_service import rupees, tracking_link
+from app.services.profit_service import india_today
 from app.services.whatsapp_service import normalize_phone
 
 logger = logging.getLogger(__name__)
