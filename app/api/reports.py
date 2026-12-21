@@ -367,3 +367,25 @@ def get_partners_report(
         }
         for r in rows
     ]
+
+
+@router.get("/owner-digest/preview")
+def preview_owner_digest(
+    current_user: User = Depends(require("reports:report:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Preview today's 9:00 PM owner summary message."""
+    from app.services.owner_digest_service import build_owner_digest_text
+
+    return {"message": build_owner_digest_text(uow.session)}
+
+
+@router.post("/owner-digest/send")
+def send_owner_digest(
+    current_user: User = Depends(require("reports:report:read")),
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
+    """Send today's owner summary to the shop's configured WhatsApp number."""
+    from app.services.owner_digest_service import send_owner_whatsapp_digest
+
+    return send_owner_whatsapp_digest(uow.session)
