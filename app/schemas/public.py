@@ -258,3 +258,16 @@ class PublicSettings(BaseModel):
     policy_updated: Optional[str] = None
     announcement_default: Optional[str] = None
     trust_points: Optional[List[PublicTrustPoint]] = None
+
+
+class PublicVisitors(BaseModel):
+    total_visitors: int
+    today_visitors: int
+
+
+class PublicLocation(BaseModel):
+    name: str
+    kind: str  # "shop" or "plant"
+    state: Optional[str] = None
+    latitude: float
+    longitude: float
