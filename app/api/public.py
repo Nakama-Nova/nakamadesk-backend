@@ -47,9 +47,11 @@ from app.schemas.public import (
     PublicAnnouncement,
     PublicBanner,
     PublicComment,
+    PublicLocation,
     PublicOrder,
     PublicProduct,
     PublicSettings,
+    PublicVisitors,
 )
 from app.services import (
     brand,
@@ -331,6 +333,18 @@ def hit(body: HitIn, request: Request, db: Session = Depends(get_db)):
         db, body.kind, body.key, request.headers.get("user-agent", "")
     )
     return HitOut()
+
+
+@router.get("/visitors", response_model=PublicVisitors)
+def visitors(db: Session = Depends(get_db)):
+    """Total and today's visitor counts for the website footer."""
+    return site_service.public_visitors(db)
+
+
+@router.get("/locations", response_model=List[PublicLocation])
+def locations(db: Session = Depends(get_db)):
+    """Active store and workshop locations for the website map preview."""
+    return public_service.public_locations(db)
 
 
 @router.get("/comments", response_model=List[PublicComment])

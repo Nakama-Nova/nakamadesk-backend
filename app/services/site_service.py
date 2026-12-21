@@ -7,6 +7,7 @@ from typing import Dict, List, Optional
 from uuid import UUID
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -18,7 +19,7 @@ from app.models.site_content import (
     SiteHit,
 )
 from app.repositories.base import AbstractUnitOfWork
-from app.schemas.public import PublicAnnouncement, PublicBanner
+from app.schemas.public import PublicAnnouncement, PublicBanner, PublicVisitors
 from app.schemas.site import (
     AnnouncementIn,
     AnnouncementOut,
@@ -342,4 +343,21 @@ def stats(db: Session, days: int) -> StatsOut:
         per_day=[
             StatDay(day=d, views=v[0], events=v[1]) for d, v in sorted(per.items())
         ],
+    )
+
+
+def public_visitors(db: Session) -> PublicVisitors:
+    """Total and today's page views (India time) for the public storefront counter."""
+    total = (
+        db.query(func.coalesce(func.sum(SiteHit.count), 0))
+        .filter(SiteHit.kind == "view")
+        .scalar()
+    )
+    today = (
+        db.query(func.coalesce(func.sum(SiteHit.count), 0))
+        .filter(SiteHit.kind == "view", SiteHit.day == today_india())
+        .scalar()
+    )
+    return PublicVisitors(
+        total_visitors=int(total or 0), today_visitors=int(today or 0)
     )

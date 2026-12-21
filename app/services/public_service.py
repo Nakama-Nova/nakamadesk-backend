@@ -22,6 +22,7 @@ from app.models.customer import Customer
 from app.models.item import Item
 from app.models.order import Order
 from app.models.order_item import OrderItem
+from app.models.plant_unit import PlantUnit
 from app.models.product_asset import ProductAsset
 from app.repositories.base import AbstractUnitOfWork
 from app.schemas.public import (
@@ -29,6 +30,7 @@ from app.schemas.public import (
     EnquiryRequest,
     PaymentInfo,
     PublicImage,
+    PublicLocation,
     PublicOrder,
     PublicOrderLine,
     PublicProduct,
@@ -464,3 +466,23 @@ def to_public_order(order: Order) -> PublicOrder:
             for i in order.items
         ],
     )
+
+
+def public_locations(db: Session) -> List[PublicLocation]:
+    """Active store and workshop locations for the website map preview."""
+    rows = (
+        db.query(PlantUnit)
+        .filter(PlantUnit.is_active.is_(True))
+        .order_by((PlantUnit.kind == "shop").desc(), PlantUnit.name)
+        .all()
+    )
+    return [
+        PublicLocation(
+            name=r.name,
+            kind=r.kind,
+            state=r.state,
+            latitude=r.latitude,
+            longitude=r.longitude,
+        )
+        for r in rows
+    ]
