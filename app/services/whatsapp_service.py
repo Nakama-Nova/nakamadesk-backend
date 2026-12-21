@@ -9,6 +9,7 @@ WHATSAPP_PHONE_ID is empty, notifications are skipped cleanly.
 import logging
 import re
 import uuid
+from contextvars import ContextVar
 from decimal import Decimal
 from typing import Optional
 
@@ -90,16 +91,20 @@ def _template_for(kind: str) -> Optional[str]:
     return None
 
 
+_creds_override: ContextVar[Optional[tuple[str, str]]] = ContextVar(
+    "wa_creds_override", default=None
+)
+
+
 def _post_whatsapp(
     to_digits: str,
     body: str,
     template_name: Optional[str] = None,
     template_params: Optional[list] = None,
-    token: Optional[str] = None,
-    phone_id: Optional[str] = None,
 ) -> None:
-    tok = token or settings.WHATSAPP_TOKEN
-    pid = phone_id or settings.WHATSAPP_PHONE_ID
+    override = _creds_override.get()
+    tok = (override[0] if override else None) or settings.WHATSAPP_TOKEN
+    pid = (override[1] if override else None) or settings.WHATSAPP_PHONE_ID
     if not tok or not pid:
         return
     url = f"{settings.WHATSAPP_API_URL.rstrip('/')}/{pid}/messages"
@@ -197,17 +202,14 @@ def _send(
         return
     use_templates = bool(alerts_cfg.get("whatsapp_use_templates", False))
     tpl = _template_for(kind) if use_templates else None
-    if tpl:
-        params = [order.order_number]
-        if payment is not None:
-            params.append(rupees(payment.amount))
-        _post_whatsapp(
-            to_digits,
-            body,
-            template_name=tpl,
-            template_params=params,
-            token=token,
-            phone_id=phone_id,
-        )
-    else:
-        _post_whatsapp(to_digits, body, token=token, phone_id=phone_id)
+    reset_tok = _creds_override.set((token, phone_id))
+    try:
+        if tpl:
+            params = [order.order_number]
+            if payment is not None:
+                params.append(rupees(payment.amount))
+            _post_whatsapp(to_digits, body, template_name=tpl, template_params=params)
+        else:
+            _post_whatsapp(to_digits, body)
+    finally:
+        _creds_override.reset(reset_tok)
