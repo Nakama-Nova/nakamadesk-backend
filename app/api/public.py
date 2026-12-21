@@ -492,3 +492,39 @@ def public_download_file(target: str, version: str):
         status_code=302,
         headers={"Cache-Control": "no-store"},
     )
+
+
+@router.get("/whatsapp/webhook")
+def whatsapp_webhook_verify(
+    hub_mode: Optional[str] = Query(None, alias="hub.mode"),
+    hub_verify_token: Optional[str] = Query(None, alias="hub.verify_token"),
+    hub_challenge: Optional[str] = Query(None, alias="hub.challenge"),
+    db: Session = Depends(get_db),
+):
+    """Meta WhatsApp Cloud API webhook verification challenge."""
+    from fastapi.responses import PlainTextResponse
+
+    from app.services import whatsapp_bot_service
+
+    challenge = whatsapp_bot_service.verify_webhook(
+        db, hub_mode, hub_verify_token, hub_challenge
+    )
+    return PlainTextResponse(challenge)
+
+
+@router.post("/whatsapp/webhook")
+async def whatsapp_webhook_receive(
+    request: Request,
+    x_hub_signature_256: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+):
+    """Incoming WhatsApp messages & interactive replies from Meta Cloud API."""
+    from app.services import whatsapp_bot_service
+
+    raw = await request.body()
+    whatsapp_bot_service.verify_signature(db, raw, x_hub_signature_256)
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(400, "Invalid JSON payload") from None
+    return whatsapp_bot_service.handle_webhook(db, payload)
