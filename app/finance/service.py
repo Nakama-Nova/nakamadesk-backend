@@ -714,3 +714,110 @@ def ledger(
         closing_balance=running,
         lines=lines,
     )
+
+
+def preview_depreciation(session: Session, as_of: Optional[date] = None) -> dict:
+    """Calculate cumulative straight-line machine depreciation vs. what is already posted to 1410."""
+    from app.models.machine import Machine
+    from app.services import machine_service
+
+    target_date = as_of or _today()
+    ensure_chart(session)
+    machines = (
+        session.query(Machine)
+        .filter(Machine.status != "retired", Machine.purchase_cost.isnot(None))
+        .order_by(Machine.tag)
+        .all()
+    )
+    items = []
+    total_written = ZERO
+    for m in machines:
+        written, worth = machine_service.depreciation(m, target_date)
+        if written is None:
+            continue
+        total_written += written
+        items.append(
+            {
+                "id": str(m.id),
+                "tag": m.tag,
+                "name": m.name,
+                "purchase_cost": f"{Decimal(m.purchase_cost):.2f}",
+                "written_off": f"{written:.2f}",
+                "book_value": f"{worth:.2f}",
+            }
+        )
+
+    acc_1410 = (
+        session.query(FinanceAccount).filter(FinanceAccount.code == "1410").first()
+    )
+    posted_to_date = ZERO
+    if acc_1410 is not None:
+        row = (
+            session.query(
+                func.coalesce(func.sum(FinanceLine.credit - FinanceLine.debit), 0)
+            )
+            .join(FinanceEntry, FinanceEntry.id == FinanceLine.entry_id)
+            .filter(
+                FinanceLine.account_id == acc_1410.id,
+                FinanceEntry.entry_date <= target_date,
+            )
+            .scalar()
+        )
+        posted_to_date = Decimal(row or 0).quantize(CENT)
+
+    to_post = max(ZERO, (total_written - posted_to_date).quantize(CENT))
+    return {
+        "as_of": target_date.isoformat(),
+        "machines": items,
+        "total_written_to_date": f"{total_written:.2f}",
+        "posted_to_date": f"{posted_to_date:.2f}",
+        "to_post": f"{to_post:.2f}",
+    }
+
+
+def run_depreciation(
+    session: Session, user_id: UUID, as_of: Optional[date] = None
+) -> dict:
+    """Post the unrecorded straight-line depreciation (Dr 5300 / Cr 1410) through `as_of`."""
+    target_date = as_of or _today()
+    prev = preview_depreciation(session, target_date)
+    to_post = Decimal(prev["to_post"])
+    if to_post <= ZERO:
+        return {
+            "posted": False,
+            "as_of": target_date.isoformat(),
+            "amount": "0.00",
+            "entry_id": None,
+            "detail": "Nothing new to depreciate",
+        }
+    entry = post_entry(
+        session,
+        entry_date=target_date,
+        memo=f"Machine depreciation through {target_date.isoformat()}",
+        lines=[
+            {
+                "account": "5300",
+                "debit": to_post,
+                "credit": ZERO,
+                "note": "Straight-line machine depreciation",
+            },
+            {
+                "account": "1410",
+                "debit": ZERO,
+                "credit": to_post,
+                "note": "Accumulated depreciation",
+            },
+        ],
+        kind="manual",
+        created_by=user_id,
+        source_type="depreciation",
+        source_id=target_date.strftime("%Y-%m"),
+        commit=True,
+    )
+    return {
+        "posted": True,
+        "as_of": target_date.isoformat(),
+        "amount": f"{to_post:.2f}",
+        "entry_id": str(entry.id),
+        "detail": "Depreciation posted",
+    }
