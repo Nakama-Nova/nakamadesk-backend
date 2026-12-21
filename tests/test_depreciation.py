@@ -7,6 +7,7 @@ from uuid import uuid4
 from app.finance import service as finance_service
 from app.main import app
 from app.models.machine import Machine
+from tests.test_iam import make_user
 
 
 def test_depreciation_routes_registered():
@@ -16,6 +17,7 @@ def test_depreciation_routes_registered():
 
 
 def test_preview_and_run_depreciation_is_idempotent(db):
+    owner = make_user(db, "owner")
     m = Machine(
         tag=f"CNC-{uuid4().hex[:6]}",
         name="CNC Router",
@@ -32,11 +34,11 @@ def test_preview_and_run_depreciation_is_idempotent(db):
     prev = finance_service.preview_depreciation(db, as_of)
     assert Decimal(prev["to_post"]) >= Decimal("24000.00")
 
-    res1 = finance_service.run_depreciation(db, uuid4(), as_of)
+    res1 = finance_service.run_depreciation(db, owner.id, as_of)
     assert res1["posted"] is True
     assert Decimal(res1["amount"]) >= Decimal("24000.00")
 
     # Running again for the same date posts nothing new
-    res2 = finance_service.run_depreciation(db, uuid4(), as_of)
+    res2 = finance_service.run_depreciation(db, owner.id, as_of)
     assert res2["posted"] is False
     assert res2["amount"] == "0.00"
