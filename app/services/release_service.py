@@ -134,3 +134,31 @@ def installer_address(asset_id: int, repo: Optional[str] = None) -> str:
     if resp.status_code not in (301, 302, 307) or not location:
         raise HTTPException(status_code=502, detail="The installer is not available")
     return location
+
+
+def mirror_to_s3_or_github(rel: dict, repo: Optional[str] = None) -> str:
+    """Serve the release from S3 (mirroring on first download when S3_BUCKET is set), else GitHub."""
+    from app.services.object_store import get_store_or_none
+
+    store = get_store_or_none()
+    if store is None:
+        return installer_address(rel["asset_id"], repo)
+
+    name = rel["installer_name"]
+    key = f"releases/{name}"
+    try:
+        if store.head(key) is None:
+            gh_url = installer_address(rel["asset_id"], repo)
+            dl = requests.get(gh_url, timeout=60)
+            if dl.status_code == 200 and dl.content:
+                ctype = (
+                    "application/vnd.android.package-archive"
+                    if name.endswith(".apk")
+                    else "application/octet-stream"
+                )
+                store.put_bytes(key, dl.content, ctype)
+            else:
+                return gh_url
+        return store.presign_get(key, expires=900, filename=name)
+    except Exception:
+        return installer_address(rel["asset_id"], repo)
