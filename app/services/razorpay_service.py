@@ -206,9 +206,11 @@ def settle(
     if attempt.payment_id:
         return True
     row = db.get(PaymentGateway, 1)  # still settles if payments were just switched off
+    if not row:
+        return False
     key_id, secret = row.key_id, _open(row.key_secret_enc)
     paid = _call("GET", f"/payments/{payment_id}", key_id, secret)
-    paise = int(attempt.amount * 100)
+    paise = int((Decimal(attempt.amount) * 100).to_integral_value())
     if paid.get("order_id") != gateway_order_id or paid.get("amount") != paise:
         logger.warning("Razorpay payment does not match its order")
         return False
@@ -352,9 +354,8 @@ def _check_link(db: Session, row: PaymentGateway, attempt: OnlinePayment) -> str
         row.key_id,
         _open(row.key_secret_enc),
     )
-    if link.get("status") == "paid" and link.get("amount_paid") == int(
-        attempt.amount * 100
-    ):
+    expected_paise = int((Decimal(attempt.amount) * 100).to_integral_value())
+    if link.get("status") == "paid" and link.get("amount_paid") == expected_paise:
         paid = next(
             (p for p in link.get("payments") or [] if p.get("status") == "captured"),
             None,
@@ -427,6 +428,8 @@ def counter_status(db: Session, attempt_id) -> dict:
     if attempt.payment_id:
         return _counter_view(attempt)
     row = db.get(PaymentGateway, 1)
+    if not row:
+        raise HTTPException(409, "Online payments are switched off")
     return _counter_view(attempt, _check_link(db, row, attempt))
 
 
@@ -436,6 +439,8 @@ def counter_cancel(db: Session, attempt_id) -> dict:
     if attempt.payment_id:
         return _counter_view(attempt)
     row = db.get(PaymentGateway, 1)
+    if not row:
+        raise HTTPException(409, "Online payments are switched off")
     try:
         _call(
             "POST",
