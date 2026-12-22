@@ -311,12 +311,15 @@ def _draft(db: Session, key: str, value: str, user_id: UUID) -> List[dict]:
 
 def publish(db: Session, user_id: UUID) -> List[dict]:
     """Put every draft on the website."""
-    for row in _saved(db).values():
-        if row.draft is not None:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for row in db.query(SiteText).all():
+        if row.draft is not None and (
+            row.key in _BY_KEY or row.key in ("site.theme", "site.sections")
+        ):
             row.value = row.draft or None
             row.draft = None
             row.updated_by = user_id
-            row.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            row.updated_at = now
             _keep(db, row)
     db.commit()
     return rows(db)
@@ -324,9 +327,10 @@ def publish(db: Session, user_id: UUID) -> List[dict]:
 
 def discard(db: Session) -> List[dict]:
     """Throw every draft away; the website stays as it is."""
-    for row in _saved(db).values():
-        row.draft = None
-        _keep(db, row)
+    for row in db.query(SiteText).all():
+        if row.key in _BY_KEY or row.key in ("site.theme", "site.sections"):
+            row.draft = None
+            _keep(db, row)
     db.commit()
     return rows(db)
 

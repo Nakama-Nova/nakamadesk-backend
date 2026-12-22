@@ -332,13 +332,21 @@ def public_page(slug: str, db: Session = Depends(get_db)):
     return site_builder.get_public_page(db, slug)
 
 
-@router.post("/promos/validate")
+@router.post(
+    "/promos/validate",
+    dependencies=[Depends(public_rate_limit("promo", per_minute=30))],
+)
 def validate_promo(body: dict, db: Session = Depends(get_db)):
     """Validate a promo code against an order total."""
+    from pydantic import ValidationError
+
     from app.schemas.site import PromoValidateIn
     from app.services import site_builder
 
-    parsed = PromoValidateIn(**body)
+    try:
+        parsed = PromoValidateIn(**body)
+    except ValidationError as exc:
+        raise HTTPException(422, detail=exc.errors()) from exc
     return site_builder.validate_promo(db, parsed.code, parsed.order_total)
 
 

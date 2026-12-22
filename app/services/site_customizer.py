@@ -73,14 +73,18 @@ def _parse_json(raw: Optional[str], fallback):
 
 
 def _merge_theme(raw: Optional[str]) -> Dict[str, object]:
+    import re
+
     saved = _parse_json(raw, {})
     if not isinstance(saved, dict):
         saved = {}
     preset = saved.get("preset")
     valid_presets = {p["id"] for p in THEME_PRESETS}
+    raw_accent = str(saved.get("accent_color") or "").strip()
+    accent = raw_accent.upper() if re.fullmatch(r"#[0-9A-Fa-f]{6}", raw_accent) else ""
     return {
         "preset": preset if preset in valid_presets else DEFAULT_THEME["preset"],
-        "accent_color": str(saved.get("accent_color") or ""),
+        "accent_color": accent,
         "show_visitor_counter": bool(saved.get("show_visitor_counter", True)),
         "show_live_clock": bool(saved.get("show_live_clock", True)),
         "show_locations_map": bool(saved.get("show_locations_map", True)),
