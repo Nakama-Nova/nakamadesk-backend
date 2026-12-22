@@ -7,6 +7,7 @@ Dynamic WordPress-style site builder modules stored in `SiteText` (no migration 
 """
 
 import json
+import math
 import re
 from datetime import date, datetime, timezone
 from typing import Dict, List
@@ -130,8 +131,9 @@ def list_pages(db: Session, *, public_only: bool = False) -> List[Dict[str, obje
 
 
 def get_public_page(db: Session, slug: str) -> Dict[str, object]:
+    target = (slug or "").strip().lower()
     for p in list_pages(db, public_only=True):
-        if p["slug"] == slug:
+        if str(p["slug"]).lower() == target:
             return p
     raise HTTPException(404, "Page not found")
 
@@ -142,14 +144,17 @@ def save_pages(
     cleaned = []
     seen = set()
     for p in pages:
-        slug = _clean_slug(str(p.get("slug") or p.get("title") or ""))
+        title = str(p.get("title") or "").strip()[:120]
+        if not title:
+            raise HTTPException(422, "Page title cannot be empty")
+        slug = _clean_slug(str(p.get("slug") or title))
         if slug in seen:
             raise HTTPException(422, f"Duplicate page slug: {slug}")
         seen.add(slug)
         cleaned.append(
             {
                 "slug": slug,
-                "title": str(p.get("title") or "").strip()[:120],
+                "title": title,
                 "subtitle": str(p.get("subtitle") or "").strip()[:240],
                 "body": str(p.get("body") or "").strip()[:20000],
                 "published": bool(p.get("published", True)),
@@ -203,8 +208,11 @@ def save_promos(
         seen.add(code)
         dtype = "flat" if p.get("discount_type") == "flat" else "percent"
         val = float(p.get("value") or 0)
-        if val <= 0 or (dtype == "percent" and val > 90):
+        if not math.isfinite(val) or val <= 0 or (dtype == "percent" and val > 90):
             raise HTTPException(422, f"Invalid discount value for {code}")
+        mo = float(p.get("min_order") or 0)
+        if not math.isfinite(mo) or mo < 0:
+            raise HTTPException(422, f"Invalid minimum order for {code}")
         exp = p.get("expires_on")
         if hasattr(exp, "isoformat"):
             exp = exp.isoformat()
@@ -213,7 +221,7 @@ def save_promos(
                 "code": code,
                 "discount_type": dtype,
                 "value": val,
-                "min_order": max(0.0, float(p.get("min_order") or 0)),
+                "min_order": max(0.0, mo),
                 "expires_on": str(exp) if exp else None,
                 "enabled": bool(p.get("enabled", True)),
                 "description": str(p.get("description") or "").strip()[:160],
@@ -224,6 +232,8 @@ def save_promos(
 
 
 def validate_promo(db: Session, code: str, order_total: float) -> Dict[str, object]:
+    if not math.isfinite(order_total) or order_total < 0:
+        raise HTTPException(422, "Invalid order total")
     plugins = get_plugins(db)
     if not plugins.get("enable_promo_codes", True):
         return {
@@ -310,10 +320,13 @@ def save_form_fields(
     cleaned = []
     seen = set()
     for f in fields:
+        label = str(f.get("label") or "").strip()[:80]
+        if not label:
+            raise HTTPException(422, "Field label cannot be empty")
         fid = re.sub(
             r"[^a-z0-9_]+",
             "_",
-            str(f.get("id") or f.get("label") or "").strip().lower(),
+            str(f.get("id") or label).strip().lower(),
         ).strip("_")[:40]
         if not fid:
             raise HTTPException(422, "Field ID cannot be empty")
@@ -328,10 +341,14 @@ def save_form_fields(
         opts = [
             str(o).strip()[:60] for o in (f.get("options") or []) if str(o).strip()
         ][:20]
+        if ftype == "select" and not opts:
+            raise HTTPException(
+                422, f"Dropdown field '{label}' needs at least one option"
+            )
         cleaned.append(
             {
                 "id": fid,
-                "label": str(f.get("label") or "").strip()[:80],
+                "label": label,
                 "field_type": ftype,
                 "required": bool(f.get("required", False)),
                 "options": opts,
