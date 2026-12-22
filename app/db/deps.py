@@ -51,6 +51,7 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="Account is switched off")
     check_token_version(payload, user)
     request.state.actor_id, request.state.actor_name = user.id, user.username
+    request.state.actor_role = user.role
     return user
 
 
