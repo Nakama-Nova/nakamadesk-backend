@@ -255,7 +255,9 @@ def put_pages(
     current_user: User = Depends(require("site:content:manage")),
     db: Session = Depends(get_db),
 ):
-    return site_builder.save_pages(db, [p.model_dump() for p in body.pages], current_user.id)
+    return site_builder.save_pages(
+        db, [p.model_dump() for p in body.pages], current_user.id
+    )
 
 
 @router.get("/promos", response_model=List[PromoItem])
@@ -272,7 +274,9 @@ def put_promos(
     current_user: User = Depends(require("site:content:manage")),
     db: Session = Depends(get_db),
 ):
-    return site_builder.save_promos(db, [p.model_dump() for p in body.promos], current_user.id)
+    return site_builder.save_promos(
+        db, [p.model_dump() for p in body.promos], current_user.id
+    )
 
 
 @router.get("/form-fields", response_model=List[FormFieldItem])
@@ -289,7 +293,9 @@ def put_form_fields(
     current_user: User = Depends(require("site:content:manage")),
     db: Session = Depends(get_db),
 ):
-    return site_builder.save_form_fields(db, [f.model_dump() for f in body.fields], current_user.id)
+    return site_builder.save_form_fields(
+        db, [f.model_dump() for f in body.fields], current_user.id
+    )
 
 
 @router.get("/plugins", response_model=PluginsSettings)

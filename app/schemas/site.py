@@ -297,4 +297,3 @@ class PluginsSettings(PublicPluginsOut):
     webhook_url: str = Field(default="", max_length=300)
     notify_on_enquiry: bool = True
     notify_on_order: bool = True
-

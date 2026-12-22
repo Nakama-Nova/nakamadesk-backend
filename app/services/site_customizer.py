@@ -142,7 +142,9 @@ def get_staff(db: Session) -> Dict[str, object]:
     return data
 
 
-def _upsert(db: Session, key: str, payload: str, user_id: UUID, *, publish_now: bool) -> None:
+def _upsert(
+    db: Session, key: str, payload: str, user_id: UUID, *, publish_now: bool
+) -> None:
     row = db.get(SiteText, key) or SiteText(key=key)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if publish_now:
@@ -166,6 +168,8 @@ def save(
     clean_theme = _merge_theme(json.dumps(theme))
     clean_sections = _merge_sections(json.dumps(sections))
     _upsert(db, THEME_KEY, json.dumps(clean_theme), user_id, publish_now=publish_now)
-    _upsert(db, SECTIONS_KEY, json.dumps(clean_sections), user_id, publish_now=publish_now)
+    _upsert(
+        db, SECTIONS_KEY, json.dumps(clean_sections), user_id, publish_now=publish_now
+    )
     db.commit()
     return get_staff(db)

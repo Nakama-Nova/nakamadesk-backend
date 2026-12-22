@@ -36,7 +36,13 @@ DEFAULT_FORM_FIELDS: List[Dict[str, object]] = [
         "label": "Preferred wood",
         "field_type": "select",
         "required": False,
-        "options": ["Burma Teak", "Indian Teak", "Sal Wood", "Rosewood", "Not sure yet"],
+        "options": [
+            "Burma Teak",
+            "Indian Teak",
+            "Sal Wood",
+            "Rosewood",
+            "Not sure yet",
+        ],
         "enabled": True,
     },
     {
@@ -130,7 +136,9 @@ def get_public_page(db: Session, slug: str) -> Dict[str, object]:
     raise HTTPException(404, "Page not found")
 
 
-def save_pages(db: Session, pages: List[Dict[str, object]], user_id: UUID) -> List[Dict[str, object]]:
+def save_pages(
+    db: Session, pages: List[Dict[str, object]], user_id: UUID
+) -> List[Dict[str, object]]:
     cleaned = []
     seen = set()
     for p in pages:
@@ -166,7 +174,9 @@ def list_promos(db: Session) -> List[Dict[str, object]]:
         out.append(
             {
                 "code": str(p["code"]).upper(),
-                "discount_type": "flat" if p.get("discount_type") == "flat" else "percent",
+                "discount_type": (
+                    "flat" if p.get("discount_type") == "flat" else "percent"
+                ),
                 "value": float(p.get("value") or 0),
                 "min_order": float(p.get("min_order") or 0),
                 "expires_on": p.get("expires_on") or None,
@@ -177,11 +187,15 @@ def list_promos(db: Session) -> List[Dict[str, object]]:
     return out
 
 
-def save_promos(db: Session, promos: List[Dict[str, object]], user_id: UUID) -> List[Dict[str, object]]:
+def save_promos(
+    db: Session, promos: List[Dict[str, object]], user_id: UUID
+) -> List[Dict[str, object]]:
     cleaned = []
     seen = set()
     for p in promos:
-        code = re.sub(r"[^A-Z0-9_-]+", "", str(p.get("code") or "").strip().upper())[:24]
+        code = re.sub(r"[^A-Z0-9_-]+", "", str(p.get("code") or "").strip().upper())[
+            :24
+        ]
         if not code:
             raise HTTPException(422, "Promo code cannot be empty")
         if code in seen:
@@ -212,16 +226,28 @@ def save_promos(db: Session, promos: List[Dict[str, object]], user_id: UUID) -> 
 def validate_promo(db: Session, code: str, order_total: float) -> Dict[str, object]:
     plugins = get_plugins(db)
     if not plugins.get("enable_promo_codes", True):
-        return {"valid": False, "message": "Promo codes are currently disabled.", "discount_amount": 0.0}
+        return {
+            "valid": False,
+            "message": "Promo codes are currently disabled.",
+            "discount_amount": 0.0,
+        }
     target = (code or "").strip().upper()
     promo = next((p for p in list_promos(db) if p["code"] == target), None)
     if not promo or not promo["enabled"]:
-        return {"valid": False, "message": "Promo code not found or inactive.", "discount_amount": 0.0}
+        return {
+            "valid": False,
+            "message": "Promo code not found or inactive.",
+            "discount_amount": 0.0,
+        }
     if promo["expires_on"]:
         try:
             exp_date = date.fromisoformat(str(promo["expires_on"]))
             if _today_ist() > exp_date:
-                return {"valid": False, "message": "This promo code has expired.", "discount_amount": 0.0}
+                return {
+                    "valid": False,
+                    "message": "This promo code has expired.",
+                    "discount_amount": 0.0,
+                }
         except ValueError:
             pass
     if order_total < promo["min_order"]:
@@ -240,14 +266,17 @@ def validate_promo(db: Session, code: str, order_total: float) -> Dict[str, obje
         "discount_type": promo["discount_type"],
         "value": promo["value"],
         "discount_amount": discount,
-        "message": promo["description"] or f"Saved ₹{discount:,.0f} with {promo['code']}",
+        "message": promo["description"]
+        or f"Saved ₹{discount:,.0f} with {promo['code']}",
     }
 
 
 # ---- Dynamic Enquiry Form Fields -------------------------------------------
 
 
-def list_form_fields(db: Session, *, public_only: bool = False) -> List[Dict[str, object]]:
+def list_form_fields(
+    db: Session, *, public_only: bool = False
+) -> List[Dict[str, object]]:
     raw = _load(db, FORM_FIELDS_KEY, None)
     source = raw if isinstance(raw, list) else DEFAULT_FORM_FIELDS
     out = []
@@ -256,7 +285,11 @@ def list_form_fields(db: Session, *, public_only: bool = False) -> List[Dict[str
             continue
         if public_only and not f.get("enabled", True):
             continue
-        ftype = f.get("field_type") if f.get("field_type") in ("text", "textarea", "select") else "text"
+        ftype = (
+            f.get("field_type")
+            if f.get("field_type") in ("text", "textarea", "select")
+            else "text"
+        )
         opts = [str(o).strip() for o in (f.get("options") or []) if str(o).strip()]
         out.append(
             {
@@ -271,18 +304,30 @@ def list_form_fields(db: Session, *, public_only: bool = False) -> List[Dict[str
     return out
 
 
-def save_form_fields(db: Session, fields: List[Dict[str, object]], user_id: UUID) -> List[Dict[str, object]]:
+def save_form_fields(
+    db: Session, fields: List[Dict[str, object]], user_id: UUID
+) -> List[Dict[str, object]]:
     cleaned = []
     seen = set()
     for f in fields:
-        fid = re.sub(r"[^a-z0-9_]+", "_", str(f.get("id") or f.get("label") or "").strip().lower()).strip("_")[:40]
+        fid = re.sub(
+            r"[^a-z0-9_]+",
+            "_",
+            str(f.get("id") or f.get("label") or "").strip().lower(),
+        ).strip("_")[:40]
         if not fid:
             raise HTTPException(422, "Field ID cannot be empty")
         if fid in seen:
             raise HTTPException(422, f"Duplicate field ID: {fid}")
         seen.add(fid)
-        ftype = f.get("field_type") if f.get("field_type") in ("text", "textarea", "select") else "text"
-        opts = [str(o).strip()[:60] for o in (f.get("options") or []) if str(o).strip()][:20]
+        ftype = (
+            f.get("field_type")
+            if f.get("field_type") in ("text", "textarea", "select")
+            else "text"
+        )
+        opts = [
+            str(o).strip()[:60] for o in (f.get("options") or []) if str(o).strip()
+        ][:20]
         cleaned.append(
             {
                 "id": fid,
@@ -317,7 +362,9 @@ def get_plugins(db: Session, *, public: bool = False) -> Dict[str, object]:
     return out
 
 
-def save_plugins(db: Session, body: Dict[str, object], user_id: UUID) -> Dict[str, object]:
+def save_plugins(
+    db: Session, body: Dict[str, object], user_id: UUID
+) -> Dict[str, object]:
     webhook = str(body.get("webhook_url") or "").strip()
     if webhook and not re.fullmatch(r"https://[^\s<>\"']+", webhook):
         raise HTTPException(422, "Webhook URL must start with https://")
