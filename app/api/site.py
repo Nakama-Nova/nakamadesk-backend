@@ -23,14 +23,29 @@ from app.schemas.site import (
     AnnouncementOut,
     BannerIn,
     BannerOut,
+    CustomizerIn,
+    CustomizerOut,
+    CustomPageItem,
+    CustomPagesIn,
+    FormFieldItem,
+    FormFieldsIn,
+    PluginsSettings,
     PreviewLink,
+    PromoItem,
+    PromosIn,
     RibbonIn,
     RibbonRow,
     SiteTextIn,
     SiteTextRow,
     StatsOut,
 )
-from app.services import media_service, site_service, site_texts
+from app.services import (
+    media_service,
+    site_builder,
+    site_customizer,
+    site_service,
+    site_texts,
+)
 from app.services.object_store import S3Store, get_store_or_none
 
 router = APIRouter(prefix="/site", tags=["Website content"])
@@ -199,3 +214,102 @@ def get_stats(
 ):
     """Visitor numbers for the last `days` days: views, most viewed pages, actions, a line per day."""
     return site_service.stats(db, days)
+
+
+@router.get("/customizer", response_model=CustomizerOut)
+def get_customizer(
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    """Theme preset, footer widget toggles, and homepage section order."""
+    return site_customizer.get_staff(db)
+
+
+@router.put("/customizer", response_model=CustomizerOut)
+def put_customizer(
+    body: CustomizerIn,
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    """Save (and optionally publish) theme preset, widget toggles, and homepage section order."""
+    return site_customizer.save(
+        db,
+        body.theme.model_dump(),
+        [s.model_dump() for s in body.sections],
+        current_user.id,
+        publish_now=body.publish_now,
+    )
+
+
+@router.get("/pages", response_model=List[CustomPageItem])
+def get_pages(
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    return site_builder.list_pages(db)
+
+
+@router.put("/pages", response_model=List[CustomPageItem])
+def put_pages(
+    body: CustomPagesIn,
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    return site_builder.save_pages(
+        db, [p.model_dump() for p in body.pages], current_user.id
+    )
+
+
+@router.get("/promos", response_model=List[PromoItem])
+def get_promos(
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    return site_builder.list_promos(db)
+
+
+@router.put("/promos", response_model=List[PromoItem])
+def put_promos(
+    body: PromosIn,
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    return site_builder.save_promos(
+        db, [p.model_dump() for p in body.promos], current_user.id
+    )
+
+
+@router.get("/form-fields", response_model=List[FormFieldItem])
+def get_form_fields(
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    return site_builder.list_form_fields(db)
+
+
+@router.put("/form-fields", response_model=List[FormFieldItem])
+def put_form_fields(
+    body: FormFieldsIn,
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    return site_builder.save_form_fields(
+        db, [f.model_dump() for f in body.fields], current_user.id
+    )
+
+
+@router.get("/plugins", response_model=PluginsSettings)
+def get_plugins(
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    return site_builder.get_plugins(db, public=False)
+
+
+@router.put("/plugins", response_model=PluginsSettings)
+def put_plugins(
+    body: PluginsSettings,
+    current_user: User = Depends(require("site:content:manage")),
+    db: Session = Depends(get_db),
+):
+    return site_builder.save_plugins(db, body.model_dump(), current_user.id)

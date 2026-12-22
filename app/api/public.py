@@ -303,6 +303,61 @@ def texts(
     return site_texts.public(db, preview=bool(preview))
 
 
+@router.get("/customizer")
+def public_customizer(
+    preview: Optional[str] = Query(None, max_length=1000),
+    db: Session = Depends(get_db),
+):
+    """Active theme preset, widget toggles, and homepage section order."""
+    from app.services import site_customizer
+
+    if preview:
+        site_texts.check_preview(preview)
+    return site_customizer.get_public(db, preview=bool(preview))
+
+
+@router.get("/pages")
+def public_pages(db: Session = Depends(get_db)):
+    """Published custom CMS pages."""
+    from app.services import site_builder
+
+    return site_builder.list_pages(db, public_only=True)
+
+
+@router.get("/pages/{slug}")
+def public_page(slug: str, db: Session = Depends(get_db)):
+    """Single published custom CMS page by slug."""
+    from app.services import site_builder
+
+    return site_builder.get_public_page(db, slug)
+
+
+@router.post("/promos/validate")
+def validate_promo(body: dict, db: Session = Depends(get_db)):
+    """Validate a promo code against an order total."""
+    from app.schemas.site import PromoValidateIn
+    from app.services import site_builder
+
+    parsed = PromoValidateIn(**body)
+    return site_builder.validate_promo(db, parsed.code, parsed.order_total)
+
+
+@router.get("/form-fields")
+def public_form_fields(db: Session = Depends(get_db)):
+    """Enabled custom fields for the storefront enquiry form."""
+    from app.services import site_builder
+
+    return site_builder.list_form_fields(db, public_only=True)
+
+
+@router.get("/plugins")
+def public_plugins(db: Session = Depends(get_db)):
+    """Enabled storefront feature modules."""
+    from app.services import site_builder
+
+    return site_builder.get_plugins(db, public=True)
+
+
 @router.get("/journal", response_model=List[PublicJournalCard])
 def journal_list(
     limit: int = Query(50, ge=1, le=50),

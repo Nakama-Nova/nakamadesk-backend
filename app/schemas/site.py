@@ -191,3 +191,109 @@ class StatsOut(BaseModel):
     pages: List[StatRow]  # most viewed first
     events: List[StatRow]  # action name and how many times
     per_day: List[StatDay]
+
+
+# ---- WordPress-style theme & homepage section builder
+class ThemeSettings(BaseModel):
+    preset: Literal["heritage", "festive", "modern", "monochrome"] = "heritage"
+    accent_color: str = Field(default="", max_length=7)
+    show_visitor_counter: bool = True
+    show_live_clock: bool = True
+    show_locations_map: bool = True
+
+    @field_validator("accent_color")
+    @classmethod
+    def _hex(cls, v):
+        v = (v or "").strip()
+        if not v:
+            return ""
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
+            raise ValueError("Accent colour must be a 6-digit hex code like #BF830B")
+        return v.upper()
+
+
+class SectionItem(BaseModel):
+    id: str = Field(min_length=1, max_length=40)
+    label: str = Field(default="", max_length=80)
+    enabled: bool = True
+
+
+class ThemePreset(BaseModel):
+    id: str
+    name: str
+    description: str
+
+
+class CustomizerIn(BaseModel):
+    theme: ThemeSettings
+    sections: List[SectionItem]
+    publish_now: bool = True
+
+
+class PublicCustomizerOut(BaseModel):
+    theme: ThemeSettings
+    sections: List[SectionItem]
+
+
+class CustomizerOut(PublicCustomizerOut):
+    has_draft: bool = False
+    presets: List[ThemePreset]
+
+
+# ---- WordPress-style pages, promos, form fields, and plugins
+class CustomPageItem(BaseModel):
+    slug: str = Field(min_length=1, max_length=60)
+    title: str = Field(min_length=1, max_length=120)
+    subtitle: str = Field(default="", max_length=240)
+    body: str = Field(default="", max_length=20000)
+    published: bool = True
+    show_in_nav: bool = False
+
+
+class CustomPagesIn(BaseModel):
+    pages: List[CustomPageItem]
+
+
+class PromoItem(BaseModel):
+    code: str = Field(min_length=1, max_length=24)
+    discount_type: Literal["percent", "flat"] = "percent"
+    value: float = Field(gt=0)
+    min_order: float = Field(default=0, ge=0)
+    expires_on: Optional[date] = None
+    enabled: bool = True
+    description: str = Field(default="", max_length=160)
+
+
+class PromosIn(BaseModel):
+    promos: List[PromoItem]
+
+
+class PromoValidateIn(BaseModel):
+    code: str = Field(min_length=1, max_length=24)
+    order_total: float = Field(default=0, ge=0)
+
+
+class FormFieldItem(BaseModel):
+    id: str = Field(min_length=1, max_length=40)
+    label: str = Field(min_length=1, max_length=80)
+    field_type: Literal["text", "textarea", "select"] = "text"
+    required: bool = False
+    options: List[str] = Field(default_factory=list)
+    enabled: bool = True
+
+
+class FormFieldsIn(BaseModel):
+    fields: List[FormFieldItem]
+
+
+class PublicPluginsOut(BaseModel):
+    enable_custom_orders: bool = True
+    enable_reviews: bool = True
+    enable_whatsapp_button: bool = True
+    enable_promo_codes: bool = True
+
+
+class PluginsSettings(PublicPluginsOut):
+    webhook_url: str = Field(default="", max_length=300)
+    notify_on_enquiry: bool = True
+    notify_on_order: bool = True
