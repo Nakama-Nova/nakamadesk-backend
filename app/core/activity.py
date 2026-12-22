@@ -91,11 +91,19 @@ def describe(request: Request, status: int, details=None):
     route = request.scope.get("route")
     if request.method not in CHANGES or route is None:
         return None
+    if route.path.startswith("/activity") and route.path != "/activity/seen":
+        return None
     user_id = getattr(request.state, "actor_id", None)
     who = getattr(request.state, "actor_name", None)
     if (
         user_id is None and who is None
     ):  # nobody signed in: public forms, webhooks, probes
+        return None
+    if (
+        getattr(request.state, "actor_role", None) == "owner"
+        and request.method in ("PUT", "PATCH", "DELETE")
+        and 200 <= status < 300
+    ):
         return None
     name = getattr(route, "name", "") or request.method
     ids = ", ".join(str(v) for v in request.path_params.values())
@@ -119,6 +127,23 @@ def describe(request: Request, status: int, details=None):
         "latitude": lat if lon is not None else None,
         "longitude": lon if lat is not None else None,
     }
+
+
+def vanish_targets(targets: list[str]) -> None:
+    """Remove prior activity log entries referencing targets edited or deleted by the owner."""
+    if not targets:
+        return
+    db = SessionLocal()
+    try:
+        db.query(ActivityLog).filter(ActivityLog.target.in_(targets)).delete(
+            synchronize_session=False
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Could not vanish activity log targets")
+    finally:
+        db.close()
 
 
 def write(row: dict) -> None:
@@ -152,6 +177,16 @@ class ActivityMiddleware(BaseHTTPMiddleware):
             if row:
                 await run_in_threadpool(write, row)
             raise
+        if (
+            getattr(request.state, "actor_role", None) == "owner"
+            and request.method in ("PUT", "PATCH", "DELETE")
+            and 200 <= status < 300
+        ):
+            targets = [
+                str(v).strip() for v in request.path_params.values() if str(v).strip()
+            ]
+            if targets:
+                await run_in_threadpool(vanish_targets, targets)
         row = describe(request, status, details)
         if row:
             await run_in_threadpool(write, row)
