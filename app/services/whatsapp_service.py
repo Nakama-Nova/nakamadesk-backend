@@ -9,6 +9,7 @@ WHATSAPP_PHONE_ID is empty, notifications are skipped cleanly.
 import logging
 import re
 import uuid
+from contextvars import ContextVar
 from decimal import Decimal
 from typing import Optional
 
@@ -90,15 +91,23 @@ def _template_for(kind: str) -> Optional[str]:
     return None
 
 
+_creds_override: ContextVar[Optional[tuple[str, str]]] = ContextVar(
+    "wa_creds_override", default=None
+)
+
+
 def _post_whatsapp(
     to_digits: str,
     body: str,
     template_name: Optional[str] = None,
     template_params: Optional[list] = None,
 ) -> None:
-    url = (
-        f"{settings.WHATSAPP_API_URL.rstrip('/')}/{settings.WHATSAPP_PHONE_ID}/messages"
-    )
+    override = _creds_override.get()
+    tok = (override[0] if override else None) or settings.WHATSAPP_TOKEN
+    pid = (override[1] if override else None) or settings.WHATSAPP_PHONE_ID
+    if not tok or not pid:
+        return
+    url = f"{settings.WHATSAPP_API_URL.rstrip('/')}/{pid}/messages"
     if template_name:
         payload = {
             "messaging_product": "whatsapp",
@@ -126,7 +135,7 @@ def _post_whatsapp(
             "text": {"preview_url": False, "body": body},
         }
     headers = {
-        "Authorization": f"Bearer {settings.WHATSAPP_TOKEN}",
+        "Authorization": f"Bearer {tok}",
         "Content-Type": "application/json",
     }
     with httpx.Client(timeout=10.0) as client:
@@ -148,11 +157,7 @@ def notify(
 ) -> None:
     """Queue a WhatsApp notification in the background. Never raises, never blocks."""
     try:
-        if (
-            background is None
-            or not settings.WHATSAPP_TOKEN
-            or not settings.WHATSAPP_PHONE_ID
-        ):
+        if background is None:
             return
         background.add_task(send, order.id, kind, payment_id)
     except Exception:
@@ -164,8 +169,6 @@ def send(
 ) -> None:
     """Send one WhatsApp message in its own DB session; swallows and logs errors."""
     try:
-        if not settings.WHATSAPP_TOKEN or not settings.WHATSAPP_PHONE_ID:
-            return
         with SessionLocal() as db:
             _send(db, order_id, kind, payment_id)
     except Exception:
@@ -178,8 +181,11 @@ def _send(
     kind: str,
     payment_id: Optional[uuid.UUID] = None,
 ) -> None:
-    from app.services import shop_settings
+    from app.services import shop_settings, whatsapp_bot_service
 
+    token, phone_id, enabled = whatsapp_bot_service.active_credentials(db)
+    if not enabled:
+        return
     alerts_cfg = shop_settings.values(db, "alerts")
     if not alerts_cfg.get("whatsapp_notifications_enabled", True):
         return
@@ -196,10 +202,14 @@ def _send(
         return
     use_templates = bool(alerts_cfg.get("whatsapp_use_templates", False))
     tpl = _template_for(kind) if use_templates else None
-    if tpl:
-        params = [order.order_number]
-        if payment is not None:
-            params.append(rupees(payment.amount))
-        _post_whatsapp(to_digits, body, template_name=tpl, template_params=params)
-    else:
-        _post_whatsapp(to_digits, body)
+    reset_tok = _creds_override.set((token, phone_id))
+    try:
+        if tpl:
+            params = [order.order_number]
+            if payment is not None:
+                params.append(rupees(payment.amount))
+            _post_whatsapp(to_digits, body, template_name=tpl, template_params=params)
+        else:
+            _post_whatsapp(to_digits, body)
+    finally:
+        _creds_override.reset(reset_tok)

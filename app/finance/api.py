@@ -345,3 +345,23 @@ def export_ledger_csv(
             "Content-Disposition": f'attachment; filename="ledger-{safe_code}.csv"'
         },
     )
+
+
+@router.get("/depreciation/preview")
+def depreciation_preview(
+    as_of: Optional[date] = Query(None),
+    _: User = Depends(require(READ)),
+    db: Session = Depends(get_db),
+):
+    """Preview straight-line machine depreciation due through `as_of`."""
+    return service.preview_depreciation(db, as_of)
+
+
+@router.post("/depreciation/run", status_code=201)
+def depreciation_run(
+    as_of: Optional[date] = Query(None),
+    current_user: User = Depends(require(WRITE)),
+    db: Session = Depends(get_db),
+):
+    """Owner only. Post unrecorded machine depreciation (Dr 5300 / Cr 1410) through `as_of`."""
+    return service.run_depreciation(db, current_user.id, as_of)

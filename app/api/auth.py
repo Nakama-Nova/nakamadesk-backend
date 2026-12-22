@@ -167,6 +167,51 @@ def logout(body: RefreshToken, db: Session = Depends(get_db)):
     return {"message": "Signed out"}
 
 
+@router.get("/sessions")
+def list_sessions(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List active signed-in device sessions for the current user."""
+    return device_session_service.list_for_user(db, current_user)
+
+
+@router.delete("/sessions/{session_id}")
+def revoke_session(
+    session_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Revoke one of the current user's signed-in device sessions."""
+    if not device_session_service.revoke_one(db, current_user, session_id):
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"message": "Session revoked"}
+
+
+@router.post("/logout-all")
+def logout_all(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Sign out every device and invalidate all active access & refresh tokens."""
+    revoked = device_session_service.revoke_all(db, current_user)
+    return {"message": "Signed out everywhere", "revoked_sessions": revoked}
+
+
+@router.post("/users/{user_id}/logout-all")
+def revoke_user_sessions(
+    user_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require("people:user:update")),
+):
+    """Owner/manager: sign a staff member out of every device immediately."""
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    revoked = device_session_service.revoke_all(db, target)
+    return {"message": "User signed out everywhere", "revoked_sessions": revoked}
+
+
 @router.get("/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)):
     """
