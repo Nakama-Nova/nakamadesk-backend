@@ -111,3 +111,57 @@ def end(db: Session, token: str) -> None:
     row, secret = _find(db, token)
     if row and _hash(secret) in (row.token_hash, row.previous_hash):
         _end(db, row)
+
+
+def list_for_user(db: Session, user: User) -> list[dict]:
+    """Active device sessions for `user`, newest-used first."""
+    now = datetime.now(timezone.utc)
+    rows = (
+        db.query(DeviceSession)
+        .filter(
+            DeviceSession.user_id == user.id,
+            DeviceSession.token_version == (user.token_version or 0),
+        )
+        .order_by(DeviceSession.used_at.desc())
+        .all()
+    )
+    out = []
+    for r in rows:
+        if now - r.used_at > IDLE or now - r.created_at > LIFETIME:
+            continue
+        expires_at = min(r.used_at + IDLE, r.created_at + LIFETIME)
+        out.append(
+            {
+                "id": str(r.id),
+                "created_at": r.created_at.isoformat(),
+                "used_at": r.used_at.isoformat(),
+                "expires_at": expires_at.isoformat(),
+            }
+        )
+    return out
+
+
+def revoke_one(db: Session, user: User, session_id: uuid.UUID) -> bool:
+    """Revoke one device session belonging to `user`. Returns False if not found."""
+    row = (
+        db.query(DeviceSession)
+        .filter(DeviceSession.id == session_id, DeviceSession.user_id == user.id)
+        .first()
+    )
+    if not row:
+        return False
+    db.delete(row)
+    db.commit()
+    return True
+
+
+def revoke_all(db: Session, user: User) -> int:
+    """Revoke all device sessions and bump token_version so active JWTs expire immediately."""
+    count = (
+        db.query(DeviceSession)
+        .filter(DeviceSession.user_id == user.id)
+        .delete(synchronize_session=False)
+    )
+    user.token_version = (user.token_version or 0) + 1
+    db.commit()
+    return int(count or 0)
