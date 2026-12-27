@@ -1,6 +1,7 @@
 import logging
 import re
 import time
+import uuid
 
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -8,6 +9,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+_REQ_ID_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 
 
 class HideSecretInAccessLog(logging.Filter):
@@ -31,6 +33,9 @@ class HideSecretInAccessLog(logging.Filter):
 
 class TimingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        raw_rid = (request.headers.get("x-request-id") or "").strip()
+        rid = raw_rid if _REQ_ID_RE.match(raw_rid) else uuid.uuid4().hex[:12]
+        request.state.request_id = rid
         start_time = time.time()
 
         response = await call_next(request)
@@ -41,10 +46,14 @@ class TimingMiddleware(BaseHTTPMiddleware):
         # Log queries exceeding 300ms thresholds (0.3 seconds)
         if process_time_ms > 300:
             logger.warning(
-                f"SLOW QUERY DETECTED: {request.method} {request.url.path} "
-                f"took {process_time_ms:.2f}ms"
+                "SLOW QUERY DETECTED [req=%s]: %s %s took %.2fms",
+                rid,
+                request.method,
+                request.url.path,
+                process_time_ms,
             )
 
+        response.headers["X-Request-ID"] = rid
         if (
             not settings.IS_PROD
         ):  # timing is a side channel; only show it while developing

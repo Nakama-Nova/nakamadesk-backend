@@ -84,6 +84,8 @@ def build_owner_digest_text(db: Session) -> str:
 
 def send_owner_whatsapp_digest(db: Session) -> dict:
     """Send today's owner summary to the shop's configured WhatsApp number."""
+    from app.services import whatsapp_bot_service
+
     text = build_owner_digest_text(db)
     raw_phone = shop_settings.values(db, "shop").get("whatsapp")
     to_digits = whatsapp_service.normalize_phone(raw_phone)
@@ -93,12 +95,53 @@ def send_owner_whatsapp_digest(db: Session) -> dict:
             "reason": "No owner WhatsApp number configured",
             "message": text,
         }
-    if not settings.WHATSAPP_TOKEN or not settings.WHATSAPP_PHONE_ID:
+    token, phone_id, enabled = whatsapp_bot_service.active_credentials(db)
+    if not enabled and settings.WHATSAPP_TOKEN and settings.WHATSAPP_PHONE_ID:
+        token, phone_id, enabled = (
+            settings.WHATSAPP_TOKEN,
+            settings.WHATSAPP_PHONE_ID,
+            True,
+        )
+    if not enabled:
         return {
             "sent": False,
             "reason": "WhatsApp API credentials not configured",
             "to": to_digits,
             "message": text,
         }
-    whatsapp_service._post_whatsapp(to_digits, text)
+    reset_tok = whatsapp_service._creds_override.set((token, phone_id))
+    try:
+        whatsapp_service._post_whatsapp(to_digits, text)
+    finally:
+        whatsapp_service._creds_override.reset(reset_tok)
     return {"sent": True, "to": to_digits, "message": text}
+
+
+def run_digest_if_due(db: Session, now_utc: datetime | None = None) -> dict:
+    """Send the daily owner WhatsApp digest once per IST day at or after 21:00 IST."""
+    from app.models.shop_setting import ShopSetting
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    now_ist = (now_utc or datetime.now(timezone.utc)).astimezone(ist)
+    if now_ist.hour < 21:
+        return {"ran": False, "reason": "before_21_ist"}
+
+    today_str = now_ist.date().isoformat()
+    row = (
+        db.query(ShopSetting)
+        .filter(ShopSetting.key == "owner_digest")
+        .with_for_update()
+        .first()
+    )
+    if row and (row.values or {}).get("last_sent") == today_str:
+        return {"ran": False, "reason": "already_sent_today"}
+
+    res = send_owner_whatsapp_digest(db)
+    if res.get("sent"):
+        if row is None:
+            row = ShopSetting(key="owner_digest", values={"last_sent": today_str})
+            db.add(row)
+        else:
+            row.values = {**(row.values or {}), "last_sent": today_str}
+        db.commit()
+    return {"ran": bool(res.get("sent")), **res}

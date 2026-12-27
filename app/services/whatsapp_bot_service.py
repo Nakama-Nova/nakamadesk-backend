@@ -112,7 +112,7 @@ def save_settings(db: Session, values: dict) -> dict:
 def active_credentials(db: Session) -> tuple[str, str, bool]:
     """Return (access_token, phone_number_id, enabled) preferring owner DB settings."""
     row = db.get(WhatsAppGateway, 1)
-    if row is not None:
+    if isinstance(row, WhatsAppGateway):
         if not row.enabled:
             return "", "", False
         tok = _open(row.access_token_enc) or settings.WHATSAPP_TOKEN or ""
