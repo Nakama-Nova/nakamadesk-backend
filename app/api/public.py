@@ -65,6 +65,7 @@ from app.services import (
     recommendation_service,
     site_service,
     site_texts,
+    webhook_service,
 )
 from app.services.object_store import get_store_or_none
 
@@ -152,7 +153,18 @@ def checkout(
     Guest checkout. Creates a draft order; nothing is charged. Staff confirm by
     phone, then the customer pays an advance by UPI. Prices come from the server.
     """
-    return public_service.checkout(uow, req, background=background)
+    order = public_service.checkout(uow, req, background=background)
+    webhook_service.notify_public_event(
+        uow.session,
+        "order.created",
+        {
+            "order_number": order.order_number,
+            "total": str(order.total),
+            "status": order.status,
+        },
+        background=background,
+    )
+    return order
 
 
 @router.post(
@@ -161,9 +173,23 @@ def checkout(
     status_code=201,
     dependencies=[Depends(public_rate_limit("enquiry"))],
 )
-def enquiry(req: EnquiryRequest, uow: AbstractUnitOfWork = Depends(get_uow)):
+def enquiry(
+    req: EnquiryRequest,
+    background: BackgroundTasks,
+    uow: AbstractUnitOfWork = Depends(get_uow),
+):
     """Custom piece request. Creates a draft custom order for staff to quote."""
-    return public_service.enquiry(uow, req)
+    order = public_service.enquiry(uow, req)
+    webhook_service.notify_public_event(
+        uow.session,
+        "enquiry.created",
+        {
+            "order_number": order.order_number,
+            "status": order.status,
+        },
+        background=background,
+    )
+    return order
 
 
 @router.post(
