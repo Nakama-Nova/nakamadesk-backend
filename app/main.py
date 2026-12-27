@@ -84,7 +84,7 @@ from app.api import (
     wages,
     whatsapp_bot,
 )
-from app.core import alerts_loop, db_errors, finance_loop, push_loop
+from app.core import alerts_loop, db_errors, digest_loop, finance_loop, push_loop
 from app.core.activity import ActivityMiddleware
 from app.core.cache import PublicCacheMiddleware
 from app.core.config import settings
@@ -108,6 +108,7 @@ async def lifespan(_app):
             tasks.append(asyncio.create_task(finance_loop.run()))
         if settings.FCM_SERVICE_ACCOUNT:
             tasks.append(asyncio.create_task(push_loop.run()))
+        tasks.append(asyncio.create_task(digest_loop.run()))
     yield
     for task in tasks:
         task.cancel()
@@ -227,6 +228,26 @@ def root():
         dict: A simple status message.
     """
     return {"message": "NakamaDesk Backend Running"}
+
+
+@app.get("/ready", include_in_schema=False)
+def ready():
+    """Readiness probe verifying PostgreSQL connectivity."""
+    from fastapi.responses import JSONResponse
+    from sqlalchemy import text
+
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        db.execute(text("SELECT 1"))
+        return {"status": "ready", "db": "ok"}
+    except Exception:
+        return JSONResponse(
+            status_code=503, content={"status": "degraded", "db": "error"}
+        )
+    finally:
+        db.close()
 
 
 @app.get("/robots.txt", include_in_schema=False)
