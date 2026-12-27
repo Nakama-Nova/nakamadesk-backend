@@ -59,14 +59,16 @@ def test_activity_requires_mfa_when_enabled_and_allows_delete(client, db):
     assert any(x["id"] == str(row.id) for x in r_list.json())
 
     # Owner can vanish selected rows
+    row_id = row.id
     r_del = client.post(
         "/activity/delete-batch",
-        json={"ids": [str(row.id)]},
+        json={"ids": [str(row_id)]},
         headers={"X-Activity-Token": tok},
     )
     assert r_del.status_code == 200
     assert r_del.json()["deleted"] == 1
-    assert db.get(ActivityLog, row.id) is None
+    db.expire_all()
+    assert db.get(ActivityLog, row_id) is None
 
 
 def test_owner_edit_or_delete_not_logged_and_vanishes_target(db):
