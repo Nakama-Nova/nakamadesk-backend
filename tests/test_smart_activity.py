@@ -15,6 +15,7 @@ from tests.test_iam import act_as, make_user
 def _enable_totp(db, user) -> str:
     raw_secret = base64.b32encode(b"12345678901234567890").decode()
     user.totp_secret = two_step_service._cipher().encrypt(raw_secret.encode()).decode()
+    user.totp_enabled_at = datetime.now(timezone.utc)
     user.totp_last_step = 0
     db.commit()
     return raw_secret
