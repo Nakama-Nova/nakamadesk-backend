@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.order import Order
 from app.models.sale import Sale
 from app.services import budget_service, shop_settings, whatsapp_service
@@ -95,6 +96,12 @@ def send_owner_whatsapp_digest(db: Session) -> dict:
             "message": text,
         }
     token, phone_id, enabled = whatsapp_bot_service.active_credentials(db)
+    if not enabled and settings.WHATSAPP_TOKEN and settings.WHATSAPP_PHONE_ID:
+        token, phone_id, enabled = (
+            settings.WHATSAPP_TOKEN,
+            settings.WHATSAPP_PHONE_ID,
+            True,
+        )
     if not enabled:
         return {
             "sent": False,
@@ -122,24 +129,19 @@ def run_digest_if_due(db: Session, now_utc: datetime | None = None) -> dict:
     today_str = now_ist.date().isoformat()
     row = (
         db.query(ShopSetting)
-        .filter(
-            ShopSetting.group == "_system",
-            ShopSetting.key == "owner_digest_last_sent",
-        )
+        .filter(ShopSetting.key == "owner_digest")
         .with_for_update()
         .first()
     )
-    if row and row.value == today_str:
+    if row and (row.values or {}).get("last_sent") == today_str:
         return {"ran": False, "reason": "already_sent_today"}
 
     res = send_owner_whatsapp_digest(db)
     if res.get("sent"):
         if row is None:
-            row = ShopSetting(
-                group="_system", key="owner_digest_last_sent", value=today_str
-            )
+            row = ShopSetting(key="owner_digest", values={"last_sent": today_str})
             db.add(row)
         else:
-            row.value = today_str
+            row.values = {**(row.values or {}), "last_sent": today_str}
         db.commit()
     return {"ran": bool(res.get("sent")), **res}
