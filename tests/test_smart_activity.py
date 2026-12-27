@@ -14,7 +14,6 @@ from tests.test_iam import act_as, make_user
 
 def _enable_totp(db, user) -> str:
     raw_secret = base64.b32encode(b"12345678901234567890").decode()
-    user.two_step = True
     user.totp_secret = two_step_service._cipher().encrypt(raw_secret.encode()).decode()
     user.totp_last_step = 0
     db.commit()
@@ -77,6 +76,7 @@ def test_owner_edit_or_delete_not_logged_and_vanishes_target(db):
         scope={"route": SimpleNamespace(path="/items/{item_id}", name="delete_item")},
         path_params={"item_id": "abc-1"},
         headers={},
+        client=SimpleNamespace(host="127.0.0.1"),
         state=SimpleNamespace(
             actor_id=owner.id, actor_name=owner.username, actor_role="owner"
         ),
@@ -90,6 +90,7 @@ def test_owner_edit_or_delete_not_logged_and_vanishes_target(db):
         scope={"route": SimpleNamespace(path="/items/{item_id}", name="delete_item")},
         path_params={"item_id": "abc-1"},
         headers={},
+        client=SimpleNamespace(host="127.0.0.1"),
         state=SimpleNamespace(
             actor_id=owner.id, actor_name="staff1", actor_role="manager"
         ),
