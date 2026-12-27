@@ -1,4 +1,4 @@
-"""Add performance indexes for activity_logs, orders, sales, and inventory_movements
+"""Add performance indexes for activity_log, orders, sales, and inventory_movements
 
 Revision ID: c3d4e5f6a7b9
 Revises: b2c3d4e5f6a8
@@ -14,7 +14,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.create_index("ix_activity_logs_at", "activity_logs", ["at"], if_not_exists=True)
+    op.create_index("ix_activity_log_at", "activity_log", ["at"], if_not_exists=True)
     op.create_index(
         "ix_orders_customer_created",
         "orders",
@@ -22,7 +22,9 @@ def upgrade() -> None:
         if_not_exists=True,
     )
     op.create_index("ix_orders_status", "orders", ["status"], if_not_exists=True)
-    op.create_index("ix_sales_sale_date", "sales", ["sale_date"], if_not_exists=True)
+    op.create_index(
+        "ix_sales_invoice_date", "sales", ["invoice_date"], if_not_exists=True
+    )
     op.create_index(
         "ix_inventory_movements_item_created",
         "inventory_movements",
@@ -37,7 +39,7 @@ def downgrade() -> None:
         table_name="inventory_movements",
         if_exists=True,
     )
-    op.drop_index("ix_sales_sale_date", table_name="sales", if_exists=True)
+    op.drop_index("ix_sales_invoice_date", table_name="sales", if_exists=True)
     op.drop_index("ix_orders_status", table_name="orders", if_exists=True)
     op.drop_index("ix_orders_customer_created", table_name="orders", if_exists=True)
-    op.drop_index("ix_activity_logs_at", table_name="activity_logs", if_exists=True)
+    op.drop_index("ix_activity_log_at", table_name="activity_log", if_exists=True)
