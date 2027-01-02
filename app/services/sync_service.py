@@ -13,8 +13,6 @@ from decimal import Decimal
 from typing import List, Optional, Tuple
 from uuid import UUID
 
-from app.services.invoice_numbers import numbered
-
 from app.iam import service as iam
 from app.models.attendance import Attendance
 from app.models.challan import DeliveryChallan
@@ -34,7 +32,7 @@ from app.schemas.sync import (
     SyncPushResponse,
 )
 from app.services import sales_service
-from app.services.letter_service import get_profile
+from app.services.letter_service import get_profile, numbered
 from app.services.profit_service import india_today
 
 logger = logging.getLogger(__name__)
