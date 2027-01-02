@@ -13,8 +13,11 @@ from decimal import Decimal
 from typing import List, Optional, Tuple
 from uuid import UUID
 
+from app.services.invoice_numbers import numbered
+
 from app.iam import service as iam
 from app.models.attendance import Attendance
+from app.models.challan import DeliveryChallan
 from app.models.customer import Customer
 from app.models.item import Item
 from app.models.raw_material import RawMaterial
@@ -31,6 +34,8 @@ from app.schemas.sync import (
     SyncPushResponse,
 )
 from app.services import sales_service
+from app.services.letter_service import get_profile
+from app.services.profit_service import india_today
 
 logger = logging.getLogger(__name__)
 
@@ -132,12 +137,7 @@ def _execute_challan(
     uow: AbstractUnitOfWork, op: SyncOperation, current_user: User
 ) -> Tuple[Optional[UUID], Optional[str]]:
     """Record a queued delivery challan created while offline."""
-    from app.services.invoice_numbers import numbered
-
     from app.api.challans import ChallanIn
-    from app.models.challan import DeliveryChallan
-    from app.services.letter_service import get_profile
-    from app.services.profit_service import india_today
 
     try:
         raw = op.payload if isinstance(op.payload, dict) else {}
