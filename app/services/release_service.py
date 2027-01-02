@@ -23,6 +23,9 @@ from app.core.config import settings
 
 API = "https://api.github.com"
 INSTALLER = re.compile(r"^VrikshaStudiosDesk-Setup-[0-9A-Za-z.\-]+\.exe$")
+LINUX_DEB = re.compile(r"^VrikshaStudiosDesk-Linux-[0-9A-Za-z.\-]+\.deb$")
+LINUX_TAR = re.compile(r"^VrikshaStudiosDesk-Linux-[0-9A-Za-z.\-]+\.tar\.gz$")
+MACOS_DMG = re.compile(r"^VrikshaStudiosDesk-macOS-[0-9A-Za-z.\-]+\.dmg$")
 APK = re.compile(r"^VrikshaCapture-[0-9A-Za-z.\-]+\.apk$")
 VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)$")
 CACHE_SECONDS = 300
@@ -30,12 +33,18 @@ ANONYMOUS_CACHE_SECONDS = 900  # no token: GitHub allows only 60 questions an ho
 TIMEOUT = 10
 
 _cache: dict = {"at": 0.0, "value": None}
+_linux_deb_cache: dict = {"at": 0.0, "value": None}
+_linux_tar_cache: dict = {"at": 0.0, "value": None}
+_macos_cache: dict = {"at": 0.0, "value": None}
 _mobile_cache: dict = {"at": 0.0, "value": None}
 
 
 def reset() -> None:
     """Forget the cached answers (used by tests)."""
     _cache.update(at=0.0, value=None)
+    _linux_deb_cache.update(at=0.0, value=None)
+    _linux_tar_cache.update(at=0.0, value=None)
+    _macos_cache.update(at=0.0, value=None)
     _mobile_cache.update(at=0.0, value=None)
 
 
@@ -81,6 +90,21 @@ def latest() -> Optional[dict]:
 def latest_mobile() -> Optional[dict]:
     """The newest published phone app (.apk), or None. Cached for a few minutes."""
     return _latest(settings.GITHUB_MOBILE_RELEASES_REPO, APK, _mobile_cache)
+
+
+def latest_linux_deb() -> Optional[dict]:
+    """The newest published Linux .deb package, or None."""
+    return _latest(settings.GITHUB_RELEASES_REPO, LINUX_DEB, _linux_deb_cache)
+
+
+def latest_linux_tar() -> Optional[dict]:
+    """The newest published Linux .tar.gz archive, or None."""
+    return _latest(settings.GITHUB_RELEASES_REPO, LINUX_TAR, _linux_tar_cache)
+
+
+def latest_macos() -> Optional[dict]:
+    """The newest published macOS .dmg package, or None."""
+    return _latest(settings.GITHUB_RELEASES_REPO, MACOS_DMG, _macos_cache)
 
 
 def _latest(repo: str, file_name: re.Pattern, cache: dict) -> Optional[dict]:
