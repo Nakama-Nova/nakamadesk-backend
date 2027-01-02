@@ -537,6 +537,15 @@ def public_downloads():
         }
 
     desktop = release_service.latest() if settings.GITHUB_RELEASES_REPO else None
+    desktop_linux_deb = (
+        release_service.latest_linux_deb() if settings.GITHUB_RELEASES_REPO else None
+    )
+    desktop_linux_tar = (
+        release_service.latest_linux_tar() if settings.GITHUB_RELEASES_REPO else None
+    )
+    desktop_macos = (
+        release_service.latest_macos() if settings.GITHUB_RELEASES_REPO else None
+    )
     mobile = (
         release_service.latest_mobile()
         if settings.GITHUB_MOBILE_RELEASES_REPO
@@ -544,6 +553,9 @@ def public_downloads():
     )
     return {
         "desktop": _shape(desktop, "desktop"),
+        "desktop_linux_deb": _shape(desktop_linux_deb, "desktop_linux_deb"),
+        "desktop_linux_tar": _shape(desktop_linux_tar, "desktop_linux_tar"),
+        "desktop_macos": _shape(desktop_macos, "desktop_macos"),
         "mobile": _shape(mobile, "mobile"),
     }
 
@@ -562,18 +574,33 @@ def _is_semver(version: str) -> bool:
     dependencies=[Depends(public_rate_limit("downloads"))],
 )
 def public_download_file(target: str, version: str):
-    """Redirect to a short-lived signed download URL for the newest desktop .exe or mobile .apk."""
+    """Redirect to a short-lived signed download URL for the newest desktop or mobile package."""
     from app.core.config import settings
     from app.services import release_service
 
-    if target not in ("desktop", "mobile") or not _is_semver(version):
+    target_map = {
+        "desktop": (release_service.latest, settings.GITHUB_RELEASES_REPO),
+        "desktop_linux_deb": (
+            release_service.latest_linux_deb,
+            settings.GITHUB_RELEASES_REPO,
+        ),
+        "desktop_linux_tar": (
+            release_service.latest_linux_tar,
+            settings.GITHUB_RELEASES_REPO,
+        ),
+        "desktop_macos": (
+            release_service.latest_macos,
+            settings.GITHUB_RELEASES_REPO,
+        ),
+        "mobile": (
+            release_service.latest_mobile,
+            settings.GITHUB_MOBILE_RELEASES_REPO,
+        ),
+    }
+    if target not in target_map or not _is_semver(version):
         raise HTTPException(status_code=404, detail="Download not found")
-    if target == "desktop":
-        rel = release_service.latest()
-        repo = settings.GITHUB_RELEASES_REPO
-    else:
-        rel = release_service.latest_mobile()
-        repo = settings.GITHUB_MOBILE_RELEASES_REPO
+    getter, repo = target_map[target]
+    rel = getter()
     if not rel or rel["version"] != version:
         raise HTTPException(status_code=404, detail="That version is not available")
     return RedirectResponse(
