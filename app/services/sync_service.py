@@ -15,6 +15,7 @@ from uuid import UUID
 
 from app.iam import service as iam
 from app.models.attendance import Attendance
+from app.models.challan import DeliveryChallan
 from app.models.customer import Customer
 from app.models.item import Item
 from app.models.raw_material import RawMaterial
@@ -31,6 +32,8 @@ from app.schemas.sync import (
     SyncPushResponse,
 )
 from app.services import sales_service
+from app.services.letter_service import get_profile, numbered
+from app.services.profit_service import india_today
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +131,64 @@ def _execute(
         return None, "An internal error occurred while processing this operation"
 
 
+def _execute_challan(
+    uow: AbstractUnitOfWork, op: SyncOperation, current_user: User
+) -> Tuple[Optional[UUID], Optional[str]]:
+    """Record a queued delivery challan created while offline."""
+    from app.api.challans import ChallanIn
+
+    try:
+        raw = op.payload if isinstance(op.payload, dict) else {}
+        data = ChallanIn(**raw)
+        db = uow.session
+        if data.sale_id and not db.get(Sale, data.sale_id):
+            return None, "Bill not found"
+        issued_on = data.issued_on or india_today()
+        challan = DeliveryChallan(
+            number=numbered(db, "DC", issued_on),
+            issued_on=issued_on,
+            letterhead=get_profile(db),
+            lines=[x.model_dump(mode="json") for x in data.lines],
+            created_by=current_user.id,
+            **data.model_dump(exclude={"lines", "issued_on"}),
+        )
+        db.add(challan)
+        db.flush()
+        return challan.id, None
+    except ValueError as e:
+        return None, str(e)
+    except Exception:
+        logger.exception("Could not record offline challan (client_id=%s)", op.id)
+        return None, "An internal error occurred while processing this operation"
+
+
+def _execute_stock_adjust(
+    uow: AbstractUnitOfWork, op: SyncOperation, current_user: User
+) -> Tuple[Optional[UUID], Optional[str]]:
+    """Record a queued stock adjustment / count made while offline."""
+    from app.schemas.stock import StockUpdate
+    from app.services import inventory_service
+
+    try:
+        raw = dict(op.payload) if isinstance(op.payload, dict) else {}
+        raw_item_id = raw.pop("item_id", None)
+        if not raw_item_id:
+            return None, "item_id is required"
+        item_id = UUID(str(raw_item_id))
+        stock_update = StockUpdate(**raw)
+        inventory_service.update_item_stock(
+            uow, item_id, stock_update, created_by=current_user.id
+        )
+        return item_id, None
+    except ValueError as e:
+        return None, str(e)
+    except Exception as e:
+        if hasattr(e, "detail"):
+            return None, str(e.detail)
+        logger.exception("Could not record offline stock adjust (client_id=%s)", op.id)
+        return None, "An internal error occurred while processing this operation"
+
+
 def _log(
     uow: AbstractUnitOfWork,
     op: SyncOperation,
@@ -135,7 +196,12 @@ def _log(
     status: str,
     error: Optional[str],
 ) -> None:
-    """One row per client operation, so the same bill sent twice is recorded once."""
+    """One row per client operation, so the same change sent twice is recorded once."""
+    payload_json = (
+        op.payload
+        if isinstance(op.payload, dict)
+        else op.payload.model_dump(mode="json")
+    )
     existing = uow.sync_logs.get_by_client_id(op.id)
     if existing:
         existing.status = status
@@ -148,7 +214,7 @@ def _log(
             entity=op.entity,
             record_id=record_id or uuid.uuid4(),
             action=op.action,
-            payload=op.payload.model_dump(mode="json"),
+            payload=payload_json,
             status=status,
             error_message=error,
         )
@@ -158,7 +224,7 @@ def _log(
 def process_push_sync(
     uow: AbstractUnitOfWork, operations: List[SyncOperation], current_user: User
 ) -> SyncPushResponse:
-    """Record each offline bill in the batch; refuse every other kind of change."""
+    """Record offline bills, delivery challans, and stock adjustments in the batch."""
     success: List[SyncOperationResult] = []
     failed: List[SyncOperationResult] = []
 
@@ -173,7 +239,11 @@ def process_push_sync(
         done = uow.sync_logs.get_by_client_id(op.id)
         if done and done.status == "success":
             result(op, done.record_id, "success")
-        elif op.entity != "sale" or op.action != SyncAction.CREATE:
+        elif op.action != SyncAction.CREATE or op.entity not in (
+            "sale",
+            "challan",
+            "stock_adjust",
+        ):
             result(op, None, "failed", ONLY_NEW_BILLS)
         elif op.user_id is not None and op.user_id != current_user.id:
             # its own status, so the client keeps it queued for the right user
@@ -183,10 +253,30 @@ def process_push_sync(
                 "wrong_user",
                 "This change was made by a different user. Sign in as that user to send it.",
             )
-        elif not _can(uow, current_user, "sales:sale:create"):
+        elif op.entity == "sale" and not _can(uow, current_user, "sales:sale:create"):
             result(op, None, "failed", "Access denied: your role may not make bills")
+        elif op.entity == "challan" and not _can(
+            uow, current_user, "sales:sale:create"
+        ):
+            result(
+                op, None, "failed", "Access denied: your role may not issue challans"
+            )
+        elif op.entity == "stock_adjust" and not _can(
+            uow, current_user, "items:stock:adjust"
+        ):
+            result(
+                op,
+                None,
+                "failed",
+                "Access denied: your role may not adjust stock",
+            )
         else:
-            record_id, error = _execute(uow, op, current_user)
+            if op.entity == "challan":
+                record_id, error = _execute_challan(uow, op, current_user)
+            elif op.entity == "stock_adjust":
+                record_id, error = _execute_stock_adjust(uow, op, current_user)
+            else:
+                record_id, error = _execute(uow, op, current_user)
             status = "failed" if error else "success"
             _log(uow, op, record_id, status, error)
             result(op, record_id, status, error)
